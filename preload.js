@@ -149,12 +149,15 @@ contextBridge.exposeInMainWorld('api', {
   backupRestore: (opts) => ipcRenderer.invoke('backup:restore', opts),
   // Облако (cloudsrv.js): cfg — settings.cloud окна ({ provider: 'gdrive'|'folder', dir, parts, auto })
   cloudState: (cfg) => ipcRenderer.invoke('cloud:state', cfg),
-  cloudSync: (opts) => ipcRenderer.invoke('cloud:sync', opts), // { cfg, ls, parts, prefer?, pushOnly? }
+  cloudSync: (opts) => ipcRenderer.invoke('cloud:sync', opts), // { cfg, ls, parts, mode?: 'send'|'get', pushOnly? }
+  cloudAbort: () => ipcRenderer.invoke('cloud:abort'), // остановить идущую синхронизацию (сделанное сохраняется)
   cloudSignIn: (cfg) => ipcRenderer.invoke('cloud:signin', cfg),
   cloudSignOut: (cfg) => ipcRenderer.invoke('cloud:signout', cfg),
   cloudClient: (x) => ipcRenderer.invoke('cloud:client', x), // свой пропуск Google { cfg, clientId, clientSecret }
   cloudPickDir: () => ipcRenderer.invoke('cloud:pickDir'),
   cloudConflicts: () => ipcRenderer.invoke('cloud:conflicts'),
+  cloudKept: () => ipcRenderer.invoke('cloud:kept'), // «Вернуть как было»: [{ stamp, n, items }]
+  cloudRestore: (o) => ipcRenderer.invoke('cloud:restore', o), // { stamp, ls } → { ok, n, out }
   onCloudProgress: (cb) => on('cloud:progress', cb),
   dataOpen: () => ipcRenderer.invoke('data:open'),
   dataPath: () => ipcRenderer.invoke('data:path'),

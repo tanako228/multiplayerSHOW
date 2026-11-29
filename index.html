@@ -1658,6 +1658,12 @@
     /* Части раздела «Экран и вывод»: Показ, Звук */
     .set-part { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px; font-weight: 600; }
     .set-part .mp-icon { width: 20px; height: 20px; }
+    .cl-acct { display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); background: var(--field); }
+    .cl-acct[hidden] { display: none; }
+    .cl-acct-av { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--live); color: var(--live-ink); font-weight: 700; font-size: 15px; }
+    .cl-acct-tx { display: flex; flex-direction: column; min-width: 0; }
+    .cl-acct-tx b { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cl-acct-tx small { color: var(--muted); font-size: 12px; }
     .repo-state { padding: 8px 10px; border: 1px solid var(--line); border-radius: calc(6px * var(--rk, 1)); background: var(--field); margin: 0 0 10px !important; word-break: break-all; }
     .repo-state.off { color: var(--warn); }
     #dataBoth { word-break: normal; }
@@ -3548,6 +3554,10 @@
               </select>
             </div>
             <div id="clGoogle">
+              <div class="cl-acct" id="clAcct" hidden>
+                <span class="cl-acct-av" id="clAcctAv"></span>
+                <span class="cl-acct-tx"><b id="clAcctMail"></b><small id="clAcctWho"></small></span>
+              </div>
               <p class="hint" id="clGoogleState"></p>
               <div class="btns-row">
                 <button id="clSignIn" class="primary">Войти в Google…</button>
@@ -3559,18 +3569,15 @@
               <div class="btns-row"><button id="clPickDir">Выбрать папку…</button></div>
             </div>
             <div class="btns-row">
-              <button id="clNow" class="primary" data-icon="update">Синхронизировать сейчас</button>
+              <button id="clSend" class="primary" data-icon="export" title="Своё новое и изменённое уйдёт в облако и станет там главным. Из облака ничего не берётся, здесь ничего не удаляется">Отправить в облако</button>
+              <button id="clGet" data-icon="import" title="Новое и изменённое из облака придёт сюда. Ваша прежняя версия каждой заменённой вещи отложится — её можно вернуть кнопкой «Вернуть как было». Здесь ничего не удаляется">Скачать из облака</button>
+              <button id="clStop" data-icon="close" hidden title="Остановить сейчас. Уже отправленное сохранится, остальное уйдёт в следующий раз — заново не передаётся">Остановить</button>
             </div>
-            <div id="clChoice" class="set-group" hidden>
-              <p class="hint"><b>В облаке уже есть данные с другого компьютера.</b> Что сделать?</p>
-              <div class="btns-row">
-                <button id="clTakeAll" class="primary" title="Для нового компьютера: здесь станет то же, что в облаке. Ваше, чего в облаке нет, отложится в «Папку конфликтов»">Взять как в облаке</button>
-                <button id="clTakeCloud" title="Соединить: новое с обеих сторон останется. Где одно и то же отличается — возьмётся облачное">Соединить</button>
-                <button id="clTakeMine" title="Соединить, но где одно и то же отличается — останется ваше">Соединить, моё главнее</button>
-                <button id="clChoiceNo">Отмена</button>
-              </div>
+            <div class="field"><label class="check" title="При запуске программы — в обе стороны; во время работы и при закрытии — отправлять своё. Включается после первой отправки или скачивания"><input type="checkbox" id="clAuto"> Синхронизировать автоматически</label></div>
+            <div id="clUndoBox" hidden>
+              <div class="field"><span>Вернуть как было</span><select id="clUndoPick"></select></div>
+              <div class="btns-row"><button id="clUndo" data-icon="undo" title="Вернуть данные этого профиля, которые облако заменило или убрало в этот раз. Нынешние отложатся — возврат тоже можно отменить">Вернуть…</button></div>
             </div>
-            <div class="field"><label class="check" title="При запуске программы — забирать новое; во время работы и при закрытии — отправлять своё"><input type="checkbox" id="clAuto"> Синхронизировать автоматически</label></div>
           </div>
           <div class="set-group">
             <h2>Резервная копия <span class="info-i" title="Копия всех ваших данных в папке — на флешке, втором диске или в облачной папке. Страховка, если с компьютером что-то случится.&#10;&#10;Программа сама обновляет её через несколько секунд после каждой правки.&#10;&#10;«Сделать снимок» — отдельная папка с датой: её уже ничто не меняет. Вернуться к ней — «Восстановить» ниже.">i</span></h2>

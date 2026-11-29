@@ -121,7 +121,7 @@ test('одна песня на двух компьютерах: проиграв
   assert.equal(r.out.kept, 1);
   const dir = path.join(B.ud, 'cloud', 'conflicts');
   const [stamp] = fs.readdirSync(dir);
-  const [f] = fs.readdirSync(path.join(dir, stamp));
+  const [f] = fs.readdirSync(path.join(dir, stamp)).filter((n) => n !== 'keys.json');
   assert.match(f, /другой компьютер/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, stamp, f), 'utf8')).text, 'от A');
 });
@@ -181,4 +181,64 @@ test('новый компьютер «заменить моё облачным»
   A.t = 2000; await A.sync();
   assert.deepEqual(A.lib.libraries.map((x) => x.id), ['LA']); // у A ничего лишнего
   B.t = 3000; assert.equal(quiet(await B.sync()), 0);
+});
+
+test('уходят только переводы из списка профиля, а не все файлы папки переводов', async (t) => {
+  const p = memoryProvider();
+  const A = computer('A', p), B = computer('B', p);
+  t.after(() => { A.done(); B.done(); });
+  A.file('bibles/mine.json', '{"name":"Мой"}'); A.bibleIdx = [{ id: 'mine', name: 'Мой' }];
+  A.file('bibles/other.json', '{"name":"Другого профиля"}'); // лежит в общей папке, но в списке этого профиля нет
+  await A.sync(); await B.sync();
+  assert.deepEqual(B.bibleIdx, [{ id: 'mine', name: 'Мой' }]);
+  assert.equal(fs.existsSync(path.join(B.ud, 'bibles', 'mine.json')), true);
+  assert.equal(fs.existsSync(path.join(B.ud, 'bibles', 'other.json')), false);
+});
+
+test('«Вернуть как было»: отложенное при скачивании возвращается, лишнего из облака в списках нет', async (t) => {
+  const { keptList } = require('../sync/appsource.js');
+  const { createSync: cs } = require('../sync/core.js');
+  const p = memoryProvider();
+  const A = computer('A', p), B = computer('B', p);
+  t.after(() => { A.done(); B.done(); });
+  A.lib.playlists = [{ id: 'plA', name: 'Из облака' }];
+  await A.sync();
+  B.lib.items = { s1: { id: 's1', title: 'Моя песня' } };
+  B.lib.playlists = [{ id: 'plB', name: 'Мой плейлист' }];
+  B.lib.libraries = [{ id: 'L', name: 'Песни', items: ['s1'] }];
+  // B скачивает из облака (данные B приходится заменить)
+  const ud = B.ud; const conflictDir = path.join(ud, 'cloud', 'conflicts');
+  const mk = (extra = {}) => createAppSource({
+    ud, libView: () => JSON.parse(JSON.stringify(B.lib)), saveLib: (o) => { B.lib = o; }, ls: B.ls,
+    readIndex: () => B.bibleIdx, writeIndex: (l) => { B.bibleIdx = l; }, bibleDir: path.join(ud, 'bibles'), owner,
+    parts: new Set(ALL), stateFile: path.join(ud, 'cloud', 'source.json'), conflictDir, ...extra,
+  });
+  let saved = null;
+  const src = mk();
+  const core = cs({ provider: p, source: src, deviceId: 'B', include: src.include, state: { load: async () => saved, save: async (o) => { saved = o; } } });
+  await core.sync({ mode: 'get' });
+  src.finish();
+  assert.deepEqual(B.lib.playlists.map((x) => x.id).sort(), ['plA', 'plB']); // «Скачать» ничего своего не удалило
+  // как «Заменить моё облачным» раньше: своё пропало
+  B.lib.playlists = [{ id: 'plA', name: 'Из облака' }]; B.lib.items = {}; B.lib.libraries = [];
+  // отложим «старое» вручную в папку без keys.json — как у старой версии программы
+  const stamp = path.join(conflictDir, '2026-11-27-16-42-15');
+  fs.mkdirSync(stamp, { recursive: true });
+  const put = (name, v) => fs.writeFileSync(path.join(stamp, name + ' (этот компьютер).json'), JSON.stringify(v));
+  put('lib_items_s1', { id: 's1', title: 'Моя песня' });
+  put('lib_playlists_plB', { id: 'plB', name: 'Мой плейлист' });
+  put('lib_playlists#order', ['plB']);
+  put('lib_libraries_L', { id: 'L', name: 'Песни', items: ['s1'] });
+  put('lib_libraries#order', ['L']);
+  put('set_volume', 0.5);
+  const list = keptList(stamp);
+  assert.deepEqual(list.map((x) => x.key).sort(), ['lib/items/s1', 'lib/libraries#order', 'lib/libraries/L', 'lib/playlists#order', 'lib/playlists/plB', 'set/volume']);
+  const r = mk({ exactOrder: true });
+  await r.scan();
+  for (const { key, file } of list) await r.apply(key, fs.readFileSync(file), { t: 1, dev: '' });
+  const out = r.finish();
+  assert.equal(B.lib.items.s1.title, 'Моя песня');
+  assert.deepEqual(B.lib.playlists.map((x) => x.id), ['plB']);  // как было: облачного «Из облака» в списке нет
+  assert.deepEqual(B.lib.libraries.map((x) => x.id), ['L']);
+  assert.equal(out.set.volume, 0.5);
 });

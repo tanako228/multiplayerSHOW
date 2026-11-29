@@ -84,7 +84,7 @@ test('одновременная правка: побеждает более п�
   const r2 = await A.sync();
   assert.deepEqual(r2.pulled, ['k']);
   assert.equal(A.text('k'), 'правка B');
-  assert.deepEqual(A.kept, []); // у A проигравшей версии не было — она уже лежит в «конфликтах» у B
+  assert.deepEqual(A.kept, [{ k: 'k', text: 'правка A', from: 'local' }]); // перед заменой своя версия откладывается и здесь
 });
 
 test('конфликт: если облако новее — своя версия уходит в «конфликты»', async () => {
@@ -226,6 +226,7 @@ function fakeGoogle({ pageSize = 2 } = {}) {
     const auth = init.headers && init.headers.Authorization;
     if (st.expireAccess && auth === 'Bearer at1') return new Response('', { status: 401 });
     if (st.fail429 > 0) { st.fail429--; return new Response('slow', { status: 429 }); }
+    if (u.pathname === '/drive/v3/about') { st.about = (st.about || 0) + 1; return json({ user: { displayName: 'Тест Тестов', emailAddress: 'test@example.com' } }); }
     if (u.origin + u.pathname === 'https://www.googleapis.com/drive/v3/files' && m === 'GET') {
       assert.equal(u.searchParams.get('spaces'), 'appDataFolder');
       const all = [...files.keys()]; const from = +(u.searchParams.get('pageToken') || 0);
@@ -336,4 +337,149 @@ test('Google Диск + ядро: два устройства через оди�
   const r = await B.sync();
   assert.equal(r.pulled.length, 5);
   assert.equal(B.text('lib/3'), 'песня 3');
+});
+
+test('Google Диск: почта аккаунта запоминается вместе с входом и забывается при выходе', async () => {
+  const g = fakeGoogle(); const tb = tokenBox(); const p = gd(g, tb);
+  assert.equal(p.account(), null); // вход был до того, как программа стала запоминать почту
+  assert.deepEqual(await p.fetchAccount(), { email: 'test@example.com', name: 'Тест Тестов' });
+  assert.equal(tb.get().email, 'test@example.com');
+  assert.equal(tb.get().refresh_token, 'rt1');
+  assert.deepEqual(gd(g, tb).account(), { email: 'test@example.com', name: 'Тест Тестов' }); // после перезапуска — без запроса
+  await p.signOut();
+  assert.equal(p.account(), null);
+});
+
+/* ---------- Кнопки «Отправить в облако» и «Скачать из облака» ---------- */
+test('«Скачать из облака» на компьютере со своими данными: ничего своего не удаляется, заменённое откладывается', async () => {
+  const p = memoryProvider(); const ca = clock(), cb = clock();
+  const A = device('A', p, ca), B = device('B', p, cb);
+  A.put('lib/общая', 'из облака'); A.put('lib/только-A', 'a'); await A.sync();
+  B.put('lib/общая', 'своя'); B.put('lib/только-B', 'b'); // B ни разу не синхронизировался
+  cb.t = 2000;
+  const r = await B.sync({ mode: 'get' });
+  assert.deepEqual(r.pulled.sort(), ['lib/общая', 'lib/только-A']);
+  assert.deepEqual([r.pushed, r.deleted], [[], []]);
+  assert.equal(B.text('lib/только-B'), 'b');                       // своё осталось
+  assert.equal(B.text('lib/общая'), 'из облака');
+  assert.deepEqual(B.kept, [{ k: 'lib/общая', text: 'своя', from: 'local' }]); // прежнее — в отложенных
+  // удалённое в облаке «Скачать» здесь не удаляет
+  ca.t = 3000; A.del('lib/только-A'); await A.sync();
+  cb.t = 4000; assert.deepEqual((await B.sync({ mode: 'get' })).deleted, []);
+  assert.equal(B.text('lib/только-A'), 'a');
+});
+
+test('«Отправить в облако»: своё становится главным в облаке, из облака ничего не приходит', async () => {
+  const p = memoryProvider(); const ca = clock(), cb = clock();
+  const A = device('A', p, ca), B = device('B', p, cb);
+  A.put('k', 'облачная'); A.put('чужое', 'x'); await A.sync();
+  cb.t = 500; B.put('k', 'моя'); // своя правка старше облачной — всё равно уходит
+  cb.t = 2000;
+  const r = await B.sync({ mode: 'send' });
+  assert.deepEqual([r.pushed, r.pulled, r.deleted], [['k'], [], []]);
+  assert.equal(B.docs.has('чужое'), false);
+  ca.t = 3000; await A.sync();
+  assert.equal(A.text('k'), 'моя');
+  assert.equal(A.text('чужое'), 'x');                                  // в облаке его никто не удалял
+  assert.ok(A.kept.some((x) => x.k === 'k' && x.text === 'облачная')); // у A прежняя версия отложена
+});
+
+test('удаление, пришедшее из облака, сначала откладывает свою версию', async () => {
+  const p = memoryProvider(); const ca = clock(), cb = clock();
+  const A = device('A', p, ca), B = device('B', p, cb);
+  A.put('k', 'v'); await A.sync(); await B.sync();
+  ca.t = 2000; A.del('k'); await A.sync();
+  cb.t = 3000; await B.sync();
+  assert.equal(B.docs.has('k'), false);
+  assert.deepEqual(B.kept, [{ k: 'k', text: 'v', from: 'local' }]);
+});
+
+/* ---------- Скорость и остановка ---------- */
+// Устройство с подсчётом обращений к облаку и своими настройками ядра
+function slowDevice(id, provider, extra = {}) {
+  const docs = new Map();
+  let saved = null;
+  const calls = { read: 0, write: 0, list: 0 };
+  const p = {
+    async read(x) { calls.read++; return provider.read(x); },
+    async write(x, b) { calls.write++; if (extra.delay) await new Promise((r) => setTimeout(r, extra.delay)); return provider.write(x, b); },
+    async list(x) { calls.list++; return provider.list(x); },
+    async remove(x) { return provider.remove(x); },
+  };
+  const source = {
+    async scan() { return new Map([...docs].map(([k, b]) => [k, { h: sha1(b), t: 1, z: b.length }])); },
+    async read(k) { return docs.get(k); },
+    async apply(k, buf) { if (buf) docs.set(k, buf); else docs.delete(k); },
+    async keep() {},
+  };
+  const s = createSync({ provider: p, source, deviceId: id, deviceName: id, parallel: extra.parallel, checkpointMs: extra.checkpointMs,
+    state: { load: async () => saved && JSON.parse(saved), save: async (o) => { saved = JSON.stringify(o); } } });
+  return { docs, calls, sync: s.sync, put: (k, v) => docs.set(k, Buffer.from(v)) };
+}
+
+test('только отправить без правок: в облако не обращаемся вовсе', async () => {
+  const mem = memoryProvider();
+  const A = slowDevice('A', mem);
+  for (let i = 0; i < 20; i++) A.put('lib/items/' + i, 'песня ' + i);
+  await A.sync();
+  const before = { ...A.calls };
+  const r = await A.sync({ pushOnly: true });
+  assert.equal(r.idle, true);
+  assert.deepEqual(A.calls, before);
+  A.put('lib/items/3', 'правка');
+  const r2 = await A.sync({ pushOnly: true });
+  assert.deepEqual(r2.pushed, ['lib/items/3']);
+  assert.equal(A.calls.list - before.list, 1); // один список на всю синхронизацию
+});
+
+test('отправка идёт параллельно и одним списком файлов', async () => {
+  const mem = memoryProvider();
+  const A = slowDevice('A', mem, { delay: 20, parallel: 8 });
+  for (let i = 0; i < 80; i++) A.put('lib/items/' + i, 'песня ' + i);
+  const t0 = Date.now();
+  const r = await A.sync({ mode: 'send' });
+  assert.equal(r.pushed.length, 80);
+  assert.ok(Date.now() - t0 < 80 * 20 / 2, 'по одному заняло бы 1,6 с');
+  assert.equal(A.calls.list, 1);
+  const B = slowDevice('B', mem);
+  assert.equal((await B.sync({ mode: 'get' })).pulled.length, 80);
+});
+
+test('остановка посередине: сделанное сохранено, остальное уходит потом без повторной передачи', async () => {
+  const mem = memoryProvider();
+  const A = slowDevice('A', mem, { delay: 10, parallel: 2, checkpointMs: 30 });
+  for (let i = 0; i < 40; i++) A.put('lib/items/' + i, 'песня ' + i);
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), 120);
+  const r = await A.sync({ mode: 'send', signal: ctl.signal });
+  assert.equal(r.aborted, true);
+  const sent = A.calls.write;
+  assert.ok(sent > 2 && sent < 40, 'остановилась посередине: ' + sent);
+  // в описи A — то, что успели записать ходом; B уже может это скачать
+  const B = slowDevice('B', mem);
+  const got = (await B.sync({ mode: 'get' })).pulled.length;
+  assert.ok(got > 0 && got < 40, 'B получил часть: ' + got);
+  // продолжение: ни одно содержимое не передаётся дважды
+  A.calls.write = 0;
+  const r2 = await A.sync({ mode: 'send' });
+  assert.ok(!r2.aborted);
+  const blobs = [...mem.files.keys()].filter((k) => k.startsWith('blobs/')).length;
+  assert.equal(blobs, 40);
+  assert.ok(A.calls.write <= 40 - got + 1 + 1, 'повторно не передаётся: ' + A.calls.write);
+  assert.equal((await B.sync({ mode: 'get' })).pulled.length, 40 - got);
+  assert.equal(B.docs.size, 40);
+});
+
+test('Google Диск: остановка обрывает запрос сразу', async () => {
+  let ctl = new AbortController();
+  const fetch = (url, init) => new Promise((ok, bad) => {
+    if (url.includes('oauth2')) return ok({ ok: true, status: 200, json: async () => ({ access_token: 'a', expires_in: 3600 }) });
+    init.signal.addEventListener('abort', () => bad(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+  });
+  const p = gdriveProvider({ clientId: 'x', fetch, signal: () => ctl.signal, tokens: { load: () => ({ refresh_token: 'r' }), save() {} } });
+  const t0 = Date.now();
+  setTimeout(() => ctl.abort(), 30);
+  await assert.rejects(() => p.list(''));
+  assert.ok(Date.now() - t0 < 1000);
+  await assert.rejects(() => p.list(''), (e) => e.code === 'ABORTED'); // остановлено — новых запросов нет
 });

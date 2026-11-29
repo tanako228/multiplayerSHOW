@@ -1,7 +1,9 @@
 /* ---------- Облако: раздел «Настройки → Данные и облако» (вместе с локальной копией — tools.js) (главный процесс — cloudsrv.js, ядро — sync/) ----------
    settings.cloud (у каждого профиля своё) = { provider: 'gdrive' | 'folder', dir, parts, auto, on }
      on — синхронизация уже была хоть раз (дальше можно автоматически).
-   Автоматически (галочка): при запуске — полная синхронизация (пришло новое → окно обновляется, как при восстановлении),
+   Вручную — две кнопки: «Отправить в облако» (mode 'send') и «Скачать из облака» ('get'); ни одна ничего здесь не удаляет,
+   а всё, что «Скачать» заменило, откладывается — «Вернуть как было» (cloud:kept / cloud:restore).
+   Автоматически (галочка, работает после первой отправки или скачивания): при запуске — полная синхронизация (пришло новое → окно обновляется, как при восстановлении),
    во время работы раз в 5 минут и при закрытии / смене профиля — «только отправить» (окно не трогается).
    Пришедшие библиотеки и файлы пишет главный процесс; настройки и записи localStorage — это окно, потом перезагрузка.
    Части — те же, что у репозитория (REPO_NAMES, tools.js); по умолчанию без экранов, раскладки, папок медиапула и
@@ -30,6 +32,7 @@ function clSummary(s) {
   if (s.pending) p.push(`ждут следующего раза ${s.pending}`);
   if (s.skipped) p.push(`слишком больших файлов ${s.skipped}`);
   if (s.errors && s.errors.length) p.push(`ошибок ${s.errors.length}`);
+  if (s.aborted) return p.length ? 'остановлено · ' + p.join(' · ') : 'остановлено';
   return p.length ? p.join(' · ') : 'всё уже одинаково';
 }
 
@@ -37,6 +40,22 @@ async function renderCloud() {
   try { clSt = await window.api.cloudState(cloud()); } catch { clSt = null; }
   clPaint();
   dataPartsPaint();
+  clUndoPaint();
+}
+
+// «Вернуть как было»: папки с отложенными версиями (самая новая — первой)
+const clStampDate = (st) => new Date(Date.parse(String(st).replace(/^(\d+-\d+-\d+)-(\d+)-(\d+)-(\d+)$/, '$1T$2:$3:$4Z')) || 0);
+async function clUndoPaint() {
+  let list = [];
+  try { list = await window.api.cloudKept(); } catch { list = []; }
+  const sel = $('clUndoPick');
+  const was = sel.value;
+  sel.replaceChildren(...list.slice(0, 30).map((x) => Object.assign(document.createElement('option'), {
+    value: x.stamp,
+    textContent: `${clStampDate(x.stamp).toLocaleString(I18n.loc)} — ${x.items ? `песен и презентаций: ${x.items}, всего: ${x.n}` : `всего: ${x.n}`}`,
+  })));
+  if (list.some((x) => x.stamp === was)) sel.value = was;
+  $('clUndoBox').hidden = !list.length;
 }
 
 // «Что сохранять»: строка на часть данных, галочки «Облако» и «Копия» (settings.cloud.parts / settings.repo.parts)
@@ -79,10 +98,16 @@ function clPaint() {
   $('clGoogle').hidden = c.provider !== 'gdrive';
   $('clFolder').hidden = c.provider !== 'folder';
   const g = s.google;
+  // Под каким аккаунтом вход — у каждого профиля свой
+  const acc = g.signedIn ? g.account : null;
+  $('clAcct').hidden = !g.signedIn;
+  $('clAcctMail').textContent = acc ? acc.email : 'Аккаунт Google';
+  $('clAcctAv').textContent = ((acc && (acc.name || acc.email)) || 'G').trim().charAt(0).toUpperCase();
+  $('clAcctWho').textContent = acc && acc.name ? `${acc.name} · профиль «${s.profile}»` : `Профиль «${s.profile}»`;
   $('clGoogleState').textContent = !g.configured
     ? 'В этой сборке программы нет пропуска Google — можно синхронизироваться через папку.'
-    : g.signedIn ? 'Вход выполнен. Программа видит только свою скрытую папку на вашем Диске.'
-      : 'Откроется браузер — войдите в свой аккаунт Google.';
+    : g.signedIn ? 'Синхронизация этого профиля идёт только с этим аккаунтом. У других профилей — свой вход и свои данные.'
+      : `Откроется браузер — войдите в аккаунт Google для профиля «${s.profile}». У каждого профиля — свой аккаунт и свои данные.`;
   $('clSignIn').hidden = !g.configured || g.signedIn;
   $('clSignOut').hidden = !g.signedIn;
   $('clDir').textContent = s.folder.dir ? s.folder.dir + (s.folder.exists ? '' : ' — папка не найдена') : 'Папка не выбрана';
@@ -95,9 +120,11 @@ function clPaint() {
   if (clBusy) st.textContent = 'Синхронизация…' + (clProg && clProg.n ? ` ${Math.min(clProg.i + 1, clProg.n)} из ${clProg.n}` : '');
   else if (!ready) st.textContent = c.provider === 'folder' ? 'Выберите папку.' : g.configured ? 'Войдите в Google, чтобы начать.' : 'Google Диск в этой сборке недоступен — выберите «Папка».';
   else if (s.last) st.textContent = `Последняя синхронизация: ${new Date(s.last.date).toLocaleString(I18n.loc)}${s.last.pushOnly ? ' (только отправка)' : ''} — ${clSummary(s.last)}.`;
-  else st.textContent = 'Ещё не синхронизировалось. Нажмите «Синхронизировать сейчас».';
+  else st.textContent = 'Ещё не синхронизировалось. Нажмите «Отправить в облако» или «Скачать из облака».';
   $('clName').textContent = `Этот компьютер в облаке называется: ${s.device}`;
-  $('clNow').disabled = !ready || clBusy;
+  $('clSend').disabled = !ready || clBusy;
+  $('clGet').disabled = !ready || clBusy;
+  $('clStop').hidden = !clBusy;
   $('clAuto').checked = !!c.auto;
   $('clAuto').disabled = !ready;
   dataBothPaint();
@@ -117,8 +144,9 @@ function dataBothPaint() {
   el.classList.toggle('off', !clReady() && !r.dir);
 }
 
-/* Синхронизировать. manual — по кнопке (всё сообщать); pushOnly — только отправить; prefer — ответ на вопрос «что взять» */
-async function cloudRun({ manual = false, pushOnly = false, prefer, adopt = false } = {}) {
+/* Синхронизировать. manual — по кнопке (всё сообщать); mode: 'send' | 'get' — кнопки; иначе в обе стороны (автоматически);
+   pushOnly — только отправить */
+async function cloudRun({ manual = false, pushOnly = false, mode, saved = false } = {}) {
   const c = cloud();
   if (clBusy) return null;
   clBusy = true;
@@ -126,16 +154,15 @@ async function cloudRun({ manual = false, pushOnly = false, prefer, adopt = fals
   if (clVisible()) clPaint();
   try {
     // Свежая библиотека — на диск: главный процесс берёт данные оттуда
+    // (saved — только что сохранили сами: закрытие и смена профиля, repoFinal; второй раз не пишем)
     if (typeof lib !== 'undefined' && lib) {
-      if (typeof saveTimer !== 'undefined' && saveTimer) flushLib();
-      await window.api.libSave(lib).catch(() => {});
+      const pend = typeof saveTimer !== 'undefined' && saveTimer;
+      if (pend) flushLib();
+      if (pend || !saved) await window.api.libSave(lib).catch(() => {});
     }
-    const res = await window.api.cloudSync({ cfg: c, ls: lsSnapshot(), parts: c.parts, prefer, pushOnly, adopt });
-    if (res && res.needChoice) {
-      // В программе ещё ни одной презентации (новая установка) — спрашивать нечего: берём облако целиком
-      if (manual && typeof lib !== 'undefined' && lib && !Object.keys(lib.items || {}).length) { clBusy = false; return await cloudRun({ manual, prefer: 'remote', adopt: true }); }
-      if (manual) $('clChoice').hidden = false;
-      else showNotice('Облако: в нём уже есть данные с другого компьютера. Откройте «Настройки → Данные и облако» и выберите, что взять.', true);
+    const res = await window.api.cloudSync({ cfg: c, ls: lsSnapshot(), parts: c.parts, pushOnly, mode });
+    if (res && res.needChoice) { // автоматически с этим облаком ещё ни разу: сами ничего не берём и не отдаём
+      showNotice('Облако: в нём уже есть данные. Откройте «Настройки → Данные и облако» и нажмите «Отправить в облако» или «Скачать из облака».', true);
       return res;
     }
     if (!res || !res.ok) {
@@ -147,6 +174,8 @@ async function cloudRun({ manual = false, pushOnly = false, prefer, adopt = fals
       return res;
     }
     clWarned = false;
+    if (res.idle) return res; // отправлять было нечего
+    if (res.aborted) { if (manual) flashStatus('Облако: ' + clSummary(res.sum || { aborted: true })); return res; }
     if (!pushOnly && !c.on) { c.on = true; saveSettings(); }
     if (!pushOnly && res.out && res.out.changed) { clApply(res); return res; }
     if (manual) flashStatus('Облако: ' + clSummary(res.sum));
@@ -161,7 +190,7 @@ async function cloudRun({ manual = false, pushOnly = false, prefer, adopt = fals
 }
 
 // Пришло новое: настройки и записи localStorage — сюда, затем окно собирается заново (как после восстановления)
-function clApply(res) {
+function clApply(res, msg) {
   const o = res.out;
   clearTimeout(saveTimer); // старая библиотека из памяти не должна перезаписать пришедшую
   saveTimer = 0;
@@ -175,22 +204,30 @@ function clApply(res) {
     for (const [k, v] of Object.entries(o.ls || {})) if (k.startsWith('cp.') && k !== 'cp.settings') localStorage.setItem(k, v);
     for (const k of o.dropLs || []) if (k.startsWith('cp.') && k !== 'cp.settings') localStorage.removeItem(k);
   } catch { /* не страшно */ }
-  try { sessionStorage.setItem('cp-cloud-msg', 'Облако: ' + clSummary(res.sum) + ' — окно обновлено'); } catch { /* не страшно */ }
+  try { sessionStorage.setItem('cp-cloud-msg', msg || 'Облако: ' + clSummary(res.sum) + ' — окно обновлено'); } catch { /* не страшно */ }
   location.reload();
 }
 
-// Закрытие программы и смена профиля: отправить последнее (окно не перезагружается)
-async function cloudFinal() {
+/* Закрытие программы и смена профиля. Идущую синхронизацию не ждём, а останавливаем (сделанное сохранено записью хода,
+   остальное — в следующий раз). Потом отправить последнее: ничего не менялось — облако даже не спрашивается (мгновенно);
+   иначе не дольше limitMs, затем тоже остановить. */
+async function cloudFinal(limitMs = 6000) {
   const c = cloud();
-  if (!c.on || !c.auto) return;
-  while (clBusy) await new Promise((r) => setTimeout(r, 200));
-  await cloudRun({ pushOnly: true });
+  if (clBusy) {
+    await window.api.cloudAbort().catch(() => {});
+    for (let i = 0; clBusy && i < 15; i++) await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!c.on || !c.auto || clBusy) return;
+  let tm = 0;
+  const lim = new Promise((r) => { tm = setTimeout(() => { window.api.cloudAbort().catch(() => {}).finally(r); }, limitMs); });
+  await Promise.race([cloudRun({ pushOnly: true, saved: true }), lim]);
+  clearTimeout(tm);
 }
 
 window.api.onCloudProgress((p) => { clProg = p; if (clVisible() && clBusy) clPaint(); });
 
 // Другое место — первая синхронизация с ним вручную (с вопросом, что взять)
-$('clPlace').addEventListener('change', () => { cloud().provider = $('clPlace').value; cloud().on = false; saveSettings(); $('clChoice').hidden = true; renderCloud(); });
+$('clPlace').addEventListener('change', () => { cloud().provider = $('clPlace').value; cloud().on = false; saveSettings(); renderCloud(); });
 $('clSignIn').addEventListener('click', async () => {
   $('clSignIn').disabled = true;
   $('clGoogleState').textContent = 'Войдите в аккаунт Google в браузере и разрешите доступ, потом вернитесь сюда.';
@@ -216,11 +253,23 @@ $('clPickDir').addEventListener('click', async () => {
   saveSettings();
   renderCloud();
 });
-$('clNow').addEventListener('click', () => { $('clChoice').hidden = true; cloudRun({ manual: true }); });
-$('clTakeCloud').addEventListener('click', () => { $('clChoice').hidden = true; cloudRun({ manual: true, prefer: 'remote' }); });
-$('clTakeAll').addEventListener('click', () => { $('clChoice').hidden = true; cloudRun({ manual: true, prefer: 'remote', adopt: true }); });
-$('clTakeMine').addEventListener('click', () => { $('clChoice').hidden = true; cloudRun({ manual: true, prefer: 'local' }); });
-$('clChoiceNo').addEventListener('click', () => { $('clChoice').hidden = true; });
+$('clSend').addEventListener('click', () => cloudRun({ manual: true, mode: 'send' }));
+$('clGet').addEventListener('click', () => cloudRun({ manual: true, mode: 'get' }));
+$('clStop').addEventListener('click', () => { $('clStop').disabled = true; window.api.cloudAbort().catch(() => {}).finally(() => { $('clStop').disabled = false; }); });
+$('clUndo').addEventListener('click', async () => {
+  const stamp = $('clUndoPick').value;
+  if (!stamp || clBusy) return;
+  const when = clStampDate(stamp).toLocaleString(I18n.loc);
+  if (!(await askYes(`Вернуть данные этого профиля, какими они были до ${when}? Нынешние версии тех же вещей отложатся — этот возврат тоже можно будет отменить.`, 'Вернуть'))) return;
+  clBusy = true;
+  try {
+    if (typeof saveTimer !== 'undefined' && saveTimer) flushLib();
+    if (typeof lib !== 'undefined' && lib) await window.api.libSave(lib).catch(() => {});
+    const r = await window.api.cloudRestore({ stamp, ls: lsSnapshot() });
+    if (!r || !r.ok) { showNotice('Не удалось вернуть: ' + (r && (r.error || (r.busy && 'идёт синхронизация')) || 'ошибка'), true); return; }
+    clApply(r, `Возвращено: ${r.n} — окно обновлено`);
+  } finally { clBusy = false; }
+});
 $('clAuto').addEventListener('change', () => { cloud().auto = $('clAuto').checked; saveSettings(); });
 $('clConflicts').addEventListener('click', () => window.api.cloudConflicts());
 $('partsAll').addEventListener('click', () => { cloud().parts = REPO_ALL.slice(); repo().parts = REPO_ALL.slice(); saveSettings(); dataPartsPaint(); });

@@ -14,8 +14,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { createSync } = require('./sync/core.js');
-const { createAppSource } = require('./sync/appsource.js');
+const { createSync, sha1 } = require('./sync/core.js');
+const { createAppSource, keptList } = require('./sync/appsource.js');
 const { gdriveProvider } = require('./sync/providers/gdrive.js');
 const { folderProvider } = require('./sync/providers/folder.js');
 const BUILT_IN = require('./sync/google-client.js');
@@ -51,7 +51,7 @@ function setup(ipcMain, d) {
     if (!gdCache.has(key)) {
       const tf = () => path.join(profDir(), 'google-token.txt');
       gdCache.set(key, gdriveProvider({
-        clientId: c.clientId, clientSecret: c.clientSecret, t: d.t,
+        clientId: c.clientId, clientSecret: c.clientSecret, t: d.t, signal: () => (ctl ? ctl.signal : null),
         tokens: {
           load: () => { try { return JSON.parse(d.unseal(fs.readFileSync(tf(), 'utf8'))); } catch { return null; } },
           save: (t) => { if (!t) fs.rmSync(tf(), { force: true }); else { fs.mkdirSync(path.dirname(tf()), { recursive: true }); fs.writeFileSync(tf(), d.seal(JSON.stringify(t))); } },
@@ -78,7 +78,8 @@ function setup(ipcMain, d) {
     const c = client();
     const g = gdrive();
     return {
-      google: { configured: !!c.clientId, own: c.own, signedIn: !!(g && g.signedIn()) },
+      google: { configured: !!c.clientId, own: c.own, signedIn: !!(g && g.signedIn()), account: g && g.signedIn() && g.account() || null },
+      profile: d.profile().name || 'Основной',
       folder: { dir: cfg && cfg.dir || '', exists: !!(cfg && cfg.dir && fs.existsSync(cfg.dir)) },
       device: deviceName(),
       busy: !!running,
@@ -87,10 +88,13 @@ function setup(ipcMain, d) {
   }
 
   let running = null;
+  let ctl = null; // AbortController идущей синхронизации (закрытие, смена профиля, «Остановить»)
   let lastSent = 0;
-  async function run({ cfg, ls, parts, prefer, pushOnly, adopt }) {
+  /* mode: 'send' — «Отправить в облако», 'get' — «Скачать из облака», иначе — обычная (автоматическая) в обе стороны */
+  async function run({ cfg, ls, parts, prefer, pushOnly, adopt, mode }) {
     if (d.blocked()) return { ok: false, skipped: true };
     const provider = providerOf(cfg);
+    const pid = d.profile().id; // профиль, с которым начали: сменился по ходу — пришедшее не применяем
     const dir = profDir();
     const coreFile = path.join(dir, `core-${placeKey(cfg)}.json`);
     const src = createAppSource({
@@ -104,12 +108,23 @@ function setup(ipcMain, d) {
       onProgress: (p) => { const t = Date.now(); if (t - lastSent > 200 || p.i + 1 === p.n) { lastSent = t; d.send('cloud:progress', p); } },
     });
     const fresh = await core.fresh();
-    if (fresh && pushOnly) return { ok: true, skipped: 'fresh' }; // до первой полной синхронизации ничего не отправляем сами
-    if (fresh && !prefer && await core.others()) return { ok: false, needChoice: true };
-    const res = await core.sync({ prefer, pushOnly, adopt: !!(adopt && fresh && prefer === 'remote') }); // «заменить» — только при первой синхронизации
+    if (mode !== 'send' && mode !== 'get') {
+      if (fresh && pushOnly) return { ok: true, skipped: 'fresh' }; // до первой «Отправить»/«Скачать» ничего не делаем сами
+      if (fresh && !prefer && await core.others()) return { ok: false, needChoice: true };
+    }
+    const signal = ctl && ctl.signal;
+    const res = await core.sync(mode === 'send' || mode === 'get' ? { mode, signal } : { prefer, pushOnly, signal, adopt: !!(adopt && fresh && prefer === 'remote') });
+    if (res.idle) return { ok: true, idle: true }; // отправлять нечего — облако даже не спрашивали
+    const gone = res.aborted || d.profile().id !== pid || d.blocked();
+    if (gone) { // остановили: пришедшее не применяем, отправленное до последней записи хода уже учтено
+      const sum = { date: Date.now(), mode: mode || 'both', place: cfg && cfg.provider === 'folder' ? 'folder' : 'gdrive', pushOnly: !!pushOnly, aborted: true,
+        pushed: res.pushed.length, pulled: 0, deleted: 0, conflicts: 0, pending: 0, errors: [], skipped: 0, kept: 0 };
+      if (d.profile().id === pid) writeJson(path.join(dir, 'last.json'), sum);
+      return { ok: true, aborted: true, sum, out: { changed: false } };
+    }
     const out = src.finish();
     const sum = {
-      date: Date.now(), place: cfg && cfg.provider === 'folder' ? 'folder' : 'gdrive', pushOnly: !!pushOnly,
+      date: Date.now(), mode: mode || 'both', place: cfg && cfg.provider === 'folder' ? 'folder' : 'gdrive', pushOnly: !!pushOnly,
       pushed: res.pushed.length, pulled: res.pulled.length, deleted: res.deleted.length, conflicts: res.conflicts.length,
       pending: res.pending.length, errors: res.errors.slice(0, 20), skipped: out.skipped.length, kept: out.kept,
     };
@@ -117,14 +132,34 @@ function setup(ipcMain, d) {
     return { ok: true, sum, out };
   }
 
-  ipcMain.handle('cloud:state', (_e, cfg) => state(cfg));
+  // Вход сделан до того, как программа стала запоминать почту, — узнать её один раз
+  let accAsk = null;
+  ipcMain.handle('cloud:state', async (_e, cfg) => {
+    const g = gdrive();
+    if (g && g.signedIn() && !g.account() && !accAsk) {
+      accAsk = Promise.race([g.fetchAccount(), new Promise((r) => setTimeout(r, 8000))]).catch(() => {});
+      await accAsk;
+      setTimeout(() => { accAsk = null; }, 60000); // нет сети — не спрашивать на каждом открытии
+    }
+    return state(cfg);
+  });
   ipcMain.handle('cloud:sync', async (_e, opts = {}) => {
     if (running) return { ok: false, busy: true };
+    ctl = new AbortController();
     running = run(opts);
     try { return await running; } catch (err) {
+      if (ctl && ctl.signal.aborted) return { ok: true, aborted: true, out: { changed: false } };
       return { ok: false, error: String(err && err.message || err), needSignIn: err && err.code === 'NEED_SIGNIN', code: err && err.code };
-    } finally { running = null; }
+    } finally { running = null; ctl = null; }
   });
+  // Остановить идущую синхронизацию и дождаться (запросы обрываются сразу; не дольше waitMs)
+  async function abort(waitMs = 3000) {
+    if (!running) return false;
+    if (ctl) ctl.abort();
+    await Promise.race([running.catch(() => {}), new Promise((r) => setTimeout(r, waitMs))]);
+    return true;
+  }
+  ipcMain.handle('cloud:abort', () => abort());
   ipcMain.handle('cloud:signin', async (_e, cfg) => {
     const g = gdrive();
     if (!g) return { ok: false, error: 'В этой сборке нет пропуска Google', state: state(cfg) };
@@ -149,17 +184,55 @@ function setup(ipcMain, d) {
     gdCache.clear();
     return { ok: true, state: state(cfg) };
   });
+  /* «Вернуть как было»: отложенные версии этого компьютера (папки conflicts/<дата>) */
+  const keptRoot = () => path.join(profDir(), 'conflicts');
+  ipcMain.handle('cloud:kept', () => {
+    let dirs = [];
+    try { dirs = fs.readdirSync(keptRoot(), { withFileTypes: true }).filter((x) => x.isDirectory()).map((x) => x.name); } catch { dirs = []; }
+    return dirs.sort().reverse().map((stamp) => {
+      const list = keptList(path.join(keptRoot(), stamp));
+      return { stamp, n: list.length, items: list.filter((x) => x.key.startsWith('lib/items/')).length };
+    }).filter((x) => x.n);
+  });
+  ipcMain.handle('cloud:restore', async (_e, { stamp, ls } = {}) => {
+    if (running) return { ok: false, busy: true };
+    if (!/^[\w-]+$/.test(String(stamp || ''))) return { ok: false, error: 'нет такой папки' };
+    const list = keptList(path.join(keptRoot(), stamp));
+    if (!list.length) return { ok: false, error: 'в этой папке нечего возвращать' };
+    const dir = profDir();
+    // Своё текущее перед возвратом тоже откладывается (новая папка) — «Вернуть» можно отменить так же
+    const src = createAppSource({
+      ud: d.ud(), libView: d.libView, saveLib: d.saveLib, ls: ls || {}, readIndex: d.readIndex, writeIndex: d.writeIndex,
+      bibleDir: d.bibleDir(), owner: d.owner, parts: new Set(['library', 'files', 'themes', 'macros', 'screens', 'bibles', 'bibleSet', 'bookmarks', 'settings', 'layout', 'look', 'keys', 'presets', 'ink', 'lists', 'pool']),
+      stateFile: path.join(dir, 'source.json'), conflictDir: keptRoot(), exactOrder: true,
+    });
+    running = (async () => {
+      const now = await src.scan();
+      let n = 0;
+      for (const { key, file } of list) {
+        const m = /^bible\/([\w-]+\.json)$/.exec(key);
+        if (m && fs.existsSync(path.join(d.bibleDir(), m[1]))) continue; // перевод на месте
+        const buf = fs.readFileSync(file);
+        if (now.has(key) && now.get(key).h !== sha1(buf)) await src.keep(key, await src.read(key), { from: 'local', reason: 'restore' });
+        await src.apply(key, buf, { t: Date.now(), dev: '' });
+        n++;
+      }
+      return { ok: true, n, out: src.finish() };
+    })();
+    try { return await running; } catch (err) { return { ok: false, error: String(err && err.message || err) }; } finally { running = null; }
+  });
   ipcMain.handle('cloud:pickDir', (e) => d.pickDir(e.sender));
   ipcMain.handle('cloud:conflicts', () => { const p = path.join(profDir(), 'conflicts'); fs.mkdirSync(p, { recursive: true }); return d.openPath(p); });
 
-  // Закрытие программы: идущую синхронизацию не обрывать (но не дольше 20 с)
+  // Закрытие программы: идущую синхронизацию остановить (сделанное сохранено записью хода), ждать не больше 1,5 с
   let quitting = false;
   d.app.on('before-quit', (e) => {
     if (!running || quitting) return;
     e.preventDefault();
     quitting = true;
-    Promise.race([running.catch(() => {}), new Promise((r) => setTimeout(r, 20000))]).finally(() => setTimeout(() => d.app.quit(), 50));
+    abort(1500).finally(() => setTimeout(() => d.app.quit(), 50));
   });
+  return { abort };
 }
 
 module.exports = { setup };

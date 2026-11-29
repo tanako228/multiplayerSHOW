@@ -23,7 +23,8 @@ class NeedSignIn extends Error {
   constructor(msg) { super(msg || 'Нужно войти в Google заново'); this.code = 'NEED_SIGNIN'; }
 }
 
-/* cfg: { clientId, clientSecret?, tokens: { load(): obj|null, save(obj|null) }, fetch?, sleep?, now? } */
+/* cfg: { clientId, clientSecret?, tokens: { load(): obj|null, save(obj|null) }, fetch?, sleep?, now?,
+        signal?() → AbortSignal|null — текущая синхронизация остановлена: запрос обрывается сразу, повторов нет } */
 function gdriveProvider(cfg) {
   const tr = (s) => (cfg.t ? cfg.t(s) : s); // язык интерфейса — для страницы «Готово» в браузере после входа
   const f = cfg.fetch || globalThis.fetch;
@@ -31,6 +32,9 @@ function gdriveProvider(cfg) {
   const now = cfg.now || Date.now;
   let tok = null; // { access_token, refresh_token, expires }
   let idx = null; // имя → { id, name, size, mtime }
+  let idxP = null; // идущее чтение списка: параллельные запросы ждут одно
+  const sig = () => (cfg.signal ? cfg.signal() : null);
+  const halt = () => { const s = sig(); if (s && s.aborted) { const e = new Error('Остановлено'); e.code = 'ABORTED'; throw e; } };
 
   const loadTok = () => { if (!tok) tok = cfg.tokens.load() || null; return tok; };
   const saveTok = (t) => { tok = t; return cfg.tokens.save(t); };
@@ -75,7 +79,16 @@ function gdriveProvider(cfg) {
       await saveTok({ access_token: j.access_token, refresh_token: j.refresh_token, expires: now() + (j.expires_in || 3600) * 1000 });
       idx = null;
     } finally { server.close(); }
+    await fetchAccount().catch(() => {}); // почта — для подписи «Вход выполнен: …»; не узнали — узнаем позже
   }
+  // Под каким аккаунтом вход: about.user доступен и с правом drive.appdata. Хранится вместе с токеном
+  async function fetchAccount() {
+    const j = await (await must(await call(`${API}/about?fields=user(displayName,emailAddress)`), 'аккаунт')).json();
+    const u = j.user || {};
+    await saveTok({ ...loadTok(), email: String(u.emailAddress || ''), userName: String(u.displayName || '') });
+    return account();
+  }
+  const account = () => { const t = loadTok(); return t && t.refresh_token && t.email ? { email: t.email, name: t.userName || '' } : null; };
   async function signOut() { idx = null; await saveTok(null); }
   const signedIn = () => !!(loadTok() && tok.refresh_token);
 
@@ -96,7 +109,9 @@ function gdriveProvider(cfg) {
   async function call(url, init = {}, tries = 5) {
     let refreshed = false;
     for (let a = 0; ; a++) {
-      const r = await f(url, { ...init, headers: { ...(init.headers || {}), Authorization: 'Bearer ' + await accessToken(refreshed) } });
+      halt();
+      const s = sig();
+      const r = await f(url, { ...init, ...(s ? { signal: s } : {}), headers: { ...(init.headers || {}), Authorization: 'Bearer ' + await accessToken(refreshed) } });
       if (r.status === 401 && !refreshed) { refreshed = true; continue; }
       if ((r.status === 429 || r.status >= 500) && a < tries) { await sleep(Math.min(30000, 500 * 2 ** a)); continue; }
       return r;
@@ -108,7 +123,11 @@ function gdriveProvider(cfg) {
   };
 
   // Список всех файлов приложения (постранично) — один запрос на синхронизацию
-  async function reindex() {
+  function reindex() {
+    if (!idxP) idxP = readAll().finally(() => { idxP = null; });
+    return idxP;
+  }
+  async function readAll() {
     const m = new Map();
     let page = '';
     do {
@@ -152,7 +171,7 @@ function gdriveProvider(cfg) {
   }
 
   return {
-    id: 'gdrive', name: 'Google Диск', signIn, signOut, signedIn,
+    id: 'gdrive', name: 'Google Диск', signIn, signOut, signedIn, account, fetchAccount,
     async read(p) {
       const rec = await locate(p);
       if (!rec) return null;

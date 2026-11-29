@@ -1822,12 +1822,12 @@ app.whenReady().then(() => {
       // Файлы переводов — копией, список index.json — как в программе (при 'add' — слить с тем, что в папке)
       const bd = path.join(dir, 'bibles');
       const keep = new Set(['bibles/index.json']);
-      for (const f of fs.existsSync(bibleDir()) ? fs.readdirSync(bibleDir()) : []) {
-        if (!f.endsWith('.json') || f === 'index.json') continue;
+      const mine = readIndex(); // только переводы этого профиля
+      for (const f of mine.map((b) => b.id + '.json')) {
         keep.add('bibles/' + f.toLowerCase());
         if (await copyIfNewer(path.join(bibleDir(), f), path.join(bd, f))) changed += 1;
       }
-      const index = add ? mergeVal(readJson(path.join(bd, 'index.json'), []), readIndex()) : readIndex();
+      const index = add ? mergeVal(readJson(path.join(bd, 'index.json'), []), mine) : mine;
       if (writeIfChanged(path.join(bd, 'index.json'), JSON.stringify(index))) changed += 1;
       if (!add && fs.existsSync(bibleDir())) changed += pruneDir(dir, 'bibles', keep); // папки переводов нет — ничего не трогаем
     }
@@ -2015,7 +2015,17 @@ app.whenReady().then(() => {
 
     // Переводы Библии добавляются (с тем же id — заменяются); при замене свои — в отложенные
     if (has('bibles') && fs.existsSync(path.join(dir, 'bibles'))) {
-      if (replace && fs.existsSync(bibleDir())) fs.renameSync(bibleDir(), path.join(aside, 'bibles'));
+      if (replace) { // свои переводы — в отложенные; нужные другим профилям остаются на месте
+        const others = otherIds();
+        const old = readIndex();
+        fs.mkdirSync(path.join(aside, 'bibles'), { recursive: true });
+        fs.writeFileSync(path.join(aside, 'bibles', 'index.json'), JSON.stringify(old));
+        for (const b of old) {
+          const f = path.join(bibleDir(), b.id + '.json');
+          if (others.has(b.id)) await fs.promises.copyFile(f, path.join(aside, 'bibles', b.id + '.json')).catch(() => {});
+          else fs.renameSync(f, path.join(aside, 'bibles', b.id + '.json'));
+        }
+      }
       fs.mkdirSync(bibleDir(), { recursive: true });
       const index = replace ? [] : readIndex();
       for (const b of readJson(path.join(dir, 'bibles', 'index.json'), [])) {
@@ -2732,21 +2742,39 @@ app.whenReady().then(() => {
   /* ---------- Библия ---------- */
 
   const bibleDir = () => path.join(app.getPath('userData'), 'bibles');
-  const indexFile = () => path.join(bibleDir(), 'index.json');
+  /* Файлы переводов лежат один раз (bibles\<id>.json), а список — у каждого профиля свой:
+     «Основной» — bibles\index.json (как раньше), другой — profiles\<id>\bibles.json.
+     Так перевод, пришедший из облака одного профиля, не появляется в другом. Профиль, у которого списка
+     ещё нет, начинает со списка «Основного» (как было, пока список был общим). */
+  const mainIndexFile = () => path.join(bibleDir(), 'index.json');
+  const indexFile = (pid = profiles.active()) => (pid === 'main' ? mainIndexFile() : path.join(path.dirname(profiles.libFile(pid)), 'bibles.json'));
   const safeId = (id) => (/^[\w-]+$/.test(String(id)) ? String(id) : null);
-  // Список переводов. Если index.json потерян или повреждён, переводы не пропадают:
-  // каждый лежит своим файлом, и такие файлы снова попадают в список.
+  const readList = (f) => { try { const l = JSON.parse(fs.readFileSync(f, 'utf8')); return Array.isArray(l) ? l : null; } catch { return null; } };
+  // id переводов из списков других профилей: их файлы «Основной» не подбирает себе и не удаляет
+  function otherIds(pid = profiles.active()) {
+    const ids = new Set();
+    for (const p of profiles.state().list || []) {
+      if (p.id === pid) continue;
+      for (const b of readList(indexFile(p.id)) || []) if (b && b.id) ids.add(String(b.id));
+    }
+    return ids;
+  }
+  // Список переводов. Если index.json «Основного» потерян или повреждён, переводы не пропадают:
+  // каждый лежит своим файлом, и такие файлы (кроме переводов других профилей) снова попадают в список.
   function readIndex() {
-    let list = [];
-    try { list = JSON.parse(fs.readFileSync(indexFile(), 'utf8')); } catch { list = []; }
-    if (!Array.isArray(list)) list = [];
+    const pid = profiles.active();
+    let list = readList(indexFile(pid));
+    if (!list && pid !== 'main') { list = (readList(mainIndexFile()) || []).filter((b) => b && safeId(b.id)); writeIndex(list); }
+    if (!list) list = [];
     list = list.filter((b) => b && safeId(b.id) && fs.existsSync(path.join(bibleDir(), b.id + '.json')));
+    if (pid !== 'main') return list;
     let found = false;
     let files = [];
     try { files = fs.readdirSync(bibleDir()); } catch { files = []; }
+    const others = files.length ? otherIds(pid) : new Set();
     for (const f of files) {
       const id = f.endsWith('.json') && f !== 'index.json' ? safeId(f.slice(0, -5)) : null;
-      if (!id || list.some((b) => b.id === id)) continue;
+      if (!id || others.has(id) || list.some((b) => b.id === id)) continue;
       let name = id;
       try { name = JSON.parse(fs.readFileSync(path.join(bibleDir(), f), 'utf8')).name || id; } catch { continue; }
       list.push({ id, name: String(name), lang: '' });
@@ -2756,10 +2784,10 @@ app.whenReady().then(() => {
     return list;
   }
   function writeIndex(list) {
-    fs.mkdirSync(bibleDir(), { recursive: true });
-    const tmp = indexFile() + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(list));
-    fs.renameSync(tmp, indexFile());
+    const f = indexFile();
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f + '.tmp', JSON.stringify(list));
+    fs.renameSync(f + '.tmp', f);
   }
   // Одинаковые названия различаем: «Синодальный», «Синодальный (2)»
   function uniqueName(list, name) {
@@ -3037,7 +3065,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle('bible:delete', (_e, id) => {
     const sid = safeId(id);
-    if (sid) fs.rmSync(path.join(bibleDir(), sid + '.json'), { force: true });
+    if (sid && !otherIds().has(sid)) fs.rmSync(path.join(bibleDir(), sid + '.json'), { force: true }); // нужен другому профилю — файл остаётся
     const list = readIndex().filter((b) => b.id !== sid);
     writeIndex(list);
     return list;

@@ -3456,7 +3456,7 @@ if (window.api.onAskClose) window.api.onAskClose(() => {
     if (dlg.returnValue !== 'ok') return;
     // Последняя правка — на диск и в репозиторий, потом закрыть (не дольше 15 с, чтобы не зависнуть на отключённой флешке)
     if (typeof repoFinal === 'function') await Promise.race([repoFinal(), new Promise((r) => setTimeout(r, 15000))]).catch(() => {});
-    if (typeof cloudFinal === 'function') await Promise.race([cloudFinal(), new Promise((r) => setTimeout(r, 15000))]).catch(() => {}); // облако (cloud.js)
+    if (typeof cloudFinal === 'function') await Promise.race([cloudFinal(), new Promise((r) => setTimeout(r, 8000))]).catch(() => {}); // облако (cloud.js)
     window.api.closeOk();
   }, { once: true });
 });

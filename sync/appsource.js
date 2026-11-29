@@ -192,10 +192,13 @@ function createAppSource(d) {
       }
     }
     if (d.parts.has('bibles')) {
-      put('bible/index', d.readIndex());
-      let list = [];
-      try { list = await fs.promises.readdir(d.bibleDir); } catch { list = []; }
-      for (const f of list) if (/^[\w-]+\.json$/.test(f) && f !== 'index.json') await fileMeta('bible/' + f, path.join(d.bibleDir, f), res);
+      // Только переводы из списка этого профиля: в папке лежат и переводы других профилей
+      const index = d.readIndex();
+      put('bible/index', index);
+      for (const b of index) {
+        const f = String(b && b.id || '') + '.json';
+        if (/^[\w-]+\.json$/.test(f)) await fileMeta('bible/' + f, path.join(d.bibleDir, f), res);
+      }
     }
     return res;
   }
@@ -226,12 +229,24 @@ function createAppSource(d) {
     ops.push({ key, val: buf ? JSON.parse(buf.toString('utf8')) : undefined });
   }
 
+  /* Отложить версию: конфликт (проигравшая), замена/удаление при скачивании (reason 'pull'), перед «Вернуть» ('restore').
+     В папке <дата> — keys.json: имя файла → ключ документа (по нему «Вернуть как было»). */
+  const keptKeys = {};
   async function keep(key, buf, meta) {
     if (!buf) return;
+    if (meta.reason && /^bible\/[\w-]+\.json$/.test(key)) return; // переводы с тем же id не меняются, файлы не удаляются
     const ext = key.startsWith('file/') ? path.extname(key) : '.json';
     const name = safeName(key) + ' (' + (meta.from === 'local' ? 'этот компьютер' : 'другой компьютер') + ')' + ext;
     await writeAtomic(path.join(d.conflictDir, stamp, name), buf);
+    keptKeys[name] = key;
     out.kept++;
+  }
+  function writeKeptKeys() {
+    if (!Object.keys(keptKeys).length) return;
+    const f = path.join(d.conflictDir, stamp, 'keys.json');
+    let old = {};
+    try { old = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* первый раз */ }
+    try { fs.writeFileSync(f, JSON.stringify({ ...old, ...keptKeys })); } catch { /* не страшно: ключ восстановится по имени */ }
   }
 
   // Применить накопленное и запомнить состояние
@@ -265,6 +280,7 @@ function createAppSource(d) {
       for (const k of touched) {
         if (!Array.isArray(cur[k]) || !orders[k]) continue;
         const pos = new Map(orders[k].map((id, i) => [id, i]));
+        if (d.exactOrder) cur[k] = cur[k].filter((x) => pos.has(String(x.id))); // «Вернуть как было»: лишнего, чего тогда не было, нет
         cur[k] = cur[k].map((x, i) => [x, pos.has(String(x.id)) ? pos.get(String(x.id)) : 1e9 + i]).sort((a, b) => a[1] - b[1]).map(([x]) => x);
       }
       d.saveLib(cur);
@@ -276,6 +292,7 @@ function createAppSource(d) {
       else if ((m = /^ls\/(.+)$/.exec(key))) { const k = dec(m[1]); if (val === undefined) out.dropLs.push(k); else out.ls[k] = lsText(localize(val)); }
       else if (key === 'bible/index' && Array.isArray(val)) { d.writeIndex(val); out.bibles++; }
     }
+    writeKeptKeys();
     for (const k of Object.keys(st.fh)) if (st.fh[k] === undefined) delete st.fh[k];
     try { fs.mkdirSync(path.dirname(d.stateFile), { recursive: true }); fs.writeFileSync(d.stateFile, JSON.stringify(st)); } catch { /* не страшно: время правок посчитается заново */ }
     out.changed = !!(out.lib || out.files || out.bibles || Object.keys(out.set).length || Object.keys(out.ls).length || out.dropSet.length || out.dropLs.length);
@@ -285,4 +302,32 @@ function createAppSource(d) {
   return { scan, read, apply, keep, finish, include };
 }
 
-module.exports = { createAppSource };
+/* Отложенные версии этого компьютера в папке <conflicts>/<дата> → [{ key, file }].
+   Ключ — из keys.json, а у старых папок (без keys.json) — по имени файла: имя = safeName(ключ) + ' (этот компьютер)' + расширение. */
+function keptList(dir) {
+  let map = {};
+  try { map = JSON.parse(fs.readFileSync(path.join(dir, 'keys.json'), 'utf8')) || {}; } catch { map = {}; }
+  const out = [];
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return out; }
+  for (const name of names) {
+    const m = /^(.+) \(этот компьютер\)(\.[^.]*)?$/.exec(name);
+    if (!m) continue;
+    let key = map[name];
+    if (!key) {
+      const n = m[1];
+      let x;
+      if ((x = /^lib_items_(.+)$/.exec(n))) key = 'lib/items/' + x[1];
+      else if ((x = /^lib_([A-Za-z0-9]+)(#order)?$/.exec(n))) key = 'lib/' + x[1] + (x[2] || '');
+      else if ((x = /^lib_([A-Za-z0-9]+)_(.+)$/.exec(n))) key = 'lib/' + x[1] + '/' + x[2];
+      else if ((x = /^(set|ls)_(.+)$/.exec(n))) key = x[1] + '/' + x[2];
+      else if (n === 'bible_index') key = 'bible/index';
+      else if ((x = /^bible_([\w-]+\.json)$/.exec(n))) key = 'bible/' + x[1];
+      else continue; // файлы по имени не восстановить (путь неоднозначен); их синхронизация и не удаляет
+    }
+    out.push({ key, file: path.join(dir, name) });
+  }
+  return out;
+}
+
+module.exports = { keptList, createAppSource };
