@@ -25,7 +25,7 @@ function makeHost(extra) {
   const wp = fresh();
   const ipc = fakeIpc();
   wp.hook(ipc);
-  const log = { locked: '', unlocked: 0, flushed: 0, ls: null, ndi: [] };
+  const log = { locked: '', unlocked: 0, flushed: 0, ls: null, ndi: [], live: [] };
   ipc.handle('lib:load', () => ({ who: 'A', bin: Buffer.from([1, 2, 3]), at: new Date(5) }));
   ipc.handle('echo', (_e, ...a) => a);
   ipc.handle('fail', () => { throw new Error('плохо'); });
@@ -42,8 +42,9 @@ function makeHost(extra) {
   wp.setup({
     name: () => 'A', port: () => srv.address().port, ips: () => ['127.0.0.1'],
     flush: async () => { log.flushed++; return { vars: { '--live': 'red' } }; },
-    lock: async (name) => { log.locked = name; },
-    unlock: () => { log.unlocked++; },
+    // Окно A не становится плашкой: подключился B — библиотека двух окон (peer true), ушёл насовсем — false
+    peer: (on) => { if (on) log.locked = 'on'; else log.unlocked++; },
+    live: (s) => log.live.push(s),
     lsRead: () => ({ 'cp.settings': '{"a":1}' }),
     lsWrite: (d) => { log.ls = d; },
     event: () => ({ sender: 'A-window' }),
@@ -86,18 +87,17 @@ test('удалённый режим: вызовы, события, запрет�
     r = await B.wp.connect({ addr, code: code === '111111' ? '222222' : '111111' });
     assert.equal(r.ok, false);
     assert.match(r.error, /Неверный код/);
-    // Верный: A сохранил всё, стал плашкой, B получил снимок настроек и перезагружает окно
+    // Верный: A сохранил всё и работает дальше вместе с B, B получил снимок настроек и перезагружает окно
     r = await B.wp.connect({ addr, code });
     assert.equal(r.ok, true, r.error);
     assert.equal(r.name, 'A');
     assert.equal(A.log.flushed, 1);
-    assert.equal(A.log.locked, 'B');
+    assert.equal(A.log.locked, 'on', 'правки двух окон сводятся');
     assert.equal(B.log.reload, 1);
     assert.equal(B.wp.isClient(), true);
     assert.deepEqual(B.wp.clientLs(), { 'cp.settings': '{"a":1}' });
     assert.notEqual(A.wp.state().host.code, code, 'код одноразовый');
     assert.equal(A.wp.state().host.peer.name, 'B');
-    assert.equal(A.wp.state().host.vars['--live'], 'red');
 
     // Вызовы уходят на A; Buffer и Date доходят как есть
     const lib = await B.ipc.invoke('lib:load');
@@ -124,13 +124,25 @@ test('удалённый режим: вызовы, события, запрет�
     A.wp.hostEvent('output:state', { open: true, buf: Buffer.from('z') });
     A.wp.hostEvent('app:ask-close');
     A.wp.hostEvent('wp:notice', { text: 'n' });
+    // Команды телефонов и пульта выполняет одно окно — A; правки библиотеки — только адресно (toPeer)
+    A.wp.hostEvent('remote:cmd', { cmd: 'next' });
+    A.wp.hostEvent('team:cmd', { a: 'next' });
+    A.wp.hostEvent('lib:remote', { v: 1, u: {} });
     await until(() => B.log.ev.length >= 2);
     await wait(50);
     assert.deepEqual(B.log.ev.map((x) => x[0]), ['output:state', 'wp:notice']);
-    // Копия настроек окна B — в файл A
+    A.wp.toPeer('lib:remote', { v: 7, u: { 'i:x': '{}' } });
+    await until(() => B.log.ev.length >= 3);
+    assert.deepEqual(B.log.ev[2], ['lib:remote', { v: 7, u: { 'i:x': '{}' } }]);
+    // Настройки окна A пишет само окно A — копия настроек окна B туда не идёт
     B.wp.sendLs({ 'cp.settings': '{"b":2}' });
-    await until(() => A.log.ls);
-    assert.deepEqual(A.log.ls, { 'cp.settings': '{"b":2}' });
+    await wait(50);
+    assert.equal(A.log.ls, null);
+    // Окно выбора файлов: по просьбе B — на B; своё окно A спрашивает у себя
+    assert.equal(A.wp.fromPeer(), false);
+    A.ipc.handle('who', () => A.wp.fromPeer());
+    B.ipc.handle('who', () => 'B-who');
+    assert.equal(await B.ipc.invoke('who'), true);
 
     // R3: окно выбора на A — окно обзора на B, ответ — обработчику A
     const pk = B.ipc.invoke('pick');
@@ -374,28 +386,26 @@ test('R5: подхват показа — снимок окна A у B, свеж
     assert.equal(s.live, 2);
     assert.deepEqual(s.plShown, { key: 'k' });
     assert.equal(B.wp.takeShow(), null, 'один раз');
-    // Пока B управляет — на A приходят свежие снимки; окно A, вернувшись, продолжает с того же места
+    // Управляют оба: B сменил показ — окно A сразу видит то же; A сменил — B
     cur = { slides: { type: 'text', t: 9 } };
     B.wp.showPut({ layers: { slides: { label: 'Другая', content: { type: 'text', t: 9 }, marks: { live: 5 } } }, live: 5, bShown: null, plShown: null });
-    await wait(50);
+    await until(() => A.log.live.length === 1);
+    assert.equal(A.log.live[0].layers.slides.label, 'Другая');
+    assert.equal(A.log.live[0].live, 5);
     assert.equal(A.wp.takeShow(), null, 'пока управляют — окну A нечего брать');
+    A.wp.showPut({ layers: { slides: { label: 'С A', content: { type: 'text', t: 10 } } }, live: 6 });
+    await until(() => B.log.ev.some(([ch]) => ch === 'wp:live'));
+    assert.equal(B.log.ev.find(([ch]) => ch === 'wp:live')[1].live, 6);
     B.wp.disconnect();
     await until(() => A.log.unlocked === 1);
-    const a = A.wp.takeShow();
-    assert.equal(a.layers.slides.label, 'Другая');
-    assert.equal(a.live, 5);
-    assert.equal(A.wp.takeShow(), null);
-    // Снимок разошёлся с экранами (там уже другое) — слой берётся с экрана, подсветка не врёт
+    assert.equal(A.wp.takeShow(), null, 'окно A и так знает, что на экране');
+    // Снимок окна A разошёлся с экранами (там уже другое) — слой берётся с экрана, подсветка не врёт
     const C = makeClient('C');
     A.wp.hostSet(false); A.wp.hostSet(true);
+    cur = { slides: { type: 'text', t: 100 } };
     const r2 = await C.wp.connect({ addr, code: A.wp.state().host.code });
     assert.equal(r2.ok, true, r2.error);
-    cur = { slides: { type: 'text', t: 100 } };
-    C.wp.showPut({ layers: { slides: { label: 'Старое', content: { type: 'text', t: 9 }, marks: { live: 7 } } }, live: 7 });
-    await wait(50);
-    C.wp.disconnect();
-    await until(() => A.log.unlocked === 2);
-    const b = A.wp.takeShow();
+    const b = C.wp.takeShow();
     assert.equal(b.layers.slides.label, '');
     assert.deepEqual(b.layers.slides.content, { type: 'text', t: 100 });
     assert.equal(b.live, -1);

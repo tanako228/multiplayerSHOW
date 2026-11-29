@@ -94,13 +94,13 @@ contextBridge.exposeInMainWorld('api', {
   profState: () => ipcRenderer.invoke('profile:state'),
   profDo: (a) => ipcRenderer.invoke('profile:do', a),
   profFlushLs: () => lsFlush(),
-  // Удалённый режим (workplace.js, окно — wpui.js; плашка на A — wplock.html)
+  // Удалённый режим (workplace.js, окно — wpui.js)
   wpState: () => ipcRenderer.invoke('wp:state'),
   wpHost: (on) => ipcRenderer.invoke('wp:host', !!on),
   wpSetName: (n) => ipcRenderer.invoke('wp:setName', String(n || '')),
   wpConnect: (x) => ipcRenderer.invoke('wp:connect', x), // { addr, code } → { ok, error?, name? }
   wpDisconnect: () => ipcRenderer.invoke('wp:disconnect'),
-  wpTake: () => ipcRenderer.invoke('wp:take'),
+  wpTake: () => ipcRenderer.invoke('wp:take'), // A: забрать управление (отключить B)
   wpFind: () => ipcRenderer.invoke('wp:find'),
   wpForget: (id) => ipcRenderer.invoke('wp:forget', id),
   wpFlushed: (r) => ipcRenderer.invoke('wp:flushed', r),
@@ -111,6 +111,8 @@ contextBridge.exposeInMainWorld('api', {
   onWpState: (cb) => on('wp:state', cb),
   onWpFlush: (cb) => on('wp:flush', cb),
   onWpNotice: (cb) => on('wp:notice', cb),
+  onWpLive: (cb) => on('wp:live', cb), // другое окно (A или B) сменило показ — что на экране (renderer.js: liveFollow)
+  onLibRemote: (cb) => on('lib:remote', cb), // правки библиотеки из другого окна (main.js: libmerge.js → playlist.js)
   onWpDialog: (cb) => on('wp:dialog', cb), // A просит выбрать файлы (wpbrowse.js)
   wpDialogDone: (x) => ipcRenderer.invoke('wp:dialogDone', x),
   wpfsList: (dir) => ipcRenderer.invoke('wpfs:list', dir), // папка компьютера A

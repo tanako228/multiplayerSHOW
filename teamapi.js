@@ -14,7 +14,12 @@
    Этап 6: сообщения группе (Лидер, Звук, оператор), общий метроном по времени программы, пароли (crypto.scrypt —
    на диске только соль и отпечаток), режимы входа auth.mode: qr — запрос и «Пустить»; qrpass — с паролем сразу,
    без пароля — запрос; pass — только имя и пароль. 5 неверных паролей (с адреса или для имени) — вход закрыт на 10 мин.
-   Полный журнал — оба файла (team-log.old.jsonl и team-log.jsonl), с поиском и отбором по событиям. */
+   Полный журнал — оба файла (team-log.old.jsonl и team-log.jsonl), с поиском и отбором по событиям.
+   Профили (29.11): одно имя — один человек (nameKey: регистр, пробелы, ё); у профиля с паролем верный пароль входит сразу
+   в любом режиме и с любого устройства; пароль, вписанный в запрос нового человека, становится паролем профиля после «Пустить».
+   Номер браузера (did) — повторный вход того же браузера не плодит устройства. Номер компьютера (srv.id) — телефон хранит
+   ключи «на компьютер» (дом и церковь с одним доменом). Свои данные человека (пометки, заметки, мои версии, транспонирование) —
+   team-my/<id>.json, общие для всех его устройств: GET /my?since=N, POST /my/put, WebSocket { t: 'my' }. */
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -47,6 +52,9 @@ let o = {};        // { dir, libFile, store: { read, write }, notify(), on(), ve
 let people = [];   // [{ id, name, role, at, ctl, chd }]
 let devices = [];  // [{ id, person, name, hash, at, seen, ip, off, synced }]
 let auth = { mode: 'qr' }; // как входят телефоны (team.json → auth)
+// Номер этого компьютера (team.json → srv.id): телефон хранит ключи «на компьютер» и, придя к другому компьютеру
+// с тем же адресом (один домен дома и в церкви), не считает свой ключ отозванным — берёт ключ того компьютера или входит заново
+let srvId = '';
 const byHash = new Map();
 const pending = new Map(); // id → { id, sh, name, role, dev, ip, at, ok, no, waits: Set }
 let seenDirty = false;
@@ -62,24 +70,31 @@ const roleName = (r) => (ROLES.find((x) => x.id === r) || ROLES[0]).name;
 // «Полное управление» включает и «листать» (кнопки ◀ ▶ в полосе песни)
 const can = (person, perm) => !!person && (perm === 'control' ? !!(person.ctl || person.op) : perm === 'chords' ? !!person.chd : perm === 'op' ? !!person.op : (PERMS[perm] || []).includes(person.role));
 const personOf = (d) => people.find((p) => p.id === d.person) || null;
+// Одно имя — один человек: «Tanako228», «tanako228» и «Tanako 228» — тот же профиль (регистр, пробелы, ё/е не различаем)
+const nameKey = (s) => clean(s, 40).toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, '');
+const personByName = (n) => { const k = nameKey(n); return k ? people.find((p) => !p.guest && nameKey(p.name) === k) || null : null; };
+const DID_RE = /^[\w-]{8,40}$/; // постоянный номер устройства (браузера) с телефона — повторный вход не плодит устройства
 
 /* ----- Люди и устройства: team.json ----- */
 
 function load() {
   const j = o.store.read();
   people = (Array.isArray(j.people) ? j.people : []).filter((p) => p && p.id && p.name)
-    .map((p) => ({ id: String(p.id), name: clean(p.name, 40), role: roleOk(p.role) ? p.role : 'musician', at: Number(p.at) || 0, ctl: !!p.ctl, chd: !!p.chd, op: !!p.op,
+    .map((p) => ({ id: String(p.id), name: clean(p.name, 40), role: roleOk(p.role) ? p.role : 'musician', at: Number(p.at) || 0, ctl: !!p.ctl, chd: !!p.chd, op: !!p.op, ...(p.guest ? { guest: true } : {}),
       ...(/^[0-9a-f]{64}$/.test(p.ek || '') ? { ek: p.ek } : {}),
       ...(p.pw && /^[0-9a-f]{32}$/.test(p.pw.s) && /^[0-9a-f]{64}$/.test(p.pw.h) ? { pw: { s: p.pw.s, h: p.pw.h } } : {}) }));
   auth = { mode: j.auth && MODES.includes(j.auth.mode) ? j.auth.mode : 'qr' };
   devices = (Array.isArray(j.devices) ? j.devices : []).filter((d) => d && d.id && /^[0-9a-f]{64}$/.test(d.hash) && people.some((p) => p.id === d.person))
-    .map((d) => ({ id: String(d.id), person: String(d.person), name: clean(d.name, 60), hash: d.hash, at: Number(d.at) || 0, seen: Number(d.seen) || 0, ip: String(d.ip || ''), off: !!d.off, synced: Number(d.synced) || 0 }));
+    .map((d) => ({ id: String(d.id), person: String(d.person), name: clean(d.name, 60), hash: d.hash, at: Number(d.at) || 0, seen: Number(d.seen) || 0, ip: String(d.ip || ''), off: !!d.off, synced: Number(d.synced) || 0,
+      ...(DID_RE.test(d.did || '') ? { did: d.did } : {}) }));
   byHash.clear();
   for (const d of devices) byHash.set(d.hash, d);
+  srvId = j.srv && /^[0-9a-f]{12}$/.test(j.srv.id) ? j.srv.id : '';
+  if (!srvId) { srvId = newId(); saveTeam(); }
 }
 function saveTeam() {
   seenDirty = false;
-  o.store.write({ people, devices, auth });
+  o.store.write({ people, devices, auth, srv: { id: srvId } });
 }
 
 /* ----- Пароли: scrypt (встроен в Node), соль на человека; неверные — счётчик и временная блокировка ----- */
@@ -194,40 +209,58 @@ function expire() {
   }
 }
 
+// Вход без оператора (29.11): «Войти» — профиль по имени и паролю: есть такой — верный пароль входит сразу, с любого устройства;
+// нет — профиль заводится с этим паролем (на новом компьютере тоже: телефон потом отдаёт ему все свои пометки).
+// «Без профиля» (guest) — сразу, имя по желанию; пометки такого телефона остаются только на нём
+const guestAt = new Map(); // адрес → [время] — новые «без профиля» не чаще 10 за 10 минут с адреса
 async function join(req, res) {
   // Только JSON: обычная страница из интернета не может так спросить без разрешения (CORS) — не засыплет запросами
   if (!/^application\/json/.test(String(req.headers['content-type'] || ''))) return send(req, res, 415, { error: 'type' });
   let b;
   try { b = await readBody(req, 4096); } catch { return send(req, res, 400, { error: 'body' }); }
   const ip = ipOf(req);
+  const did = DID_RE.test(b.did || '') ? b.did : '';
+  const dev = clean(b.dev, 60) || 'Телефон';
+  const role = roleOk(b.role) ? b.role : 'musician';
+  if (b.guest) {
+    const name = clean(b.name, 40) || 'Гость';
+    let p = did ? people.find((x) => x.guest && devices.some((d) => d.person === x.id && d.did === did)) : null;
+    if (!p) {
+      const now = Date.now();
+      const t = (guestAt.get(ip) || []).filter((x) => now - x < 10 * 60e3);
+      if (t.length >= 10) return send(req, res, 429, { error: 'many', text: 'Слишком много входов — подождите несколько минут' });
+      t.push(now);
+      guestAt.set(ip, t);
+      p = { id: newId(), name, role, at: now, ctl: false, chd: false, op: false, guest: true };
+      people.push(p);
+    } else { p.name = name; p.role = role; }
+    log('guest', { name, dev, ip });
+    return send(req, res, 200, admit({ p, dev, ip, did }));
+  }
   const name = clean(b.name, 40);
   if (!name) return send(req, res, 400, { error: 'name', text: 'Впишите имя' });
-  // С паролем (режимы qrpass, pass) — сразу ключ, без оператора
   const pw = typeof b.pw === 'string' ? b.pw.slice(0, 200) : '';
-  if (auth.mode === 'pass' || (auth.mode === 'qrpass' && pw)) {
-    if (!pw) return send(req, res, 400, { error: 'pw', text: 'Впишите пароль' });
-    const keys = ['ip:' + ip, 'name:' + name.toLowerCase()];
-    const min = lockedMin(keys);
-    if (min) return send(req, res, 429, { error: 'locked', text: `Слишком много неверных паролей. Попробуйте через ${min} мин. или попросите оператора снять блокировку` });
-    const p = people.find((x) => x.name.toLowerCase() === name.toLowerCase());
+  if (!pw) return send(req, res, 400, { error: 'pw', text: 'Впишите пароль — или «Войти без профиля»' });
+  const keys = ['ip:' + ip, 'name:' + nameKey(name)];
+  const min = lockedMin(keys);
+  if (min) return send(req, res, 429, { error: 'locked', text: `Слишком много неверных паролей. Попробуйте через ${min} мин. или попросите оператора снять блокировку` });
+  let p = personByName(name);
+  if (p && p.pw) {
     let ok = false;
     try { ok = await pwCheck(p, pw); } catch { ok = false; }
-    if (!ok) { failed(keys, name, ip); return send(req, res, 403, { error: 'pw', text: 'Неверное имя или пароль' }); }
+    if (!ok) { failed(keys, name, ip); return send(req, res, 403, { error: 'pw', text: `Профиль «${p.name}» уже есть, пароль не подошёл` }); }
     for (const k of keys) fails.delete(k);
-    const dev = clean(b.dev, 60) || 'Телефон';
     log('pwOk', { name: p.name, dev, ip });
-    return send(req, res, 200, admit({ name: p.name, role: p.role, dev, ip }));
+    return send(req, res, 200, admit({ p, dev, ip, did }));
   }
-  expire();
-  const open = [...pending.values()].filter((r) => !r.ok && !r.no);
-  if (open.filter((r) => r.ip === ip).length >= 3 || open.length >= 30) return send(req, res, 429, { error: 'many', text: 'Слишком много запросов — подождите несколько минут' });
-  const id = newId();
-  const secret = newKey();
-  const r = { id, sh: sha(secret), name, role: roleOk(b.role) ? b.role : 'musician', dev: clean(b.dev, 60) || 'Телефон', ip, at: Date.now(), ok: null, no: false, waits: new Set() };
-  pending.set(id, r);
-  log('join', { name, role: r.role, dev: r.dev, ip });
-  o.notify();
-  send(req, res, 200, { id, secret });
+  // Нового профиля здесь нет (или он старый, без пароля) — заводим с этим паролем
+  if (pw.length < 4) return send(req, res, 400, { error: 'pw', text: 'Пароль — не короче 4 знаков' });
+  let h;
+  try { h = await pwMake(pw); } catch { return send(req, res, 500, { error: 'pw', text: 'Не получилось сохранить пароль' }); }
+  if (!p) { p = { id: newId(), name, role, at: Date.now(), ctl: false, chd: false, op: false }; people.push(p); log('profile', { name, dev, ip }); }
+  p.pw = h;
+  log('pwSet', { name: p.name, by: 'join' });
+  return send(req, res, 200, { ...admit({ p, dev, ip, did }), created: true });
 }
 
 // Телефон ждёт ответа оператора: долгий запрос до 25 с, потом спросит снова. Тайный ключ запроса — в теле, не в адресе
@@ -253,14 +286,33 @@ function flush(r) {
   r.waits.clear();
   ws.forEach((w, i) => { clearTimeout(w.timer); send(w.req, w.res, 200, i === 0 ? answer(r) : { wait: true }); });
 }
-// Пустили: человек (тот же по имени — второе устройство того же человека) и устройство с новым ключом
+// Пустили: устройство человека p с новым ключом (r: { p, dev, ip, did } — или запрос старого вида с именем)
 function admit(r) {
-  pending.delete(r.id);
-  let p = people.find((x) => x.name.toLowerCase() === r.name.toLowerCase());
+  if (r.id) pending.delete(r.id);
+  let p = r.p || personByName(r.name);
   if (!p) { p = { id: newId(), name: r.name, role: r.role, at: Date.now(), ctl: false, chd: false, op: false }; people.push(p); }
+  if (r.npw && !p.pw) { p.pw = r.npw; log('pwSet', { name: p.name, by: 'join' }); }
   const key = newKey();
-  const d = { id: newId(), person: p.id, name: r.dev, hash: sha(key), at: Date.now(), seen: Date.now(), ip: r.ip, off: false, synced: 0 };
-  devices.push(d);
+  // Этот браузер раньше входил «без профиля», а теперь — в профиль: гостевая строка больше не нужна
+  if (r.did && !p.guest) {
+    for (const g of devices.filter((x) => x.did === r.did && x.person !== p.id && (personOf(x) || {}).guest)) {
+      byHash.delete(g.hash);
+      for (const c of [...socks]) if (c.d === g) { socks.delete(c); try { c.ws.terminate(); } catch { /* уже */ } }
+      devices = devices.filter((x) => x !== g);
+    }
+    people = people.filter((x) => !x.guest || devices.some((d) => d.person === x.id));
+  }
+  // Это устройство уже было у человека (тот же браузер вошёл снова) — та же строка в списке, прежний ключ больше не действует
+  let d = r.did ? devices.find((x) => x.person === p.id && x.did === r.did) : null;
+  if (d) {
+    byHash.delete(d.hash);
+    // Старое соединение этого браузера — закрыть молча: «bye auth» стёр бы у телефона только что полученный ключ
+    for (const c of [...socks]) if (c.d === d) { socks.delete(c); try { c.ws.terminate(); } catch { /* уже */ } }
+    Object.assign(d, { name: r.dev, hash: sha(key), seen: Date.now(), ip: r.ip });
+  } else {
+    d = { id: newId(), person: p.id, name: r.dev, hash: sha(key), at: Date.now(), seen: Date.now(), ip: r.ip, off: false, synced: 0, ...(r.did ? { did: r.did } : {}) };
+    devices.push(d);
+  }
   byHash.set(d.hash, d);
   saveTeam();
   log('admit', { name: p.name, dev: d.name, ip: r.ip });
@@ -427,10 +479,11 @@ function me(d, p) {
   if (can(p, 'chords') && !p.ek) { p.ek = crypto.randomBytes(32).toString('hex'); saveTeam(); }
   return {
     device: { id: d.id, name: d.name },
-    person: { id: p.id, name: p.name, role: p.role, roleName: roleName(p.role) },
+    person: { id: p.id, name: p.name, role: p.role, roleName: roleName(p.role), ...(p.guest ? { guest: true } : {}) },
     ...(can(p, 'chords') ? { ek: p.ek } : {}),
     perms: Object.fromEntries(Object.keys(PERMS).map((k) => [k, can(p, k)])),
-    server: { app: 'church-presenter', name: 'multiplayerSHOW', ver: o.ver || '' },
+    server: { app: 'church-presenter', name: 'multiplayerSHOW', ver: o.ver || '', id: srvId },
+    my: p.guest ? 0 : myOf(p.id).seq, // номер своих данных человека (пометки, заметки, мои версии) — телефон докачает, если отстал
     lib: sync.lib, seq: sync.seq, lh, songs: pay.size, time: Date.now(),
   };
 }
@@ -458,7 +511,8 @@ function handle(req, res, u) {
   if (!o.on()) return send(req, res, 403, { error: 'closed', text: ERR.closed });
   if (p === '/join' && req.method === 'POST') { join(req, res); return; }
   if (p === '/join/wait' && req.method === 'POST') { joinWait(req, res); return; }
-  if (p === '/join/info') return send(req, res, 200, { mode: auth.mode }); // экран входа: нужен ли пароль
+  // Экран входа: нужен ли пароль; какой это компьютер (sid) — телефон берёт свой ключ для него
+  if (p === '/join/info') return send(req, res, 200, { mode: auth.mode, sid: srvId, pw: people.some((x) => x.pw) });
   const ip = ipOf(req);
   const m = /^Bearer (\S+)$/.exec(String(req.headers.authorization || ''));
   const a = authKey(m ? m[1] : '', ip);
@@ -467,6 +521,10 @@ function handle(req, res, u) {
   const person = a.p;
   touch(d, ip);
   if (p === '/me') { refresh(); return send(req, res, 200, me(d, person)); }
+  // Свои данные человека — общие для всех его устройств (телефон, планшет, чужой iPad после входа по паролю)
+  if (p.startsWith('/my') && person.guest) return send(req, res, 403, { error: 'guest', text: 'Без профиля пометки хранятся только на этом телефоне' });
+  if (p === '/my' && req.method === 'GET') return myChanges(req, res, u, person);
+  if (p === '/my/put' && req.method === 'POST') { myPut(req, res, d, person); return; }
   if (p === '/songs/changes') {
     if (!can(person, 'songs')) return send(req, res, 403, { error: 'perm', text: 'Нет права смотреть песни' });
     return changes(req, res, u, d);
@@ -709,6 +767,76 @@ async function putEdit(req, res, d, person) {
   } finally { edBusy.delete(e.sid); }
 }
 
+/* ----- Свои данные человека: пометки и заметки (marks), «Моя версия» (mine), транспонирование и режимы (ls) -----
+   Файл на человека: team-my/<id>.json = { v, seq, recs: { 'st\nid': { st, id, at, n, rec } } }; rec: null — удалено.
+   Побеждает более позднее изменение (at — время правки на устройстве); n — номер изменения здесь: устройство
+   берёт «всё после N» (GET /my?since=N) и отдаёт своё (POST /my/put). Другие устройства человека на связи узнают сразу ({ t: 'my' }). */
+const MY_ST = ['marks', 'mine', 'ls'];
+const MY_MAX = 24 * 1024 * 1024; // одна отправка (пометки пером на сотне песен — несколько мегабайт)
+const myCache = new Map(); // id человека → данные
+const myTimers = new Map();
+const myFile = (pid) => path.join(o.dir, 'team-my', (/^[\w-]{1,40}$/.test(pid) ? pid : sha(pid).slice(0, 24)) + '.json');
+function myOf(pid) {
+  let m = myCache.get(pid);
+  if (m) return m;
+  m = { v: 1, seq: 0, recs: {} };
+  try {
+    const j = JSON.parse(fs.readFileSync(myFile(pid), 'utf8'));
+    if (j && j.v === 1 && j.recs && typeof j.recs === 'object') m = { v: 1, seq: Number(j.seq) || 0, recs: j.recs };
+  } catch { /* ещё нет */ }
+  myCache.set(pid, m);
+  return m;
+}
+function mySave(pid, now) {
+  clearTimeout(myTimers.get(pid));
+  const go = () => {
+    myTimers.delete(pid);
+    const m = myCache.get(pid);
+    if (!m) return;
+    try {
+      fs.mkdirSync(path.dirname(myFile(pid)), { recursive: true });
+      fs.writeFileSync(myFile(pid) + '.tmp', JSON.stringify(m));
+      fs.renameSync(myFile(pid) + '.tmp', myFile(pid));
+    } catch { /* не записалось — устройства отдадут снова (у них всё есть) */ }
+  };
+  if (now) go(); else myTimers.set(pid, setTimeout(go, 1500));
+}
+function myChanges(req, res, u, person) {
+  const m = myOf(person.id);
+  const since = Number(u.searchParams.get('since')) || 0;
+  const recs = since > m.seq ? Object.values(m.recs) : Object.values(m.recs).filter((r) => r.n > since); // у компьютера данные моложе (восстановили) — всё
+  send(req, res, 200, { seq: m.seq, recs: recs.map(({ st, id, at, rec }) => ({ st, id, at, rec })) });
+}
+async function myPut(req, res, d, person) {
+  let b;
+  try { b = await readBody(req, MY_MAX); } catch (e) { return send(req, res, e && e.message === 'big' ? 413 : 400, { error: 'body', text: 'Слишком много данных за раз' }); }
+  const m = myOf(person.id);
+  const from = m.seq;
+  let took = 0;
+  for (const x of Array.isArray(b.recs) ? b.recs : []) {
+    if (!x || !MY_ST.includes(x.st) || typeof x.id !== 'string' || !x.id || x.id.length > 300) continue;
+    const at = Number(x.at) || 0;
+    if (!(at > 0)) continue;
+    const rec = x.rec && typeof x.rec === 'object' ? x.rec : null;
+    const k = x.st + '\n' + x.id;
+    const cur = m.recs[k];
+    if (cur && cur.at >= at) continue;
+    m.recs[k] = { st: x.st, id: x.id, at, n: ++m.seq, rec };
+    took++;
+  }
+  if (took) {
+    mySave(person.id);
+    for (const c of socks) if (c.d && c.d.person === person.id && c.d !== d) wsSend(c, { t: 'my', seq: m.seq });
+  }
+  send(req, res, 200, { seq: m.seq, from, took });
+}
+function myDrop(pid) {
+  clearTimeout(myTimers.get(pid));
+  myTimers.delete(pid);
+  myCache.delete(pid);
+  try { fs.unlinkSync(myFile(pid)); } catch { /* не было */ }
+}
+
 /* ----- Окно «Группа»: состояние и действия оператора ----- */
 
 const isOn = (d, now) => !d.off && ([...socks].some((c) => c.d === d) || now - d.seen < ONLINE_MS);
@@ -717,10 +845,10 @@ function state() {
   const now = Date.now();
   return {
     roles: ROLES,
-    pending: [...pending.values()].filter((r) => !r.ok && !r.no).map((r) => ({ id: r.id, name: r.name, role: r.role, dev: r.dev, ip: r.ip, at: r.at })),
+    pending: [...pending.values()].filter((r) => !r.ok && !r.no).map((r) => ({ id: r.id, name: r.name, role: r.role, dev: r.dev, ip: r.ip, at: r.at, pw: !!r.npw })),
     people: people.map((p) => ({
       id: p.id, name: p.name, role: p.role, at: p.at,
-      ctl: !!p.ctl, chd: !!p.chd, op: !!p.op, pw: !!p.pw,
+      ctl: !!p.ctl, chd: !!p.chd, op: !!p.op, pw: !!p.pw, guest: !!p.guest,
       devices: devices.filter((d) => d.person === p.id).map((d) => ({ id: d.id, name: d.name, ip: d.ip, at: d.at, seen: d.seen, off: d.off, synced: d.synced, online: isOn(d, now) })),
     })),
     online: devices.filter((d) => isOn(d, now)).length,
@@ -753,7 +881,7 @@ function act(a) {
       if (typeof a.name === 'string') {
         const n = clean(a.name, 40);
         if (!n) throw new Error('Имя не может быть пустым');
-        if (people.some((x) => x !== p && x.name.toLowerCase() === n.toLowerCase())) throw new Error(`«${n}» уже есть — у одного человека может быть несколько телефонов`);
+        if (!p.guest && people.some((x) => x !== p && !x.guest && nameKey(x.name) === nameKey(n))) throw new Error(`«${n}» уже есть — у одного человека может быть несколько телефонов`);
         p.name = n;
       }
       if (roleOk(a.role)) p.role = a.role;
@@ -771,6 +899,7 @@ function act(a) {
       kick((c) => c.d.person === p.id, 'auth');
       devices = devices.filter((x) => x.person !== p.id);
       people = people.filter((x) => x !== p);
+      myDrop(p.id);
       saveTeam();
       log('delPerson', { name: p.name });
       break;
@@ -1091,6 +1220,7 @@ function shutdown() {
   if (seenDirty) saveTeam();
   for (const r of pending.values()) for (const w of r.waits) { clearTimeout(w.timer); send(w.req, w.res, 200, { wait: true }); }
   clearTimeout(pushT);
+  for (const pid of [...myTimers.keys()]) mySave(pid, true);
   for (const c of socks) { try { c.ws.terminate(); } catch { /* уже */ } }
   socks.clear();
 }

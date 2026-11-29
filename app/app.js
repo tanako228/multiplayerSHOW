@@ -74,24 +74,15 @@ function devName() {
   return [os, model && model.trim() !== 'K' ? model.trim() : '', br].filter(Boolean).join(' · ') + (standalone() ? ' (приложение)' : '');
 }
 
-/* ----- Вход ----- */
+/* ----- Вход (без оператора) -----
+   «Войти» — профиль: имя и пароль. Профиль есть на этом компьютере — верный пароль входит сразу; нет — заводится с этим
+   паролем (на новом компьютере тоже), и телефон отдаёт ему все свои пометки и заметки (mySync). Другие устройства этого
+   профиля получают их, войдя тем же именем и паролем. «Войти без профиля» — сразу, пометки только на этом телефоне. */
 
 let joinRole = ls.get('mps.role', 'musician');
-let joinMode = 'qr'; // qr — запрос оператору; qrpass — с паролем сразу, без — запрос; pass — только имя и пароль
-function paintJoinMode() {
-  const pass = joinMode === 'pass';
-  const pw = !!$('joinPw').value;
-  $('joinPwBox').hidden = joinMode === 'qr';
-  $('joinRoles').hidden = $('joinRoleLbl').hidden = pass;
-  $('joinGo').textContent = pass || (joinMode === 'qrpass' && pw) ? 'Войти' : 'Попросить доступ';
-  $('joinHint').textContent = pass ? 'Имя и пароль даёт оператор (окно «Группа» → «Люди и устройства» → «Пароль»).'
-    : joinMode === 'qrpass' ? 'Есть пароль — впишите и войдёте сразу. Нет — оператор увидит запрос и нажмёт «Пустить».'
-      : 'Оператор увидит запрос в программе (окно «Группа») и нажмёт «Пустить». Дальше телефон входит сам.';
-}
+function paintJoinMode() { /* режимов входа больше нет — оставлено для старых вызовов */ }
 function showJoin(msg) {
   show('Join');
-  Store.api('/join/info', { timeout: 6000 }).then((r) => { joinMode = r && ['qr', 'qrpass', 'pass'].includes(r.mode) ? r.mode : 'qr'; paintJoinMode(); }).catch(() => {});
-  paintJoinMode();
   $('joinMsg').hidden = !msg;
   $('joinMsg').textContent = msg || '';
   if (!$('joinName').value) $('joinName').value = ls.get('mps.name', '');
@@ -103,29 +94,26 @@ function showJoin(msg) {
     return b;
   }));
 }
-async function doJoin() {
+async function doJoin(guest) {
   const name = $('joinName').value.trim();
-  if (!name) { $('joinName').focus(); showJoin('Впишите имя — его увидит оператор'); return; }
-  ls.set('mps.name', name);
+  const pw = $('joinPw').value;
+  if (!guest && !name) { $('joinName').focus(); showJoin('Впишите имя профиля'); return; }
+  if (!guest && !pw) { $('joinPw').focus(); showJoin('Впишите пароль — или «Войти без профиля»'); return; }
+  if (name) ls.set('mps.name', name);
   ls.set('mps.role', joinRole);
-  $('joinGo').disabled = true;
+  $('joinGo').disabled = $('joinGuest').disabled = true;
   try {
-    const pw = joinMode !== 'qr' ? $('joinPw').value : '';
-    const r = await Store.api('/join', { method: 'POST', body: { name, role: joinRole, dev: devName(), ...(pw ? { pw } : {}) } });
-    if (r.token) { // по паролю — сразу
-      $('joinPw').value = '';
-      await Store.saveAuth(r.token, r.me);
-      await Store.delMeta('join');
-      toast('Вы вошли — загружаю песни');
-      startLib();
-      return;
-    }
-    await Store.setMeta('join', { id: r.id, secret: r.secret });
-    showWait();
+    const r = await Store.api('/join', { method: 'POST', body: { name, role: joinRole, dev: devName(), did: Store.did(), ...(guest ? { guest: true } : { pw }) } });
+    $('joinPw').value = '';
+    await Store.saveAuth(r.token, r.me);
+    await Store.delMeta('join');
+    toast(guest ? 'Вы вошли без профиля — загружаю песни' : r.created ? `Профиль «${r.me.person.name}» заведён — загружаю песни, ваши пометки уходят в профиль` : 'Вы вошли — загружаю песни и ваши пометки');
+    conn = 'start';
+    startLib();
   } catch (e) {
     showJoin(e.code === 'net' ? 'Нет связи с программой. Телефон должен быть в той же сети Wi-Fi, что и компьютер.' : e.message);
   } finally {
-    $('joinGo').disabled = false;
+    $('joinGo').disabled = $('joinGuest').disabled = false;
   }
 }
 
@@ -141,6 +129,7 @@ async function showWait() {
       if (r.token) {
         await Store.saveAuth(r.token, r.me);
         await Store.delMeta('join');
+        conn = 'start';
         toast('Доступ открыт — загружаю песни');
         startLib();
         return;
@@ -179,10 +168,47 @@ function paintConn() {
   $('banner').hidden = !msg && !upd;
   $('bannerText').textContent = upd ? 'Приложение обновилось.' : msg;
   $('bannerBtn').hidden = !upd && conn !== 'auth';
-  $('bannerBtn').textContent = upd ? 'Перезапустить' : 'Попросить доступ снова';
+  $('bannerBtn').textContent = upd ? 'Перезапустить' : 'Войти снова';
   if ($('sheet').open) paintSheet();
   paintBar();
   if (typeof Op !== 'undefined' && Op.opened) Op.paintConn();
+}
+
+// Ключ не подошёл. Это может быть ДРУГОЙ компьютер по тому же адресу (дома и в церкви один домен) — тогда ключ не отозван:
+// берём ключ этого компьютера, если телефон уже входил к нему, иначе — экран входа (имя и пароль или запрос).
+// Тот же компьютер — доступ правда отозван
+let authBusy = null;
+function authLost() {
+  if (authBusy) return authBusy;
+  authBusy = (async () => {
+    const { sid } = await Store.serverId();
+    if (sid && !Store.knows(sid)) {
+      const had = await Store.switchTo(sid);
+      conn = 'start';
+      if (had) { toast('Другой компьютер — вхожу своим ключом для него'); if (ws) { try { ws.close(); } catch { /* уже */ } } ws = null; wsTry = 0; connect(); runSync(); }
+      else showJoin('Это другой компьютер. Впишите имя и пароль профиля и нажмите «Войти» — профиль откроется (или заведётся), все ваши пометки придут. Песни и пометки на телефоне остались.');
+      paintConn();
+      return true;
+    }
+    conn = 'auth';
+    await Store.dropAuth();
+    paintConn();
+    return false;
+  })().finally(() => { authBusy = null; });
+  return authBusy;
+}
+
+// Свои данные (пометки, заметки, мои версии, транспонирование) — с компьютером и через него с другими устройствами человека
+let myT = 0;
+function mySyncSoon(ms) {
+  clearTimeout(myT);
+  myT = setTimeout(() => { if (Store.token && conn === 'ok') Store.mySync().catch(() => { /* в следующий раз */ }); }, ms == null ? 2000 : ms);
+}
+function onMyGot(set) {
+  if (set.has('ls')) { try { trAll = JSON.parse(ls.get('mps.tr', '{}')) || {}; } catch { trAll = {}; } }
+  const re = () => { if (screen === 'Song' && cur && !Pen.isOpen) rerender(); if (set.has('marks')) Pen.reload(); };
+  if (set.has('mine') || set.has('ls')) Mine.init().then(re).catch(() => {}); else re();
+  if ($('sheet').open) paintMine();
 }
 
 let syncAgain = false;
@@ -206,6 +232,7 @@ async function runSync(full) {
       }
       // На экране песня, которой не было на телефоне, — пришла
       if (follow && live.kind === 'song' && screen === 'Song' && cur && cur.note) followLive();
+      Sheets.synced(); // открытое окно нот — по новой версии песни (лист добавили/убрали)
     }
     Sheets.prefetch(); // листы нот — на телефон, чтобы были без сети
     Sheets.flush();    // аккорды, исправленные без связи, — в программу
@@ -216,7 +243,8 @@ async function runSync(full) {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     }
   } catch (e) {
-    if (BAD.includes(e.code)) { conn = e.code; if (conn === 'auth') await Store.dropAuth(); }
+    if (e.code === 'auth') await authLost();
+    else if (BAD.includes(e.code)) conn = e.code;
     else if (e.code === 'net') conn = 'net';
     else toast('Песни не обновились: ' + e.message);
   } finally {
@@ -277,9 +305,10 @@ async function lost(code) {
       Store.saveMe(me).catch(() => {});
       syncIf(me);
       Sheets.flush();
+      mySyncSoon(0);
     } catch (e) {
+      if (e.code === 'auth') { await authLost(); return; }
       conn = BAD.includes(e.code) ? e.code : 'net';
-      if (conn === 'auth') { await Store.dropAuth(); paintConn(); return; }
     }
     paintConn();
   }
@@ -319,6 +348,7 @@ function onMsg(m) {
       applyLive(m.live);
       syncIf(m.me);
       Sheets.flush(); // правки без связи — в программу сразу при подключении (синхронизации может и не быть: в программе ничего не менялось)
+      mySyncSoon(0);  // свои пометки и заметки — с компьютером (и с другими устройствами этого человека)
       if (m.time && tRtt === Infinity) { tOff = m.time - Date.now(); ls.set('mps.toff', String(Math.round(tOff))); }
       syncBurst();
       for (const x of m.msgs || []) gotMsg(x, false);
@@ -331,6 +361,7 @@ function onMsg(m) {
     case 'live': applyLive(m.live); break;
     case 'lib': syncIf({ lib: m.lib, seq: m.seq, lh: m.lh }); break;
     case 'sets': setSets(m.sets); break;
+    case 'my': mySyncSoon(300); break; // другое устройство этого человека что-то пометило
     case 'me': {
       const wasOp = !!(Store.me && Store.me.perms && Store.me.perms.op);
       Store.saveMe(m.me).catch(() => {});
@@ -341,8 +372,8 @@ function onMsg(m) {
     }
     case 'err': toast(m.text || 'Ошибка'); break;
     case 'bye':
+      if (m.code === 'auth') { authLost().catch(() => {}); break; }
       conn = BAD.includes(m.code) ? m.code : 'net';
-      if (conn === 'auth') Store.dropAuth().catch(() => {});
       paintConn();
       break;
     default: break; // pong и новое из будущих версий
@@ -868,6 +899,7 @@ function trOf(v) {
 function setTr(id, t, capo) {
   if (!t && !capo) delete trAll[id]; else trAll[id] = { t, capo };
   ls.set('mps.tr', JSON.stringify(trAll));
+  Store.lsTouch('mps.tr');
 }
 // Право «Может править аккорды» — и без связи: тогда аккорды ждут на телефоне и уходят в программу при связи (Sheets.flush)
 const canChords = () => !!(Store.me && Store.me.perms && Store.me.perms.chords);
@@ -1365,8 +1397,9 @@ async function startLib() {
 }
 
 function wire() {
-  $('joinGo').onclick = doJoin;
-  $('joinName').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
+  $('joinGo').onclick = () => doJoin(false);
+  $('joinGuest').onclick = () => doJoin(true);
+  $('joinName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('joinPw').focus(); });
   $('waitCancel').onclick = async () => { await Store.delMeta('join'); showJoin(); };
   let qT = 0;
   $('q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(() => { window.scrollTo(0, 0); renderList(); }, 120); });
@@ -1410,10 +1443,9 @@ function wire() {
   $('chClear').onclick = async () => { if (await ask('Убрать все аккорды этой песни? Текст песни останется. Оператор сможет вернуть их кнопкой «Отменить» в программе (Ctrl+Z).', 'Убрать')) { $('chTa').value = ''; saveChordsEd(); } };
   $('chKeys').addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // фокус остаётся в поле — клавиатура не прыгает
   $('chKeys').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) putChord(b.dataset.c); });
-  $('kReset').onclick = () => { if (cur) { delete trAll[cur.id]; ls.set('mps.tr', JSON.stringify(trAll)); rerender(); paintKeyDlg(); } };
-  // Вход по паролю
-  $('joinPw').addEventListener('input', paintJoinMode);
-  $('joinPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
+  $('kReset').onclick = () => { if (cur) { delete trAll[cur.id]; ls.set('mps.tr', JSON.stringify(trAll)); Store.lsTouch('mps.tr'); rerender(); paintKeyDlg(); } };
+  // Вход по паролю: Enter — войти
+  $('joinPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(false); });
   // Сообщения группе
   $('msgCard').onclick = openMsgs;
   $('iMsgs').onclick = () => { $('sheet').close(); openMsgs(); };
@@ -1471,6 +1503,7 @@ function wire() {
   $('linkDlg').addEventListener('click', (e) => { if (e.target === $('linkDlg')) $('linkDlg').close(); });
   $('iSongFile').onchange = () => { const f = $('iSongFile').files[0]; $('iSongFile').value = ''; if (f) { $('sheet').close(); Sheets.openFile(f); } };
   Sheets.wire();
+  Scan.wire();
   $('iImportFile').onchange = () => { const f = $('iImportFile').files[0]; $('iImportFile').value = ''; if (f) { $('sheet').close(); importMine(f); } };
   $('iInstall').onclick = doInstall;
   $('welInst').onclick = doInstall;
@@ -1512,6 +1545,8 @@ function wire() {
   $('iStylus').onclick = () => { $('sheet').close(); Stylus.show(); };
   $('ppStylus').onclick = () => { $('penPop').hidden = true; Stylus.show(); };
   Mine.wire(rerender);
+  Store.onMy = onMyGot;
+  Store.onMyLocal = () => mySyncSoon();
   Pen.onChange = () => { paintBar(); markLive(false); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
   window.addEventListener('online', wake);
@@ -1547,7 +1582,7 @@ function registerSW() {
   registerSW();
   askLang();
   if (Store.token) startLib();
-  else if (Store.songs.size && Store.meta.lib) { startLib(); conn = 'auth'; paintConn(); }
+  else if (Store.songs.size && Store.meta.lib) { startLib(); conn = 'auth'; paintConn(); authLost().catch(() => {}); } // другой компьютер — свой ключ или вход
   else if (await Store.getMeta('join')) showWait();
   else showJoin();
   if (Store.songs.size) Sheets.fromShare();

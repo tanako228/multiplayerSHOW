@@ -1513,6 +1513,8 @@ const Pen = (() => {
 
   return {
     init, show, open, close, editNote, relayout: sched,
+    // Пометки пришли с другого устройства человека — перечитать (пока пенал закрыт: открытый не трогаем)
+    reload: () => { if (isOpen || !view) return; const v = view; rec = null; show(v); },
     setTemp, take, cycle, undo: () => { if (isOpen) step(true); },
     get downs() { return downs; },
     tools: () => Object.keys(TOOLS).filter((id) => id !== 'ruler').map((id) => [id, TOOLS[id].name]),

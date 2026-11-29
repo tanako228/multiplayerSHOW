@@ -10,9 +10,11 @@ const Mine = (() => {
   const all = new Map();
   let modes = {}; // localStorage mps.mv: { id: 1 } — показывать мою версию
   try { modes = JSON.parse(localStorage.getItem('mps.mv') || '{}') || {}; } catch { modes = {}; }
-  const saveModes = () => { try { localStorage.setItem('mps.mv', JSON.stringify(modes)); } catch { /* приватный режим */ } };
+  const saveModes = () => { try { localStorage.setItem('mps.mv', JSON.stringify(modes)); } catch { /* приватный режим */ } Store.lsTouch('mps.mv'); };
 
   async function init() {
+    all.clear();
+    try { modes = JSON.parse(localStorage.getItem('mps.mv') || '{}') || {}; } catch { modes = {}; }
     try { for (const r of await Store.allRec('mine')) if (r && r.id && r.parts) all.set(r.id, r); } catch { /* нет базы — без моих версий */ }
   }
   const has = (id) => all.has(id);

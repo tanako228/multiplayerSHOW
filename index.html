@@ -1754,6 +1754,7 @@
     #wpBar { display: flex; align-items: center; margin-right: 6px; border: 1px solid color-mix(in srgb, var(--live) 55%, var(--line));
       border-radius: calc(9px * var(--rk, 1)); background: color-mix(in srgb, var(--live) 14%, var(--field)); overflow: hidden; }
     #wpBar[hidden] { display: none; }
+    #wpBar.host #wpBarOpen { max-width: 180px; }
     #wpBar button { border: 0; border-radius: 0; background: transparent; padding: 5px 10px; font-size: 13px; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 7px; }
     #wpBar #wpBarStop { padding: 5px 9px; font-size: 16px; line-height: 1; border-left: 1px solid color-mix(in srgb, var(--live) 40%, var(--line)); color: var(--live); }
     #wpBar.lost { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
@@ -3671,7 +3672,7 @@
             <div class="field"><span>Имя для других</span><input id="wpNameIn" type="text" maxlength="40" spellcheck="false" autocomplete="off"></div>
           </div>
           <div class="set-group">
-            <h2>Подключение <span class="info-i" title="Каждый пузырёк — компьютер с программой в этой сети. Ваш — цветной.&#10;&#10;Перетащите свой пузырёк на другой: они слипнутся, и это окно станет окном программы того компьютера — его экраны, библиотека и настройки. Свои данные вернутся после «Отключиться». «Смотреть» — только видеть его экран в отдельном окне.&#10;&#10;Код нужен только в первый раз: дальше тот компьютер помнит этот и пускает без кода. Связь прервалась — программа переподключится сама (ждёт до 3 минут), экраны там не гаснут.&#10;&#10;Чтобы управляли этим компьютером — «Разрешить управление этим компьютером»: на вашем пузырьке появится код.&#10;&#10;Оба компьютера — в одной сети (Wi-Fi или кабель). Недоступно при управлении: смена профиля, облако.">i</span></h2>
+            <h2>Подключение <span class="info-i" title="Каждый пузырёк — компьютер с программой в этой сети. Ваш — цветной.&#10;&#10;Перетащите свой пузырёк на другой: они слипнутся, и это окно станет окном программы того компьютера — его экраны, библиотека и настройки. Свои данные вернутся после «Отключиться». «Смотреть» — только видеть его экран в отдельном окне.&#10;&#10;Код нужен только в первый раз: дальше тот компьютер помнит этот и пускает без кода. Связь прервалась — программа переподключится сама (ждёт до 3 минут), экраны там не гаснут.&#10;&#10;Тот компьютер при этом не блокируется: работать можно с обоих сразу — например, там листают, а здесь правят тему. Если одно и то же изменили на обоих — остаётся то, что сохранили раньше. Там вверху видно, кто подключён, и «×» — забрать управление.&#10;&#10;Чтобы управляли этим компьютером — «Разрешить управление этим компьютером»: на вашем пузырьке появится код.&#10;&#10;Оба компьютера — в одной сети (Wi-Fi или кабель). Недоступно при управлении: смена профиля, облако.">i</span></h2>
             <div id="wpEco" class="wp-eco">
               <svg class="wp-eco-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><filter id="wpGoo" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="9" result="b"/><feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9"/></filter></defs></svg>
               <div class="wp-eco-goo" id="wpEcoGoo" aria-hidden="true"></div>
@@ -3705,6 +3706,7 @@
               <div class="field"><span>Адрес</span><b id="wpAddr" class="wp-sel">—</b></div>
               <div class="field"><span>Код для входа</span><b id="wpCode" class="wp-code wp-sel">—</b></div>
               <p class="hint" id="wpHostState"></p>
+              <div class="row" id="wpTakeRow" hidden><button id="wpTake" data-icon="stop" title="Отключить тот компьютер: управлять будет только это окно">Забрать управление</button></div>
               <p class="hint" id="wpWatchers" hidden></p>
               <div id="wpTrustBox" hidden>
                 <div class="field"><span>Запомненные компьютеры</span></div>
@@ -3906,7 +3908,7 @@
     <div class="tm-wrap">
       <nav class="tm-nav" aria-label="Разделы окна «Группа»">
         <button data-tm="qr" data-icon="phone" aria-current="true">Подключить телефон</button>
-        <button data-tm="dev" data-icon="team" aria-current="false">Люди и устройства <b class="tm-cnt" id="tmDevCnt"></b></button>
+        <button data-tm="dev" data-icon="team" aria-current="false">Профили</button>
         <button data-tm="sets" data-icon="playlist" aria-current="false">Сетлисты</button>
         <button data-tm="msg" data-icon="message" aria-current="false">Сообщения и метроном</button>
         <button data-tm="log" data-icon="list" aria-current="false">Журнал</button>
@@ -3929,24 +3931,13 @@
               <div class="tm-btns" id="tmQrRealRow" hidden><button id="tmQrReal" class="primary">Получить настоящий сертификат</button></div>
               <div id="tmQrFw" class="rm-fw" hidden><span id="tmQrFwText"></span> <button id="tmQrFwFix" class="primary">Разрешить в брандмауэре</button></div>
               <div class="tm-btns"><button id="tmQrCopy">Копировать ссылку</button></div>
-              <div class="tm-pend" id="tmQrPend"></div>
               <p class="tm-st" id="tmQrOnline"></p>
             </div>
           </div>
         </section>
         <section class="tm-sec" data-tm="dev" hidden>
-          <p class="hint" style="margin:0 0 12px">Телефон, отсканировавший QR-код, просит доступ — нажмите «Пустить». Дальше он входит сам. Ключ доступа хранится только на телефоне, на компьютере — его отпечаток. Второй телефон с тем же именем попадает к тому же человеку.</p>
-          <div class="tm-auth">
-            <div class="field"><span>Как входят телефоны</span>
-              <select id="tmAuth" aria-label="Как входят телефоны">
-                <option value="qr">По QR-коду, оператор нажимает «Пустить»</option>
-                <option value="qrpass">С паролем — сразу, без пароля — «Пустить»</option>
-                <option value="pass">Только имя и пароль</option>
-              </select>
-            </div>
-            <p class="tm-st" id="tmLocks"></p>
-          </div>
-          <div class="tm-pend" id="tmDevPend"></div>
+          <p class="hint" style="margin:0 0 12px">Телефоны входят сами, без «Пустить»: по имени и паролю — в свой профиль (нет такого — он заводится; пометки и заметки общие на всех устройствах человека), или «без профиля» — пометки только на телефоне. Здесь — кто есть, их устройства и права.</p>
+          <p class="tm-st" id="tmLocks"></p>
           <div id="tmPeople"></div>
         </section>
         <section class="tm-sec" data-tm="msg" hidden>
@@ -4400,6 +4391,7 @@
   <script src="slides.js"></script>
   <script src="themes.js"></script>
   <script src="renderer.js"></script>
+  <script src="libmerge.js"></script>
   <script src="playlist.js"></script>
   <script src="chords.js"></script>
   <script src="songs.js"></script>

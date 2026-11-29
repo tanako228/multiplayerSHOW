@@ -288,6 +288,64 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .sh-foot { display: flex; gap: 8px; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
 .sh-foot button { flex: 1; min-height: 46px; }
 .sh-foot:not(:has(button:not([hidden]))) { display: none; }
+/* ----- «Добавить ноты» и сканер нот (scan.js) ----- */
+.sc-opts { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
+.sc-opt { display: flex; align-items: center; gap: 14px; min-height: 66px; padding: 10px 14px; text-align: left; }
+.sc-opt svg { flex: none; width: 30px; height: 30px; color: var(--live); fill: none; }
+.sc-opt span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sc-opt b { font-size: 17px; font-weight: 600; }
+.sc-opt small { font-size: 13px; color: var(--muted); }
+dialog.sc-dlg { width: 100%; background: var(--ink); }
+.sc-head { display: flex; align-items: center; gap: 6px; min-height: 52px; padding: env(safe-area-inset-top) max(10px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left));
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+.sc-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-chip { flex: none; min-height: 36px; padding: 0 12px; border-radius: 18px; font-size: 14px; color: var(--muted); }
+.sc-chip[aria-pressed=true] { color: var(--live); border-color: var(--live); background: color-mix(in srgb, var(--live) 14%, transparent); }
+.sc-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; }
+.sc-dlg[data-m=edit] .sc-stage { background: var(--ink); }
+.sc-stage video, #scCv { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sc-stage video { object-fit: contain; }
+#scRes { position: absolute; inset: 14px; width: calc(100% - 28px); height: calc(100% - 28px); object-fit: contain; filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .3)); }
+#scLoupe { position: absolute; left: 0; top: 0; width: 128px; height: 128px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 6px 22px rgba(0, 0, 0, .55); pointer-events: none; }
+.sc-tip { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 8px 14px;
+  border-radius: 18px; background: rgba(0, 0, 0, .62); color: #fff; font-size: 14px; text-align: center; pointer-events: none; }
+.sc-nocam { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 24px max(24px, calc(50% - 240px)); background: var(--ink); color: var(--text); }
+.sc-nocam p { margin: 0; font-size: 16px; }
+.sc-busy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(0, 0, 0, .5); color: #fff; font-size: 15px; }
+.sc-busy i { width: 38px; height: 38px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .3); border-top-color: #fff; animation: sc-spin .8s linear infinite; }
+@keyframes sc-spin { to { transform: rotate(360deg); } }
+.sc-stage.flash::after { content: ''; position: absolute; inset: 0; background: #fff; pointer-events: none; animation: sc-flash .35s ease-out forwards; }
+@keyframes sc-flash { from { opacity: .85; } to { opacity: 0; } }
+.sc-strip { display: flex; gap: 8px; overflow-x: auto; padding: 8px max(12px, env(safe-area-inset-left)); background: var(--panel); border-top: 1px solid var(--line); }
+.sc-th { position: relative; flex: none; width: 52px; height: 68px; padding: 0; overflow: hidden; border-radius: 6px; background: #fff; border: 2px solid var(--line); }
+.sc-th img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sc-th b { position: absolute; right: 2px; bottom: 2px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--panel); color: var(--text); font-size: 12px; line-height: 18px; text-align: center; }
+.sc-th.on { border-color: var(--live); }
+.sc-th.on b { background: var(--live); color: var(--live-ink); }
+.sc-th.re { opacity: .4; }
+.sc-foot { display: flex; align-items: center; gap: 8px; padding: 10px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: var(--panel); border-top: 1px solid var(--line); }
+.sc-foot > button { flex: 1 1 0; min-height: 48px; }
+#scFootCam { display: grid; grid-template-columns: 1fr auto 1fr; }
+#scFootCam > button:not(.sc-shot) { min-width: 0; max-width: 170px; padding: 8px; }
+#scDone { grid-column: 3; justify-self: end; width: 100%; }
+.sc-shot { width: 76px; height: 76px; min-height: 0 !important; padding: 0; border-radius: 50%; border: 0; display: grid; place-items: center;
+  background: conic-gradient(var(--live) calc(var(--p, 0) * 360deg), var(--text) 0); }
+.sc-shot i { width: 64px; height: 64px; border-radius: 50%; border: 3px solid var(--panel); background: var(--text); }
+.sc-shot:active i { transform: scale(.92); }
+.sc-ed { flex-direction: column; align-items: stretch; }
+.sc-ed .seg { display: flex; }
+.sc-ed { gap: 7px; padding-top: 8px; }
+.sc-ed .seg button { flex: 1; padding: 9px 4px; font-size: 15px; }
+.sc-torch { display: inline-flex; align-items: center; gap: 4px; }
+.sc-torch svg { width: 18px; height: 18px; fill: none; }
+.sc-torch[aria-pressed=true] svg { fill: currentColor; }
+@media (max-width: 440px) { .sc-torch span { display: none; } .sc-torch { padding: 0 9px; } }
+.sc-tune { display: flex; align-items: center; gap: 10px; padding: 0 4px; font-size: 13px; color: var(--muted); }
+.sc-tune input { flex: 1; min-width: 0; height: 32px; accent-color: var(--live); }
+.sc-tog[aria-pressed=true] { color: var(--live); border-color: var(--live); background: color-mix(in srgb, var(--live) 14%, var(--field)); font-weight: 600; }
+.sc-row { display: flex; gap: 8px; }
+.sc-row button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 6px 6px; font-size: 15px; }
 .ext { margin-bottom: 10px; border-bottom: 2px solid var(--line); }
 .ext-h { font-weight: 600; padding: 8px 12px 0; }
 .ext .hint { padding: 0 12px; margin: 2px 0 6px; }

@@ -68,9 +68,23 @@ function save() {
 /* ----- Адрес компьютера в сети ----- */
 
 const isPrivate = (ip) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+// Адрес той сетевой карты, через которую идёт интернет (Wi-Fi или кабель к роутеру), а не виртуальной
+// (VirtualBox 192.168.56.x, Hyper-V/WSL 172.x): «соединение» UDP ничего не отправляет, только выбирает маршрут
+const dgram = require('dgram');
+let routeIp = '';
+function findRoute() {
+  return new Promise((ok) => {
+    let s;
+    try { s = dgram.createSocket('udp4'); } catch { ok(''); return; }
+    const done = (ip) => { try { s.close(); } catch { /* уже */ } ok(ip); };
+    s.on('error', () => done(''));
+    try { s.connect(53, '1.1.1.1', () => { let a = ''; try { a = s.address().address; } catch { a = ''; } done(a); }); } catch { done(''); }
+  }).then((ip) => { routeIp = ip && ip !== '0.0.0.0' ? ip : ''; return routeIp; });
+}
 function curIp() {
   const ips = opt.ips();
   if (cfg.ip && ips.includes(cfg.ip)) return cfg.ip;
+  if (routeIp && ips.includes(routeIp)) return routeIp;
   return ips.find(isPrivate) || ips[0] || '';
 }
 
@@ -211,8 +225,10 @@ function need() {
 
 let dnsBusy = false;
 let dnsNext = 0; // после ошибки — не чаще раза в 5 минут
+let dnsOther = { ip: '', at: 0, n: [], stop: false }; // в DNS оказался чужой адрес: какой, когда, сколько раз переписывали за 30 мин
 async function syncDns(force) {
   if (!cfg.on || !cfg.domain || !token || !prov() || dnsBusy) return;
+  await findRoute().catch(() => '');
   const ip = curIp();
   if (!ip || (!force && ip === dnsSt.ip && !dnsSt.err)) return;
   if (!force && Date.now() < dnsNext) return;
@@ -228,8 +244,40 @@ async function syncDns(force) {
   dnsBusy = false;
   notify();
 }
+// Что сейчас в DNS на самом деле — у серверов имён провайдера (без кэша), иначе у 1.1.1.1
+async function dnsNowIps(host) {
+  const ns = await authServers(host).catch(() => []);
+  for (const s of ns.slice(0, 3)) {
+    const r = new dns.promises.Resolver({ timeout: 3000, tries: 1 });
+    r.setServers([s]);
+    try { const ips = await r.resolve4(host); if (ips.length) return ips; } catch { /* следующий */ }
+  }
+  try { return await pubRes.resolve4(host); } catch { return []; }
+}
+let lookupNow = dnsNowIps; // проверка подменяет
+// Раз в 2 минуты: адрес в DNS не наш (его переписал другой компьютер с тем же доменом, или запись сбилась) — записать снова.
+// Программа раньше верила, что в DNS лежит то, что она сама записала, и не правила — телефоны шли на чужой адрес.
+// Переписывают туда-обратно (два компьютера с одним доменом включены одновременно) — после 3 раз за 30 минут перестаём и
+// пишем в окне «Группа», кто занял адрес; «Записать адрес в DNS» вручную — снова наш
+async function watchDns() {
+  if (!cfg.on || !cfg.domain || !token || !prov() || dnsBusy || job || dnsOther.stop) return;
+  if (Date.now() - dnsSt.at < 3 * 60e3) return; // только что записали — провайдер ещё раздаёт
+  await findRoute().catch(() => '');
+  const ip = curIp();
+  if (!ip) return;
+  const ips = await lookupNow(cfg.domain);
+  if (!ips.length || ips.includes(ip)) { if (ips.includes(ip) && dnsOther.ip) { dnsOther = { ...dnsOther, ip: '' }; notify(); } return; }
+  const now = Date.now();
+  dnsOther.n = dnsOther.n.filter((t) => now - t < 30 * 60e3);
+  dnsOther = { ...dnsOther, ip: ips.join(', '), at: now };
+  if (dnsOther.n.length >= 3) { dnsOther.stop = true; notify(); return; }
+  dnsOther.n.push(now);
+  await syncDns(true);
+}
 const dnsNow = () => runJob('dns', async (say) => {
   need();
+  await findRoute().catch(() => '');
+  dnsOther = { ip: '', at: 0, n: [], stop: false }; // вручную — адрес снова наш, следим заново
   const ip = curIp();
   if (!ip) throw new Error('Компьютер не подключён к сети');
   say(`Записываю ${cfg.domain} → ${ip}…`);
@@ -393,13 +441,32 @@ function ping(ip) {
 const check = () => runJob('check', async (say) => {
   if (!cfg.domain) throw new Error('Не указан адрес (домен)');
   const host = cfg.domain;
+  await findRoute().catch(() => '');
   const ip = curIp();
   const items = [];
   const add = (ok, text, tip) => { items.push({ ok, text, tip: tip || '' }); say((ok ? '✓ ' : '✗ ') + text); };
   if (!ip) throw new Error('Компьютер не подключён к сети');
   const pub = await ask(['1.1.1.1', '8.8.8.8'], host);
-  const pubOk = pub.ips.includes(ip);
+  let pubOk = pub.ips.includes(ip);
+  // Не тот адрес — сразу записать свой (роутер выдал компьютеру новый IP, или адрес занял другой компьютер с тем же доменом)
+  const real = pubOk ? [ip] : await lookupNow(host);
+  if (!real.includes(ip) && token && prov()) {
+    say(`В DNS ${real.join(', ') || 'нет адреса'}, у компьютера ${ip} — записываю свой…`);
+    dnsBusy = true;
+    try {
+      await prov().setA(host, ip);
+      dnsSt = { ip, at: Date.now(), err: '' };
+      dnsOther = { ip: real.join(', '), at: Date.now(), n: [], stop: false };
+      save();
+      add(true, `Записал в DNS: ${host} → ${ip} (там был ${real.join(', ') || 'пусто'})`);
+    } catch (e) {
+      dnsSt = { ...dnsSt, err: String(e.message || e) };
+      add(false, 'Не удалось записать адрес в DNS: ' + (e.message || e), 'Проверьте токен провайдера и интернет.');
+    } finally { dnsBusy = false; }
+  }
   if (pubOk) add(true, `Интернет (1.1.1.1): ${host} → ${ip}`);
+  else if (real.includes(ip)) { pubOk = true; add(true, `Серверы имён провайдера: ${host} → ${ip}` + (pub.ips.length ? ` (1.1.1.1 ещё помнит старый ${pub.ips.join(', ')} — обновится ${cfg.provider === 'desec' ? 'в течение часа' : 'через минуту'})` : '')); }
+  else if (dnsSt.ip === ip && Date.now() - dnsSt.at < 5 * 60e3) add(true, `Адрес ${ip} записан — телефоны увидят его ${cfg.provider === 'desec' ? 'в течение часа' : 'примерно через минуту'}`);
   else if (pub.ips.length) add(false, `Интернет (1.1.1.1): ${host} → ${pub.ips.join(', ')}, а у компьютера ${ip}`, 'Нажмите «Записать адрес в DNS».' + (cfg.provider === 'desec' ? ' У deSEC старый адрес может держаться до часа.' : ' Новый адрес виден примерно через минуту.'));
   else add(false, `Интернет (1.1.1.1): ${host} не найден (${pub.err})`, 'Проверьте имя и токен, нажмите «Записать адрес в DNS».');
   const own = dns.getServers().filter((s) => net.isIPv4(s));
@@ -507,7 +574,7 @@ function info() {
     cfg: { ...cfg }, hasToken: !!token, ip, ips: opt.ips ? opt.ips() : [],
     http: h, plainUrl: cfg.on && h.running && ip ? `http://${ip}:${h.port}/app/` : '',
     providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, name: p.name })),
-    dns: { ...dnsSt },
+    dns: { ...dnsSt, other: dnsOther.ip, otherAt: dnsOther.at, stop: dnsOther.stop },
     cert: cert ? { domain: cert.domain, staging: cert.staging, until: cert.until, ok: certOk(), days: Math.floor((cert.until - Date.now()) / DAY) } : null,
     srv: { running: !!srvPort, port: srvPort, err: srvErr },
     job: job ? { kind: job.kind, log: job.log.slice(-12) } : null,
@@ -579,8 +646,10 @@ function init(o) {
   if (opt.want) opt.want();
   const t = (fn, ms) => { const h = setInterval(fn, ms); if (h.unref) h.unref(); timers.push(h); };
   t(() => syncDns(false), 60e3);       // IP поменялся — новая A-запись
+  t(watchDns, 2 * 60e3);               // в DNS чужой адрес — записать свой
   t(renewTick, 6 * 3600e3);            // продление сертификата
-  const first = setTimeout(() => { syncDns(false); renewTick(); }, 15e3);
+  findRoute().catch(() => '');
+  const first = setTimeout(() => { syncDns(false).then(() => watchDns()).catch(() => {}); renewTick(); }, 15e3);
   if (first.unref) first.unref();
   timers.push(first);
 }
@@ -611,4 +680,4 @@ function setup(ipcMain, o) {
 }
 
 module.exports = { setup, init, shutdown, route, upgrade, info, set, setToken, issue, check, dnsNow, port: () => cfg.port, on: () => cfg.on, changed: notify,
-  libSaved: (data) => api.libSaved(data), PROVIDERS, _test: { authServers, waitTxt, curIp, api, http } };
+  libSaved: (data) => api.libSaved(data), PROVIDERS, _test: { authServers, waitTxt, curIp, api, http, findRoute, watchDns, setLookup: (f) => { lookupNow = f; }, setToken: (t) => { token = t; } } };

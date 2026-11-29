@@ -76,7 +76,8 @@
       const list = addrs(h);
       $('wpAddr').textContent = list.length ? list.join(', ') : 'сервер запускается…';
       $('wpCode').textContent = fmtCode(h.code);
-      $('wpHostState').textContent = h.peer ? (h.peer.lostUntil ? 'Связь с «' + h.peer.name + '» прервалась — жду переподключения до ' + tm(h.peer.lostUntil) : 'Сейчас управляет: «' + h.peer.name + '» (' + h.peer.ip + ')') : h.taking ? 'Передаю управление…' : 'Никто не подключён. Код одноразовый: после входа появится новый.';
+      $('wpHostState').textContent = h.peer ? (h.peer.lostUntil ? 'Связь с «' + h.peer.name + '» прервалась — жду переподключения до ' + tm(h.peer.lostUntil) : 'Вместе с вами управляет: «' + h.peer.name + '» (' + h.peer.ip + '). Правки обоих окон сводятся: если одно и то же изменили оба — остаётся то, что успели раньше.') : h.taking ? 'Подключаю…' : 'Никто не подключён. Код одноразовый: после входа появится новый.';
+      $('wpTakeRow').hidden = !h.peer;
       renderTrust(h);
       const ws = h.watchers || [];
       $('wpWatchers').hidden = !ws.length;
@@ -92,11 +93,18 @@
       if (document.activeElement !== nm) nm.value = st.meOwn ? st.me : '';
       nm.disabled = c.on; // окно управляет другим компьютером — его имя меняют там
     }
+    // Плашка вверху: B — каким компьютером управляет это окно; A — кто управляет вместе с ним («×» — забрать управление)
     const bar = $('wpBar');
     if (bar) {
-      bar.hidden = !c.on;
-      bar.classList.toggle('lost', !!c.lostUntil);
-      $('wpBarName').textContent = c.lostUntil ? 'переподключаюсь…' : c.name;
+      const hp = !c.on && st.host.peer;
+      bar.hidden = !c.on && !hp;
+      bar.classList.toggle('lost', !!(c.on ? c.lostUntil : hp && hp.lostUntil));
+      bar.classList.toggle('host', !!hp);
+      // Надпись не переводится сама (в ней имя компьютера) — переводим здесь
+      const tr = (s) => (typeof I18n !== 'undefined' ? I18n.t(s) : s);
+      $('wpBarName').textContent = c.on ? (c.lostUntil ? tr('переподключаюсь…') : c.name) : hp ? T(tr('Удалённо: {0}'), hp.name) : '';
+      $('wpBarOpen').title = T(hp ? 'Этим компьютером сейчас управляют и с компьютера «{0}» — оба окна работают одновременно. Щелчок — Настройки → Удалённое управление' : 'Это окно управляет другим компьютером: экраны, библиотека и настройки — его. Щелчок — Настройки → Удалённое управление', hp ? hp.name : '');
+      $('wpBarStop').title = T(hp ? 'Забрать управление: отключить компьютер «{0}»' : 'Отключиться: вернуть это окно к данным этого компьютера', hp ? hp.name : '');
     }
     document.body.classList.toggle('wp-client', !!c.on);
     Eco.sync();
@@ -297,7 +305,7 @@
       const live = [...bubs.values()].filter((b) => b.kind === 'peer' && !b.gone);
       let s = '';
       if (c.on) s = c.lostUntil ? T('Связь с «{0}» прервалась — переподключаюсь (до {1}). Экраны на нём показывают как прежде.', c.name, tm(c.lostUntil)) : T('Это окно управляет компьютером «{0}». Экраны, библиотека и настройки — его.', c.name);
-      else if (h.on) s = h.peer ? T('Сейчас управляет: «{0}»', h.peer.name) : T('Ждём: на другом компьютере перетащите свой пузырёк на «{0}» и введите код.', st.me);
+      else if (h.on) s = h.peer ? T('Вместе с вами управляет: «{0}»', h.peer.name) : T('Ждём: на другом компьютере перетащите свой пузырёк на «{0}» и введите код.', st.me);
       else if (link && link.phase !== 'watch') s = '';
       else if (c.watching) s = T('Окно «Экран компьютера «{0}»» показывает, что на его экране. Управление — у него.', c.watching.name);
       else if (!live.length) s = found ? T('Никого не нашлось. Включите на том компьютере «Разрешить управление…» или добавьте его по адресу.') : T('Ищу компьютеры в этой сети…');
@@ -587,7 +595,10 @@
     if ($('wpFind')) $('wpFind').addEventListener('click', find);
     if ($('wpWatchStop')) $('wpWatchStop').addEventListener('click', async () => render(await window.api.wpWatchStop()));
     if ($('wpStop')) $('wpStop').addEventListener('click', disconnect);
-    if ($('wpBarStop')) $('wpBarStop').addEventListener('click', disconnect);
+    // × на плашке: B — отключиться; A — забрать управление (отключить B)
+    const take = async () => render(await window.api.wpTake());
+    if ($('wpBarStop')) $('wpBarStop').addEventListener('click', () => (st && !st.client.on && st.host.peer ? take() : disconnect()));
+    if ($('wpTake')) $('wpTake').addEventListener('click', take);
     if ($('wpBarOpen')) $('wpBarOpen').addEventListener('click', () => openSettings('wp'));
     const nm = $('wpNameIn');
     if (nm) {
@@ -615,26 +626,23 @@
 
   window.wpHostName = () => (st && st.client.on ? st.client.name : ''); // имя компьютера A — окну обзора (wpbrowse.js)
   window.wpIsClient = () => !!(st && st.client.on && !st.client.lostUntil); // renderer.js: livePush
+  window.wpHasPeer = () => !!(st && st.host.peer && st.host.peer.ready && !st.host.peer.lostUntil); // A: вместе с ним управляет B
   window.api.onWpState(render);
+  document.addEventListener('i18n:change', () => { if (st) render(st); }); // надпись на плашке — на новом языке
   window.api.onWpNotice((m) => {
     if (!m || !m.text) return;
     // Связь вернулась сама — событие не от человека: островок «готово» вместо крутилки «переподключаюсь…»
     if (m.kind === 'ok' && typeof Notify !== 'undefined') { Notify.close('progress'); Notify.show({ kind: 'ok', text: m.text }); return; }
     showNotice(m.text, !m.ok);
   });
-  // Компьютер B подключился к этому: всё несохранённое — на диск, затем окно станет плашкой (workplace.js: hostTake).
-  // Цвета темы — плашке, чтобы она была в оформлении программы
+  // Компьютер B подключается к этому: всё несохранённое — на диск (B загрузит библиотеку с диска), что на экране —
+  // ему же (workplace.js: hostTake). Окно A работает дальше вместе с B
   window.api.onWpFlush(async () => {
-    flashStatus('Передаю управление…');
     try { if (typeof profFlush === 'function') await profFlush(); } catch { /* что успели */ }
-    const cs = getComputedStyle(document.documentElement);
-    const vars = {};
-    for (const k of ['--ink', '--panel', '--field', '--line', '--text', '--muted', '--live', '--live-ink', '--warn', '--rk']) vars[k] = cs.getPropertyValue(k).trim();
-    vars.font = getComputedStyle(document.body).fontFamily;
-    vars.bg = getComputedStyle(document.body).backgroundColor;
+    if (typeof repoClosing !== 'undefined') repoClosing = false; // окно не перезагружается — репозиторий пишет дальше
     let show = null;
     try { if (typeof liveSnap === 'function') show = JSON.parse(JSON.stringify(liveSnap())); } catch { show = null; } // R5: что на экране — окну B
-    window.api.wpFlushed({ vars, show });
+    window.api.wpFlushed({ show });
   });
 
   const start = async () => {
@@ -645,6 +653,10 @@
       const b = await window.api.wpBye();
       if (b && b.text && Date.now() - b.at < 60000) showNotice(b.text, b.code !== 'taken');
     } catch { /* нет */ }
+    // Окно только что стало окном компьютера A: напомнить, что A тоже работает (оба управляют одновременно)
+    if (st && st.client.on && !st.client.lostUntil && typeof Notify !== 'undefined') {
+      Notify.show({ kind: 'ok', text: T('Это окно управляет компьютером «{0}» вместе с ним: там тоже можно работать, правки обоих окон сводятся.', st.client.name) });
+    }
     // R5: окно продолжает показ, начатый другим окном (B — после перехвата, A — после возврата управления)
     try {
       const s = await window.api.wpShow();

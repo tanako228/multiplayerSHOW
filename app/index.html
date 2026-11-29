@@ -27,21 +27,23 @@
 </head>
 <body>
 
-<!-- Вход: имя и роль → запрос оператору -->
+<!-- Вход без оператора: профиль (имя и пароль; нет — заводится) или без профиля -->
 <div class="scr" id="scrJoin" hidden>
   <header class="bar"><img class="logo" src="icon-192.png" alt=""><h1>multiplayerSHOW — группа</h1></header>
   <main class="pad">
     <p class="msg" id="joinMsg" hidden></p>
-    <label class="lbl" for="joinName">Как вас зовут</label>
-    <input id="joinName" class="field" maxlength="40" autocomplete="name" enterkeyhint="done" placeholder="Имя (его увидит оператор)">
+    <label class="lbl" for="joinName">Имя профиля</label>
+    <input id="joinName" class="field" maxlength="40" autocomplete="username" enterkeyhint="next" placeholder="Ваше имя">
+    <div id="joinPwBox">
+      <label class="lbl" for="joinPw">Пароль</label>
+      <input id="joinPw" class="field" type="password" maxlength="200" autocomplete="current-password" enterkeyhint="go" placeholder="Пароль профиля">
+    </div>
     <div class="lbl" id="joinRoleLbl">Кто вы в группе</div>
     <div class="roles" id="joinRoles"></div>
-    <div id="joinPwBox" hidden>
-      <label class="lbl" for="joinPw">Пароль</label>
-      <input id="joinPw" class="field" type="password" maxlength="200" autocomplete="current-password" enterkeyhint="go" placeholder="Пароль от оператора">
-    </div>
-    <button class="big primary" id="joinGo">Попросить доступ</button>
-    <p class="hint" id="joinHint">Оператор увидит запрос в программе (окно «Группа») и нажмёт «Пустить». Дальше телефон входит сам.</p>
+    <button class="big primary" id="joinGo">Войти</button>
+    <p class="hint" id="joinHint">Есть профиль — войдёте на любом компьютере и с любого устройства, все пометки и заметки придут. Нет — профиль заведётся с этим паролем.</p>
+    <button class="big" id="joinGuest">Войти без профиля</button>
+    <p class="hint">Без пароля, сразу. Пометки и заметки останутся только на этом телефоне.</p>
   </main>
 </div>
 
@@ -357,8 +359,7 @@
       </div>
       <div class="lbl">Ноты</div>
       <div class="sg-sheets" id="sgSheets"></div>
-      <div class="btns"><button id="sgShAdd">＋ Фото или PDF</button></div>
-      <input type="file" id="sgShFile" accept="image/*,application/pdf,.pdf" multiple hidden>
+      <div class="btns"><button id="sgShAdd">＋ Добавить ноты</button></div>
     </section>
   </div>
   <div class="my-foot">
@@ -379,7 +380,7 @@
     <button class="icon txt" id="shOut" aria-label="Мельче">−</button><span class="sh-zoom" id="shZoom">100%</span><button class="icon txt" id="shIn" aria-label="Крупнее">+</button>
     <button class="icon" id="shX" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
   <div class="sh-body" id="shBody"></div>
-  <div class="sh-foot"><button id="shShare" hidden>Поделиться</button><button class="primary" id="shAdd" hidden>＋ Фото или PDF</button></div>
+  <div class="sh-foot"><button id="shShare" hidden>Поделиться</button><button class="primary" id="shAdd" hidden>＋ Добавить ноты</button></div>
   <div class="sh-fs">
     <div class="sh-stage page" id="shStage"><img id="shImg" alt="" draggable="false"></div>
     <div class="sh-fsbar" id="shFsBar">
@@ -389,7 +390,6 @@
       <button id="shFull" hidden>Весь экран</button>
     </div>
   </div>
-  <input type="file" id="shFile" accept="image/*,application/pdf,.pdf" multiple hidden>
 </dialog>
 
 <!-- Открыт файл с аккордами и нотами: на какую песню наложить -->
@@ -542,6 +542,60 @@
   <div class="btns"><button id="lpClip">Вставить из буфера</button><button class="primary" id="lpOk">Добавить</button></div>
 </dialog>
 
+<!-- «Добавить ноты» (scan.js): фото, файлы или сканер -->
+<dialog class="sheet" id="scMenu">
+  <div class="sheet-head"><h2>Добавить ноты</h2><button class="icon" id="scMenuX" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+  <div class="sheet-body sc-opts">
+    <button class="sc-opt" id="scOptCam" type="button"><svg viewBox="0 0 24 24"><path d="M4 8h3l1.6-2.2h6.8L17 8h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="12" cy="13.3" r="3.4" fill="none" stroke="currentColor" stroke-width="1.9"/></svg><span><b>Сделать фото</b><small>Камера телефона</small></span></button>
+    <button class="sc-opt" id="scOptFiles" type="button"><svg viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v10h-17z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span><b>Из файлов</b><small>Фото или PDF, можно несколько сразу</small></span></button>
+    <button class="sc-opt" id="scOptScan" type="button"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span><b>Сканировать документ</b><small>Найдёт лист, выпрямит, сделает ноты чёткими. Несколько страниц подряд</small></span></button>
+  </div>
+  <input type="file" id="scCam" accept="image/*" capture="environment" hidden>
+  <input type="file" id="scFiles" accept="image/*,application/pdf,.pdf" multiple hidden>
+</dialog>
+
+<!-- Сканер нот (scan.js): камера → углы → выпрямленная страница; несколько страниц -->
+<dialog class="full sc-dlg" id="scDlg">
+  <div class="sc-head">
+    <button class="icon" id="scX" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+    <h2 id="scTitle">Сканер нот</h2>
+    <button class="sc-chip sc-torch" id="scTorch" type="button" aria-pressed="false" aria-label="Вспышка" hidden><svg viewBox="0 0 24 24"><path d="M13.5 2.5 5.5 13.5h5.5l-1 8 8-11h-5.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span>Вспышка</span></button>
+    <button class="sc-chip" id="scAuto" type="button" aria-pressed="true">Автоснимок</button>
+  </div>
+  <div class="sc-stage" id="scStage">
+    <video id="scVid" playsinline muted autoplay></video>
+    <canvas id="scCv"></canvas>
+    <img id="scRes" alt="" hidden>
+    <canvas id="scLoupe" hidden></canvas>
+    <p class="sc-tip" id="scTip" hidden></p>
+    <div class="sc-nocam" id="scNoCam" hidden>
+      <p id="scNoCamT"></p>
+      <div class="btns"><button class="primary" id="scNcShot">Снять фото</button><button id="scNcGal">Из галереи</button></div>
+    </div>
+    <div class="sc-busy" id="scBusy" hidden><i></i><span id="scBusyT">Обработка…</span></div>
+  </div>
+  <div class="sc-strip" id="scStrip" hidden></div>
+  <div class="sc-foot" id="scFootCam">
+    <button id="scGalB" type="button">Из галереи</button>
+    <button class="sc-shot" id="scShot" type="button" aria-label="Снимок"><i></i></button>
+    <button class="primary" id="scDone" type="button" hidden>Готово</button>
+  </div>
+  <div class="sc-foot" id="scFootCrop" hidden>
+    <button id="scBack" type="button">Переснять</button>
+    <button id="scAll" type="button">Весь кадр</button>
+    <button class="primary" id="scNext" type="button">Далее</button>
+  </div>
+  <div class="sc-foot sc-ed" id="scFootEd" hidden>
+    <div class="seg" id="scSeg"><button data-m="bw" type="button">Ч/Б</button><button data-m="gray" type="button">Серый</button><button data-m="color" type="button">Цвет</button><button data-m="orig" type="button">Оригинал</button></div>
+    <label class="sc-tune" id="scTune"><span>Светлее</span><input type="range" id="scDark" min="-100" max="100" step="5" value="0" aria-label="Светлее или темнее"><span>Темнее</span></label>
+    <div class="sc-row"><button class="sc-tog" id="scGlare" type="button" aria-pressed="true">Убрать блики</button><button id="scGlare2" type="button">＋ Кадр от бликов</button></div>
+    <div class="sc-row"><button id="scRot" type="button">Повернуть</button><button id="scCorners" type="button">Углы</button><button id="scRetake" type="button">Переснять</button><button class="danger" id="scDel" type="button">Удалить</button></div>
+    <div class="sc-row"><button id="scMore" type="button">＋ Ещё страница</button><button class="primary" id="scEdDone" type="button">Готово</button></div>
+  </div>
+  <input type="file" id="scPhoto" accept="image/*" capture="environment" hidden>
+  <input type="file" id="scGal" accept="image/*" hidden>
+</dialog>
+
 <dialog class="ask" id="ask">
   <p id="askText"></p>
   <div class="btns"><button id="askNo">Отмена</button><button class="primary" id="askOk">Да</button></div>
@@ -566,6 +620,7 @@
 <script src="stylus.js"></script>
 <script src="mine.js"></script>
 <script src="sig.js"></script>
+<script src="scan.js"></script>
 <script src="sheets.js"></script>
 <script src="songed.js"></script>
 <script src="app.js"></script>

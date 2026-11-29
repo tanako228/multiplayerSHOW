@@ -1223,10 +1223,47 @@ function liveRestore(s) {
   }
   layersChanged(); // updateLive — подсветка в списках
 }
-// B: показ сменился — снимок на A (не чаще раза в 0,3 с)
+/* Удалённый режим, управляют оба окна (A и B): другое окно сменило показ — у этого то же самое в «Предпросмотре»,
+   слоях и подсветке списков. На экраны ничего не выводится (их уже вывело другое окно), назад снимок не уходит */
+let liveFollowing = false;
+function liveFollow(s) {
+  if (!s || !s.layers || typeof s.layers !== 'object' || typeof layerOn === 'undefined') return;
+  const same = (a, b) => a && b && JSON.stringify(a) === JSON.stringify(b);
+  const tr = { type: 'none', ms: 0 };
+  liveFollowing = true;
+  try {
+    live = typeof s.live === 'number' ? s.live : -1;
+    bShown = same(bShown, s.bShown) ? bShown : s.bShown || null;
+    plShown = same(plShown, s.plShown) ? plShown : s.plShown || null;
+    for (const id of Object.keys(layerOn)) {
+      if (s.layers[id] && s.layers[id].content) continue;
+      delete layerOn[id];
+      Scene.clear(prevStage, tr, id);
+      Compose.progClear(tr, id);
+    }
+    for (const [id, x] of Object.entries(s.layers)) {
+      if (!x || !x.content || !layerById(id)) continue;
+      const m = x.marks && typeof x.marks === 'object' ? { ...x.marks } : null;
+      if (m && same(m.bShown, bShown)) m.bShown = bShown;
+      if (m && same(m.plShown, plShown)) m.plShown = plShown;
+      const cur = layerOn[id];
+      const content = cur && same(cur.content, x.content) ? cur.content : x.content;
+      layerOn[id] = { build: () => content, label: x.label || '', content, marks: m };
+      if (cur && cur.content === content) continue; // то же самое уже на месте
+      Scene.show(prevStage, Compose.lookFor('main', { ...content, sound: content.type === 'video' && !!content.sound }), tr, id);
+      Compose.progShow({ ...content, sound: false }, tr, id);
+    }
+    if (typeof updatePlaylistLive === 'function') updatePlaylistLive();
+    layersChanged();
+  } finally { liveFollowing = false; }
+}
+if (window.api.onWpLive) window.api.onWpLive(liveFollow);
+
+// Показ сменился — снимок другому окну (B → A, A → B), не чаще раза в 0,3 с
 let liveSnapT = 0;
 function livePush() {
-  if (!(window.wpIsClient && window.wpIsClient()) || !window.api.wpShowPut) return;
+  if (liveFollowing || !window.api.wpShowPut) return;
+  if (!(window.wpIsClient && window.wpIsClient()) && !(window.wpHasPeer && window.wpHasPeer())) return;
   clearTimeout(liveSnapT);
   liveSnapT = setTimeout(() => { try { window.api.wpShowPut(liveSnap()); } catch { /* не клонируется — в следующий раз */ } }, 300);
 }

@@ -69,6 +69,8 @@ function grPaint() {
   // Запись в DNS
   const d = n.dns;
   if (d.err) grSt('tmDnsSt', 'Не удалось записать адрес в DNS: ' + d.err, 'bad');
+  else if (d.stop) grSt('tmDnsSt', `Адрес ${c.domain} всё время переписывает другой компьютер (${d.other}) — похоже, на нём тоже включён доступ для группы с этим же адресом. Выключите его там (или дайте тому компьютеру свой адрес) и нажмите «Записать адрес в DNS».`, 'bad');
+  else if (d.other && d.otherAt && Date.now() - d.otherAt < 10 * 60e3) grSt('tmDnsSt', `В DNS был чужой адрес ${d.other} — записал свой: ${c.domain} → ${d.ip || n.ip} (${grFmt(d.at)}). Телефоны увидят его в течение ${c.provider === 'desec' ? 'часа' : 'минуты'}.`, 'ok');
   else if (d.ip && d.ip === n.ip) grSt('tmDnsSt', `В DNS записано: ${c.domain} → ${d.ip} (${grFmt(d.at)})`, 'ok');
   else if (d.ip) grSt('tmDnsSt', `В DNS записан старый адрес ${d.ip}, у компьютера сейчас ${n.ip}` + (c.on ? ' — обновится сам в течение минуты.' : ' — нажмите «Записать адрес в DNS».'), 'bad');
   else grSt('tmDnsSt', c.domain && n.hasToken ? 'Адрес в DNS ещё не записан' + (c.on ? ' — запишется сам в течение минуты.' : '.') : '', '');
@@ -162,7 +164,7 @@ function grPendList(list) {
   for (const r of list) {
     const row = grEl('div', 'tm-req');
     const who = grEl('span', 'who');
-    who.append(grEl('b', '', r.name), document.createTextNode(' · ' + grRole(r.role)), grEl('span', 'tm-sub', `${r.dev} · ${r.ip} · ${grFmt(r.at)}`));
+    who.append(grEl('b', '', r.name), document.createTextNode(' · ' + grRole(r.role)), grEl('span', 'tm-sub', `${r.dev} · ${r.ip} · ${grFmt(r.at)}` + (r.pw ? ' · пароль профиля задаст сам' : '')));
     const acts = grEl('span', 'acts');
     acts.append(grBtn('Пустить', () => grDo({ act: 'approve', id: r.id }, `«${r.name}» — доступ открыт`), true),
       grBtn('Отклонить', () => grDo({ act: 'reject', id: r.id }, 'Запрос отклонён')));
@@ -174,20 +176,18 @@ function grPendList(list) {
 
 function grGrpPaint() {
   const g = grInfo.grp;
-  $('tmQrPend').replaceChildren(...grPendList(g.pending));
-  $('tmDevPend').replaceChildren(...grPendList(g.pending));
-  $('tmDevCnt').textContent = g.pending.length ? String(g.pending.length) : '';
   const devs = g.people.reduce((n, p) => n + p.devices.length, 0);
   grSt('tmQrOnline', devs ? `В сети: ${g.online} из ${devs} (раздел «Люди и устройства»)` : '', g.online ? 'ok' : '');
 
   const box = $('tmPeople');
   if (!g.people.length) {
-    box.replaceChildren(grEl('p', 'hint', 'Пока никого. Покажите QR-код из раздела «Подключить телефон» — телефон попросит доступ, и он появится здесь.'));
+    box.replaceChildren(grEl('p', 'hint', 'Пока никого. Покажите QR-код из раздела «Подключить телефон» — кто войдёт, появится здесь.'));
     return;
   }
   // Человек выбирает роль в списке — не перерисовывать под рукой
   if (box.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
-  box.replaceChildren(grEl('h3', '', `Люди (${g.people.length}), в сети: ${g.online}`), ...g.people.map((p) => {
+  const ord = [...g.people.filter((p) => !p.guest), ...g.people.filter((p) => p.guest)];
+  box.replaceChildren(grEl('h3', '', `Профили: ${ord.filter((p) => !p.guest).length}, без профиля: ${ord.filter((p) => p.guest).length}, в сети: ${g.online}`), ...ord.map((p) => {
     const card = grEl('div', 'tm-person');
     const head = grEl('div', 'tm-p-head');
     const role = grEl('select');
@@ -215,18 +215,18 @@ function grGrpPaint() {
     });
     opc.append(cb3, document.createTextNode(' Полное управление'));
     opc.title = 'Вкладка «Пульт» в приложении: плейлисты, слайды, Библия, медиапул, слои, «Зал» и «Сцена», таймеры, сообщение сцене, плашки, макросы и картинка того, что на экране';
-    head.append(grEl('b', '', p.name), role, ctl, chd, opc, ...(p.pw ? [grEl('span', 'tm-pw', 'с паролем')] : []), grEl('span', 'spacer'),
-      grBtn(p.pw ? 'Сменить пароль' : 'Пароль', async () => {
+    head.append(grEl('b', '', p.name), role, ctl, chd, opc, ...(p.guest ? [grEl('span', 'tm-pw', 'без профиля')] : p.pw ? [grEl('span', 'tm-pw', 'с паролем')] : []), grEl('span', 'spacer'),
+      ...(p.guest ? [] : [grBtn(p.pw ? 'Сменить пароль' : 'Пароль', async () => {
         const pw = await askName(`Пароль для «${p.name}» (не короче 4 знаков) — скажите его человеку`, '');
         if (pw) grDo({ act: 'password', id: p.id, pw }, `Пароль для «${p.name}» задан`);
-      }),
-      ...(p.pw ? [grBtn('Убрать пароль', () => grDo({ act: 'password', id: p.id, pw: '' }, 'Пароль убран'))] : []),
+      })]),
+      ...(p.pw && !p.guest ? [grBtn('Убрать пароль', () => grDo({ act: 'password', id: p.id, pw: '' }, 'Пароль убран'))] : []),
       grBtn('Переименовать', async () => {
         const n = await askName('Имя', p.name);
         if (n && n !== p.name) grDo({ act: 'person', id: p.id, name: n }, 'Имя изменено');
       }),
       grBtn('Удалить', async () => {
-        if (await askYes(`Удалить «${p.name}»? Все телефоны этого человека потеряют доступ. Попросить доступ снова можно по QR-коду.`, 'Удалить', true)) grDo({ act: 'delPerson', id: p.id }, `«${p.name}» больше не в группе`);
+        if (await askYes(`Удалить «${p.name}»? Все его устройства потеряют доступ${p.guest ? '' : ', общие пометки на компьютере удалятся (на телефонах останутся)'}. Войти снова можно по QR-коду.`, 'Удалить', true)) grDo({ act: 'delPerson', id: p.id }, `«${p.name}» больше не в группе`);
       }));
     card.append(head);
     if (!p.devices.length) card.append(grEl('div', 'tm-dev', 'Нет телефонов'));
@@ -239,7 +239,7 @@ function grGrpPaint() {
       const acts = grEl('span', 'acts');
       acts.append(d.off ? grBtn('Включить', () => grDo({ act: 'off', id: d.id, off: false }, 'Доступ снова открыт'))
           : grBtn('Приостановить', () => grDo({ act: 'off', id: d.id, off: true }, 'Доступ приостановлен — «Включить», чтобы вернуть')),
-        grBtn('Отозвать', () => grDo({ act: 'revoke', id: d.id }, 'Доступ отозван — телефон может попросить его снова по QR-коду')));
+        grBtn('Отозвать', () => grDo({ act: 'revoke', id: d.id }, 'Доступ отозван — телефон может войти снова по QR-коду')));
       row.append(who, acts);
       row.title = d.at ? 'Пустили ' + grFmt(d.at) : '';
       card.append(row);
@@ -283,7 +283,9 @@ const GR_EV = {
   pwBad: (x) => `Неверный пароль: «${x.name}» — ${x.ip}`,
   locked: (x) => `Вход закрыт на ${x.min} мин. (много неверных паролей): «${x.name}», ${x.ip}`,
   unlock: () => 'Оператор снял блокировку входа',
-  pwSet: (x) => `Задан пароль: ${x.name}`,
+  pwSet: (x) => (x.by === 'join' ? `${x.name}: пароль профиля задан при входе` : `Задан пароль: ${x.name}`),
+  profile: (x) => `Новый профиль: ${x.name} — ${x.dev}, ${x.ip}`,
+  guest: (x) => `Вход без профиля: ${x.name} — ${x.dev}, ${x.ip}`,
   pwDel: (x) => `Убран пароль: ${x.name}`,
   mode: (x) => `Вход телефонов: ${GR_MODES[x.mode] || x.mode}`,
   msg: (x) => `Сообщение от ${x.name}: «${x.text}»`,
@@ -291,7 +293,7 @@ const GR_EV = {
   metroOff: (x) => `Метроном для группы остановил(а) ${x.name}`,
 };
 const GR_MODES = { qr: 'по QR-коду и «Пустить»', qrpass: 'с паролем сразу, без пароля — «Пустить»', pass: 'только имя и пароль' };
-const GR_KINDS = { in: ['join', 'approve', 'admit', 'reject', 'off', 'on', 'revoke', 'delPerson', 'bad', 'ctlOn', 'ctlOff', 'chdOn', 'chdOff', 'chords', 'sheets', 'song', 'edit', 'editBad', 'pwOk'],
+const GR_KINDS = { in: ['join', 'approve', 'admit', 'reject', 'off', 'on', 'revoke', 'delPerson', 'bad', 'ctlOn', 'ctlOff', 'chdOn', 'chdOff', 'chords', 'sheets', 'song', 'edit', 'editBad', 'pwOk', 'profile', 'guest'],
   pw: ['pwOk', 'pwBad', 'locked', 'unlock', 'pwSet', 'pwDel', 'mode'], msg: ['msg', 'metroOn', 'metroOff'] };
 let grLogN = 200; // «Весь журнал» — до 20000 строк
 let grLogT = 0;
@@ -423,7 +425,6 @@ function grMsgPaint() {
     $('tmMetroGo').textContent = mt.on ? 'Остановить' : 'Включить';
     grSt('tmMetroSt', mt.on ? `Идёт: ${mt.bpm} в минуту, долей ${mt.beats} — включил(а) ${mt.by}` : '', mt.on ? 'ok' : '');
   }
-  if ($('tmAuth') && document.activeElement !== $('tmAuth')) $('tmAuth').value = (g.auth && g.auth.mode) || 'qr';
   if ($('tmLocks')) {
     const l = g.locks || [];
     $('tmLocks').replaceChildren(...(l.length ? [document.createTextNode(`Вход закрыт (много неверных паролей): ${l.map((x) => `${x.who} — ещё ${x.min} мин.`).join(', ')} `),
@@ -444,7 +445,6 @@ $('tmMetroGo').addEventListener('click', () => {
   const on = !(grInfo && grInfo.grp.metro && grInfo.grp.metro.on);
   grDo({ act: 'metro', on, bpm: Number($('tmMetroBpm').value), beats: Number($('tmMetroBeats').value) }, on ? 'Метроном группы включён' : 'Метроном группы остановлен');
 });
-$('tmAuth').addEventListener('change', (e) => grDo({ act: 'mode', mode: e.target.value }, 'Вход телефонов: ' + GR_MODES[e.target.value]));
 $('tmLogQ').addEventListener('input', grJournal);
 $('tmLogKind').addEventListener('change', grJournal);
 $('tmLogAll').addEventListener('click', () => { grLogN = 20000; grJournal(); flashStatus('Показан весь журнал'); });

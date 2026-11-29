@@ -82,6 +82,40 @@ const Sheets = (() => {
     return out;
   }
 
+  /* Только что добавленные/убранные с телефона листы: программа пишет библиотеку не сразу (saveLib через 0,3 с и запись
+     файла), и первая синхронизация после ответа приносит ещё старую песню. Чтобы лист появился и исчез сразу,
+     показываем правку у себя (pend), пока не придёт новая версия песни из программы (Store.songs — другой объект). */
+  const pend = new Map(); // id песни → { base, add: [{ key, name, rec }], del: Set(ключей) }
+  function pendOf(id) {
+    const p = pend.get(id);
+    if (!p) return null;
+    if (Store.songs.get(id) !== p.base) { // программа прислала новую песню — дальше её листы
+      for (const x of p.add) { const u = urls.get(x.key); if (u) { URL.revokeObjectURL(u); urls.delete(x.key); } }
+      pend.delete(id);
+      return null;
+    }
+    return p;
+  }
+  function pendMark(id) {
+    let p = pendOf(id);
+    if (!p) { p = { base: Store.songs.get(id), add: [], del: new Set() }; pend.set(id, p); }
+    return p;
+  }
+  // Что показать: листы песни с учётом ещё не пришедших из программы правок
+  function shown(v) {
+    const out = list(v);
+    const p = v && v.id && !v.got ? pendOf(v.id) : null;
+    if (!p) return out;
+    return out.filter((x) => !p.del.has(x.key)).concat(p.add.map((x) => ({ ...x, own: 'new' })));
+  }
+  // После синхронизации: открытое окно нот — по новой версии песни (app.js: runSync)
+  function synced() {
+    if (!$('shDlg').open || !cv || !cur || cur.id !== cv.id || cur === cv) return;
+    cv = cur;
+    if (fsOn) pg = Math.min(pg, Math.max(0, shown(cv).length - 1));
+    paint();
+  }
+
   // В начале песни: «Аккорды и ноты из файла от …» и кнопка «Ноты»
   function bar(v, body) {
     if (v.got) {
@@ -95,7 +129,7 @@ const Sheets = (() => {
       b.append(x);
       body.append(b);
     }
-    const n = list(v).length;
+    const n = shown(v).length;
     if (!n && !(canEdit() && (online() || canSign()) && v.id && !v.tmp)) return;
     const b = el('button', 'shbtn' + (n ? '' : ' add'), n ? `Ноты · листов: ${n}` : '＋ Добавить ноты');
     b.type = 'button';
@@ -123,7 +157,7 @@ const Sheets = (() => {
     cv = v;
     zoom = 1;
     pg = 0;
-    fsOn = !!fs && list(v).length > 0;
+    fsOn = !!fs && shown(v).length > 0;
     $('shDlg').classList.toggle('fs', fsOn);
     paint();
     if (!$('shDlg').open) $('shDlg').showModal();
@@ -149,14 +183,14 @@ const Sheets = (() => {
     if (ms) barT = setTimeout(() => b.classList.add('off'), ms);
   }
   function setFs(on) {
-    fsOn = !!on && !!cv && list(cv).length > 0;
+    fsOn = !!on && !!cv && shown(cv).length > 0;
     $('shDlg').classList.toggle('fs', fsOn);
     if (!fsOn) TouchKit.fsExit();
     paint();
     if (fsOn) showBar(2800);
   }
   function paintFs() {
-    const items = list(cv);
+    const items = shown(cv);
     if (!items.length) { setFs(false); return; }
     pg = Math.max(0, Math.min(pg, items.length - 1));
     const st = $('shStage');
@@ -172,7 +206,7 @@ const Sheets = (() => {
     if (items[pg + 1]) urlOf(items[pg + 1]).catch(() => {});
   }
   function go(d) {
-    const n = list(cv).length;
+    const n = shown(cv).length;
     const p = pg + d;
     if (p < 0 || p >= n) { showBar(1200); return; } // край — просто показать, где мы
     pg = p;
@@ -250,7 +284,7 @@ const Sheets = (() => {
     const v = cv;
     if (!v) return;
     if (fsOn) { paintFs(); return; }
-    const items = list(v);
+    const items = shown(v);
     const off = !online();
     const edit = canChords() && (!off || canSign()) && !!v.id && !v.tmp && Store.songs.has(v.id);
     $('shTitle').textContent = v.name;
@@ -276,6 +310,7 @@ const Sheets = (() => {
       nm.dataset.noi18n = '';
       cap.append(nm);
       if (x.own === 'got') cap.append(el('i', '', 'из файла'));
+      if (x.own === 'new') cap.append(el('i', '', 'сохраняется…'));
       if (edit && (x.own === 'prog' || (off && x.own === 'got' && v.got && v.got.ed))) {
         const del = el('button', 'danger', 'Убрать');
         del.type = 'button';
@@ -291,6 +326,11 @@ const Sheets = (() => {
     zoom = Math.max(1, Math.min(4, Math.round(z * 4) / 4));
     $('shBody').style.setProperty('--shz', String(zoom));
     $('shZoom').textContent = Math.round(zoom * 100) + '%';
+  }
+  // Правка видна сразу: кнопка «Ноты · листов: N» в песне и окно нот
+  function shownNow(id) {
+    if (cur && cur.id === id) reopen(id);
+    if ($('shDlg').open && cur && cur.id === id) { cv = cur; paint(); }
   }
   // После записи в программу: докачать песню и листы, показать заново
   async function afterSave(id) {
@@ -336,8 +376,11 @@ const Sheets = (() => {
         if (f.size > 30e6) { toast(`«${f.name}» больше 30 МБ — не отправлен`); continue; }
         toast(pdf ? `Отправляю «${f.name}» — страницы разберёт программа…` : 'Отправляю фото…');
         const data = pdf ? await b64(f) : await toJpeg(f);
-        await Store.api('/songs/sheets', { method: 'POST', body: { id: v.id, add: { name: f.name.replace(/\.[^.]+$/, ''), data } }, timeout: 240000 });
+        const name = f.name.replace(/\.[^.]+$/, '');
+        await Store.api('/songs/sheets', { method: 'POST', body: { id: v.id, add: { name, data } }, timeout: 240000 });
         n++;
+        // фото — сразу в окне (PDF на страницы делит программа — его листы придут с синхронизацией)
+        if (!pdf) { pendMark(v.id).add.push({ key: 'new-' + Date.now().toString(36) + '-' + n, name, rec: { type: 'image/jpeg', buf: fromB64(data) } }); shownNow(v.id); }
       }
     } catch (e) {
       lost = e.code === 'net';
@@ -363,6 +406,8 @@ const Sheets = (() => {
     busy = true;
     try {
       await Store.api('/songs/sheets', { method: 'POST', body: { id: v.id, del: x.f } });
+      pendMark(v.id).del.add(x.key);
+      shownNow(v.id);
       toast('Лист убран');
     } catch (e) { toast(e.message || 'Не получилось убрать лист'); busy = false; return; }
     busy = false;
@@ -1032,8 +1077,8 @@ const Sheets = (() => {
 
   function wire() {
     $('shX').onclick = () => $('shDlg').close();
-    $('shAdd').onclick = () => $('shFile').click();
-    $('shFile').onchange = () => { const list = [...$('shFile').files]; $('shFile').value = ''; addFiles(list); };
+    // «Добавить ноты» — меню: фото, файлы, сканер (scan.js); без связи PDF не разобрать — только картинки
+    $('shAdd').onclick = () => Scan.pick((l) => addFiles(l), { pdf: online() });
     $('shShare').onclick = () => share(cv);
     wireFs();
     $('shIn').onclick = () => setZoom(zoom + 0.25);
@@ -1066,5 +1111,5 @@ const Sheets = (() => {
     }
     if (b.children.length) body.append(b);
   }
-  return { init, wire, prefetch, flush, keepRec, toTwin, cleanExt, extBar, shareRec, jpeg: toJpeg, b64, saveMyChords, saveMyEdit, canSign, dropPend, bar, open, auto, share, canShare, openFile, openText, fromShare, fromLink, pasteLink, extList, openExt, delExt, got: (id) => got.get(id) || null };
+  return { init, wire, prefetch, synced, flush, keepRec, toTwin, cleanExt, extBar, shareRec, jpeg: toJpeg, b64, saveMyChords, saveMyEdit, canSign, dropPend, bar, open, auto, share, canShare, openFile, openText, fromShare, fromLink, pasteLink, extList, openExt, delExt, got: (id) => got.get(id) || null };
 })();

@@ -1,7 +1,8 @@
 /* Данные приложения на телефоне: IndexedDB «mps» — песни (songs), служебное (meta: auth, join, sync, libs),
    свои данные человека: пометки и заметки (marks, pen.js), «Моя версия» песни (mine), аккорды и ноты из чужого файла (got, sheets.js).
-   Листы нот программы — sheets ({ id: имя файла, type, buf }): качаются после синхронизации, нужны без сети. Свои данные на сервер не уходят,
-   «Отключить этот телефон» их не стирает; перенос на другой телефон — экспорт/импорт (меню «…»).
+   Листы нот программы — sheets ({ id: имя файла, type, buf }): качаются после синхронизации, нужны без сети. Свои данные (пометки,
+   заметки, мои версии, транспонирование) хранятся и на компьютере — у человека, а не у телефона: его планшет, телефон, новый
+   iPad после входа по имени и паролю получают одно и то же (mySync). «Отключить этот телефон» их не стирает; экспорт/импорт (меню «…») остался.
    Связь с программой — Store.api (/api/v1/…, ключ устройства в заголовке Authorization).
    Синхронизация: /api/v1/songs/changes?since=N порциями; номер N пишется вместе с порцией (одна транзакция) —
    оборвалась связь, продолжим с того же места. Сервер сказал reset (другая «база») — начинаем с нуля.
@@ -58,8 +59,17 @@ const Store = (() => {
   const delMeta = (k) => tx(['meta'], 'readwrite', (t) => { t.objectStore('meta').delete(k); });
   // Свои данные: marks — { id: песня, strokes, note, at }, mine — { id: песня, slides, base, at }
   const getRec = (st, id) => tx([st], 'readonly', (t) => t.objectStore(st).get(id));
-  const putRec = (st, r) => tx([st], 'readwrite', (t) => { t.objectStore(st).put(r); });
-  const delRec = (st, id) => tx([st], 'readwrite', (t) => { t.objectStore(st).delete(id); });
+  const rawPut = (st, r) => tx([st], 'readwrite', (t) => { t.objectStore(st).put(r); });
+  const rawDel = (st, id) => tx([st], 'readwrite', (t) => { t.objectStore(st).delete(id); });
+  // Свои данные (MY) — ещё и на компьютер, общие для всех устройств человека (mySync); удалённое помним (mydel), чтобы удалилось и там
+  const putRec = async (st, r) => {
+    await rawPut(st, r);
+    if (MY.includes(st)) { await untomb(st + '\n' + r.id); myChanged(); }
+  };
+  const delRec = async (st, id) => {
+    await rawDel(st, id);
+    if (MY.includes(st)) { await tombSet(st + '\n' + id, Date.now()); myChanged(); }
+  };
   const allRec = (st) => tx([st], 'readonly', (t) => t.objectStore(st).getAll());
   const allKeys = (st) => tx([st], 'readonly', (t) => t.objectStore(st).getAllKeys());
 
@@ -78,20 +88,135 @@ const Store = (() => {
     return { token, me };
   }
 
+  /* ----- Ключи: свой на каждый компьютер -----
+     Один адрес (домен) может вести то к домашнему компьютеру, то к церковному — у каждого своя группа и свои ключи.
+     Номер компьютера (me.server.id, /join/info → sid): ключ лежит в auth (нынешний) и в auths[sid] (все). Пришли к другому
+     компьютеру — берём его ключ (switchTo); нет ключа — вход по имени и паролю или запрос, а прежний ключ не пропадает. */
+  const sidOf = (m) => (m && m.server && m.server.id) || '';
+  async function keep() {
+    const sid = sidOf(me);
+    if (!sid) return;
+    const all = (await getMeta('auths')) || {};
+    if (token) all[sid] = { token, me }; else delete all[sid];
+    await setMeta('auths', all);
+  }
   async function saveAuth(t, m) {
     token = t;
     me = m;
     await setMeta('auth', { token, me });
+    await keep();
   }
   async function saveMe(m) {
     me = m;
     await setMeta('auth', { token, me });
+    await keep();
+  }
+  // Это другой компьютер (sid): его ключ, если был; иначе без ключа. true — ключ есть
+  async function switchTo(sid) {
+    if (!sid || sid === sidOf(me)) return !!token;
+    await keep();
+    const all = (await getMeta('auths')) || {};
+    const a = all[sid];
+    token = (a && a.token) || '';
+    me = (a && a.me) || null;
+    if (token) await setMeta('auth', { token, me }); else await delMeta('auth');
+    await delMeta('join'); // запрос был к прежнему компьютеру
+    return !!token;
+  }
+  // Какой компьютер отвечает по этому адресу (без ключа); '' — старая программа или нет связи
+  async function serverId() {
+    try { const r = await api('/join/info', { timeout: 6000 }); return { sid: String((r && r.sid) || ''), info: r }; } catch (e) { return { sid: '', info: null, err: e }; }
+  }
+  const knows = (sid) => !!sid && sid === sidOf(me);
+
+  /* ----- Свои данные на компьютере (GET /my?since=N, POST /my/put) -----
+     marks — пометки и заметки, mine — «Моя версия», ls — транспонирование и «показывать мою версию» (localStorage).
+     Побеждает более позднее изменение (at). Что компьютер уже знает — my:<sid>.known { 'st\nid': at }: новое и
+     изменённое после этого уходит туда; к новому компьютеру (или впервые) уходит всё. */
+  const MY = ['marks', 'mine'];
+  const LS_MY = ['mps.tr', 'mps.mv'];
+  let onMy = null;     // пришло с другого устройства: (Set хранилищ) => перерисовать
+  let onMyLocal = null; // поменялось здесь — отправить (app.js: чуть позже, пачкой)
+  const myChanged = () => { if (onMyLocal) onMyLocal(); };
+  const lsAt = () => { try { return JSON.parse(localStorage.getItem('mps.lsAt') || '{}') || {}; } catch { return {}; } };
+  function lsTouch(k) {
+    const m = lsAt();
+    m[k] = Date.now();
+    try { localStorage.setItem('mps.lsAt', JSON.stringify(m)); } catch { /* приватный режим */ }
+    myChanged();
+  }
+  async function tombSet(k, at) { const t = (await getMeta('mydel')) || {}; t[k] = at; await setMeta('mydel', t); }
+  async function untomb(k) { const t = (await getMeta('mydel')) || {}; if (k in t) { delete t[k]; await setMeta('mydel', t); } }
+  let mySyncing = null;
+  let myAgain = false;
+  function mySync() {
+    if (mySyncing) { myAgain = true; return mySyncing; }
+    mySyncing = (async () => {
+      const sid = sidOf(me);
+      // Без профиля — пометки только на телефоне
+      if (!sid || !token || !me || !me.person || me.person.guest) return { got: 0, sent: 0 };
+      const mk = 'my:' + sid + ':' + me.person.id; // что знает этот компьютер — у каждого профиля своё
+      const st = (await getMeta(mk)) || { since: 0, known: {} };
+      const tomb = (await getMeta('mydel')) || {};
+      const la = lsAt();
+      const changed = new Set();
+      // С компьютера: новее, чем здесь, — к себе
+      const j = await api('/my?since=' + st.since, { timeout: 90000 });
+      let got = 0;
+      for (const r of j.recs || []) {
+        const k = r.st + '\n' + r.id;
+        let here = 0;
+        if (r.st === 'ls') here = la[r.id] || 0;
+        else if (MY.includes(r.st)) { const x = await getRec(r.st, r.id).catch(() => null); here = x ? Number(x.at) || 1 : tomb[k] || 0; }
+        else continue;
+        if (r.at > here) {
+          if (r.st === 'ls') {
+            if (LS_MY.includes(r.id) && r.rec && typeof r.rec.v === 'string') { try { localStorage.setItem(r.id, r.rec.v); } catch { /* нет места */ } la[r.id] = r.at; }
+          } else if (r.rec) { await rawPut(r.st, { ...r.rec, id: r.id, at: r.at }); delete tomb[k]; }
+          else { await rawDel(r.st, r.id); tomb[k] = r.at; }
+          changed.add(r.st);
+          got++;
+        }
+        st.known[k] = Math.max(st.known[k] || 0, r.at);
+      }
+      st.since = Number(j.seq) || 0;
+      try { localStorage.setItem('mps.lsAt', JSON.stringify(la)); } catch { /* приватный режим */ }
+      await setMeta('mydel', tomb);
+      await setMeta(mk, st);
+      // Отсюда: чего компьютер ещё не знает
+      const out = [];
+      for (const s of MY) for (const rec of await allRec(s)) { const at = Number(rec.at) || 1; if (at > (st.known[s + '\n' + rec.id] || 0)) out.push({ st: s, id: rec.id, at, rec }); }
+      for (const [k, at] of Object.entries(tomb)) { if (at > (st.known[k] || 0)) { const i = k.indexOf('\n'); out.push({ st: k.slice(0, i), id: k.slice(i + 1), at, rec: null }); } }
+      for (const k of LS_MY) { const at = la[k] || 0; const v = localStorage.getItem(k); if (at && v != null && at > (st.known['ls\n' + k] || 0)) out.push({ st: 'ls', id: k, at, rec: { v } }); }
+      // Пачками до ~3 МБ: пометки пером на сотне песен не уходят одним огромным запросом
+      let sent = 0;
+      for (let i = 0; i < out.length;) {
+        const pack = [];
+        let size = 0;
+        while (i < out.length && (pack.length === 0 || size < 3e6)) { const x = out[i++]; size += JSON.stringify(x).length; pack.push(x); }
+        const r = await api('/my/put', { method: 'POST', body: { recs: pack }, timeout: 120000 });
+        for (const x of pack) st.known[x.st + '\n' + x.id] = Math.max(st.known[x.st + '\n' + x.id] || 0, x.at);
+        if (r && r.from === st.since) st.since = r.seq; // между нашими отправками никто ничего не менял — своё назад не качаем
+        sent += pack.length;
+        await setMeta(mk, st);
+      }
+      if (changed.size && onMy) onMy(changed);
+      return { got, sent };
+    })().finally(() => {
+      mySyncing = null;
+      if (myAgain) { myAgain = false; mySync().catch(() => {}); }
+    });
+    return mySyncing;
   }
   // «Отключить этот телефон»: ключ и все песни — стереть
   async function forget() {
+    // Ключи к другим компьютерам остаются: «Отключить» — только от этого
+    const others = (await getMeta('auths').catch(() => null)) || {};
+    delete others[sidOf(me)];
     token = '';
     me = null;
     await tx(['songs', 'meta', 'sheets'], 'readwrite', (t) => { t.objectStore('songs').clear(); t.objectStore('meta').clear(); t.objectStore('sheets').clear(); });
+    if (Object.keys(others).length) await setMeta('auths', others);
     songs.clear();
     libs = [];
     meta = { lib: '', since: 0, lh: '', at: 0 };
@@ -103,6 +228,19 @@ const Store = (() => {
   async function dropAuth() {
     token = '';
     await delMeta('auth');
+    await keep();
+  }
+  // Постоянный номер этого браузера: войдёт снова — у оператора та же строка, а не новое устройство
+  function did() {
+    let v = '';
+    try { v = localStorage.getItem('mps.did') || ''; } catch { v = ''; }
+    if (!/^[\w-]{8,40}$/.test(v)) {
+      const a = new Uint8Array(12);
+      crypto.getRandomValues(a);
+      v = [...a].map((x) => x.toString(16).padStart(2, '0')).join('');
+      try { localStorage.setItem('mps.did', v); } catch { /* приватный режим — номер на этот раз */ }
+    }
+    return v;
   }
 
   /* ----- Связь с программой ----- */
@@ -253,7 +391,10 @@ const Store = (() => {
 
   return {
     open, load, getMeta, setMeta, delMeta, getRec, putRec, delRec, allRec, allKeys, saveAuth, saveMe, forget, dropAuth, api, sync, resync, indexAll, search,
+    switchTo, serverId, knows, did, mySync, lsTouch,
     songs, norm,
+    set onMy(f) { onMy = f; },
+    set onMyLocal(f) { onMyLocal = f; },
     get token() { return token; },
     get me() { return me; },
     get meta() { return meta; },

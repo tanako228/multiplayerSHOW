@@ -533,8 +533,7 @@ const SongEd = (() => {
       toast('Аккордов нет — в песне останется только текст');
     };
     $('sgKey').addEventListener('change', () => { if (tab === 3) paintKeys(); });
-    $('sgShAdd').onclick = () => $('sgShFile').click();
-    $('sgShFile').onchange = () => { const l = [...$('sgShFile').files]; $('sgShFile').value = ''; addSheets(l); };
+    $('sgShAdd').onclick = () => Scan.pick((l) => addSheets(l)); // меню: фото, файлы, сканер (scan.js)
   }
 
   return { init, open, openDraft, send, parse };

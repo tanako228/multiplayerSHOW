@@ -143,11 +143,13 @@ function libSend(snap) {
     window.api.libSave(lib).catch(() => showNotice('Не удалось сохранить плейлисты и библиотеки', true));
     return;
   }
-  const head = {};
-  for (const k of Object.keys(lib)) if (k !== 'items') head[k] = lib[k];
-  const msg = { gen: libGen, ids: [...snap.items.keys()], head: JSON.stringify(head), shared: (lib.libraries || []).some((l) => l && l.shared) };
-  // Отправки идут по очереди: следующая считает изменения от того, что main точно получил
+  // Отправки идут по очереди: следующая считает изменения от того, что main точно получил.
+  // Снимок и шапка — на момент отправки: правки другого окна (libRemote), принятые в очереди, уже в них
   libSendQ = libSendQ.then(async () => {
+    snap = histCur || snap;
+    const head = {};
+    for (const k of Object.keys(lib)) if (k !== 'items') head[k] = lib[k];
+    const msg = { gen: libGen, ids: [...snap.items.keys()], head: JSON.stringify(head), shared: (lib.libraries || []).some((l) => l && l.shared), seen: libSeen };
     for (let tries = 0; tries < 2; tries++) {
       const full = !libSent;
       const items = {};
@@ -165,6 +167,68 @@ function libSend(snap) {
     }
   });
 }
+
+/* ----- Удалённый режим: правки библиотеки из другого окна (компьютер A и управляющий им B работают вместе) -----
+   main.js (libmerge.js) присылает кусочки: i:<id> — презентация, a:<ключ>␁<id> — элемент списка (тема, плейлист…),
+   o:<ключ> — порядок списка, h:<ключ> — остальное; null — удалено. Они ставятся в библиотеку, в «сохранённый» снимок
+   (иначе ушли бы назад как свои правки) и в историю отмены (Ctrl+Z отменяет только свои правки).
+   Объекты меняются на месте: открытый редактор держит ту же презентацию или тему */
+let libSeen = 0; // номер последней принятой правки (уходит с каждым сохранением — main знает, что окно уже видело)
+// Кусочек → в объект вида библиотеки (саму lib или шапку снимка истории) — libmerge.js
+// Снимок истории (histSnap): презентации — строками, остальное — одной строкой. Новый Map: старый может быть libSent
+function libSnapFix(sn, ents) {
+  if (!sn) return sn;
+  const items = new Map(sn.items);
+  let head = null;
+  for (const [u, s] of ents) {
+    if (u[0] === 'i') { const id = u.slice(2); if (s == null) items.delete(id); else items.set(id, s); continue; }
+    if (!head) { head = {}; JSON.parse(sn.rest).forEach((v, n) => { if (HIST_KEYS[n] !== 'items' && v != null) head[HIST_KEYS[n]] = v; }); }
+    if (HIST_KEYS.includes(LibMerge.keyOf(u))) LibMerge.applyUnit(head, u, s);
+  }
+  return { items, rest: head ? JSON.stringify(HIST_KEYS.map((k) => (k === 'items' ? null : head[k]))) : sn.rest, size: sn.size };
+}
+// Перерисовать затронутое; пока человек печатает в поле — после того, как уйдёт из него (иначе поле перерисуется под ним)
+let libRemoteTodo = null;
+function libRemoteRepaint() {
+  const todo = libRemoteTodo;
+  libRemoteTodo = null;
+  if (!todo || !lib) return;
+  if (todo.has('items') || todo.has('libraries') || todo.has('playlists') || todo.has('partTypes')) {
+    if (!findView()) lib.view = lib.playlists[0] ? { kind: 'pl', id: lib.playlists[0].id } : lib.libraries[0] ? { kind: 'lib', id: lib.libraries[0].id } : null;
+    const keys = new Set(viewEntries().map((x) => x.key));
+    selItems = selItems.filter((k) => keys.has(k));
+    renderService();
+  }
+  if ((todo.has('themes') || todo.has('themeFor') || todo.has('tplFor') || todo.has('themesLive')) && typeof teAfterUndo === 'function') teAfterUndo();
+  if ((todo.has('macros') || todo.has('fileMacros')) && typeof mcAfterUndo === 'function') mcAfterUndo();
+  if ((todo.has('screens') || todo.has('scenes') || todo.has('scenePresets') || todo.has('timers')) && typeof scAfterUndo === 'function') scAfterUndo();
+  if (todo.has('lowerThirds') && typeof ltAfterUndo === 'function') ltAfterUndo();
+  if (todo.has('maps') && typeof mpAfterUndo === 'function') mpAfterUndo();
+  if (todo.has('themesLive')) refreshLive();
+  if (todo.has('verseSplits')) bibleLookChanged();
+}
+const libTyping = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && a.type !== 'checkbox' && a.type !== 'range' && a.type !== 'button'; };
+function libRemote(m) {
+  if (!lib || !m || !m.u || typeof m.u !== 'object') return;
+  // Порядок списков — после элементов: новые элементы уже на месте
+  const ents = Object.entries(m.u).sort((a, b) => (a[0][0] === 'o') - (b[0][0] === 'o'));
+  const keys = new Set();
+  for (const [u, s] of ents) {
+    try { LibMerge.applyUnit(lib, u, s); } catch { continue; }
+    keys.add(LibMerge.keyOf(u));
+  }
+  if (typeof m.v === 'number' && m.v > libSeen) libSeen = m.v;
+  histCur = libSnapFix(histCur, ents);
+  histUndo = histUndo.map((sn) => libSnapFix(sn, ents));
+  histRedo = histRedo.map((sn) => libSnapFix(sn, ents));
+  if (m.fix) flashStatus('Это уже изменили на другом компьютере — оставлено, как там');
+  if (!libRemoteTodo) libRemoteTodo = new Set();
+  for (const k of keys) libRemoteTodo.add(k);
+  if (!libTyping()) { libRemoteRepaint(); return; }
+  const el = document.activeElement;
+  el.addEventListener('blur', () => setTimeout(libRemoteRepaint, 0), { once: true });
+}
+if (window.api.onLibRemote) window.api.onLibRemote(libRemote);
 
 function histApply(snap) {
   const liveWas = JSON.stringify(lib.themesLive || null);

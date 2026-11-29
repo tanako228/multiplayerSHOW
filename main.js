@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, screen, nativeImage, clipboard, shell, desktopCapturer, powerMonitor, safeStorage, protocol, net, session } = require('electron');
 // Удалённый режим (workplace.js): подмена ipcMain — до первого обработчика, иначе его вызовы не уйдут на компьютер A
 const wp = require('./workplace');
+const libmerge = require('./libmerge'); // удалённый режим: правки двух окон оператора в одну библиотеку
 wp.hook(ipcMain);
 const dgram = require('dgram');
 const ndi = require('./ndi');
@@ -54,7 +55,8 @@ for (const k of ['showOpenDialog', 'showSaveDialog', 'showMessageBox']) {
     dialog[k] = (w, o) => {
       // Этим компьютером управляют с другого (workplace.js): окно выбора здесь никто не увидит — его показывает
       // управляющий компьютер своим окном обзора папок ЭТОГО компьютера (wpbrowse.js), ответ — как у Electron
-      if (wp.hostLocked()) return wp.remoteDialog(k, o === undefined ? w : o);
+      // (только если окно открыто по просьбе компьютера B — своё окно оператора A спрашивает здесь)
+      if (wp.fromPeer()) return wp.remoteDialog(k, o === undefined ? w : o);
       return o === undefined ? f(trDlg(w)) : f(w, trDlg(o));
     };
   } catch { /* не вышло — окна останутся по-русски */ }
@@ -2647,7 +2649,31 @@ app.whenReady().then(() => {
   // Всё, что видит открытый профиль: своё и общее вместе (как в окне оператора)
   const libView = () => { try { return profiles.load(undefined, { peek: true }) || {}; } catch { return {}; } };
 
-  ipcMain.handle('lib:load', () => {
+  /* Удалённый режим: компьютер B управляет этим вместе с окном оператора A — оба сохраняют библиотеку,
+     libmerge.js сводит их правки (кто раньше, тот и победил) и рассылает другому окну ('lib:remote') */
+  libSharedSet = (on) => {
+    libCache = { gen: null, items: new Map() };
+    if (!on) { libShared = null; return; }
+    if (libShared) return;
+    try {
+      libShared = libmerge.create({
+        load: () => profiles.load(),
+        write: (text, head) => {
+          if (profSwitching) return { ok: false, skipped: true };
+          if (!(head.libraries || []).some((l) => l && l.shared) && profiles.plain()) { const r = profiles.saveText(text); team.libSaved(text); return r; }
+          const data = JSON.parse(text);
+          const r = profiles.save(data);
+          team.libSaved(data);
+          return r;
+        },
+        send: (who, m) => { if (who === 'B') wp.toPeer('lib:remote', m); else controlSend0('lib:remote', m); },
+      });
+    } catch (e) { console.warn('Удалённый режим: библиотека не прочитана:', e.message); libShared = null; }
+  };
+  const libWho = (e) => (e && e.remote ? 'B' : 'A');
+
+  ipcMain.handle('lib:load', (e) => {
+    if (libShared) libShared.reset(libWho(e));
     try {
       const data = profiles.load();
       if (data) team.libSaved(data); // телефонам группы — с общими песнями
@@ -2658,6 +2684,7 @@ app.whenReady().then(() => {
   ipcMain.handle('lib:save', (_e, data) => {
     // Окно переключается на другой профиль — запоздалое сохранение старого не должно попасть в новый
     if (profSwitching) return { ok: false, skipped: true };
+    if (libShared) return libShared.save(libWho(_e), data);
     // Пишется через временный файл и переименование (profiles.js), чтобы при сбое не потерять плейлисты
     const res = profiles.save(data);
     team.libSaved(data); // песни для телефонов группы (teamapi.js) — разберёт, когда телефон спросит
@@ -2669,6 +2696,7 @@ app.whenReady().then(() => {
   let libCache = { gen: null, items: new Map() };
   ipcMain.handle('lib:patch', (_e, p) => {
     if (profSwitching) return { ok: false, skipped: true };
+    if (libShared) return libShared.patch(libWho(_e), p);
     if (!p || !Array.isArray(p.ids) || typeof p.head !== 'string') return { ok: false };
     if (p.full) libCache = { gen: p.gen, items: new Map() };
     else if (p.gen !== libCache.gen) return { resend: true };
@@ -3074,13 +3102,16 @@ app.whenReady().then(() => {
 
 /* ---------- Удалённый режим (workplace.js): этим компьютером (A) управляет другой (B), или наоборот ----------
    A: «Разрешить управление» (Настройки → Удалённое управление) — код из 6 цифр; B подключился → окно оператора A
-   сохраняет всё (wp:flush → profFlush) и становится плашкой wplock.html; B ушёл → окно A грузится с диска (wpFresh).
+   сохраняет всё (wp:flush → profFlush) и работает дальше вместе с B: библиотеку сводит libmerge.js (libShared),
+   что на экране — оба окна сообщают друг другу (wp:live). «×» на плашке вверху — забрать управление (отключить B).
    B: «Подключиться» → окно B перезагружается и работает с данными A (profile:boot → wp:<имя>, ls:restore — снимок A). */
 const wpFile = () => path.join(app.getPath('userData'), 'workplace.json');
 function wpSaved() { try { const j = JSON.parse(fs.readFileSync(wpFile(), 'utf8')); return j && typeof j === 'object' ? j : {}; } catch { return {}; } }
 // Имя этого компьютера для других (удалённое управление, облако): своё из настроек или имя Windows
 const devName = () => String(wpSaved().name || '').trim() || os.hostname();
 let wpFlushWait = null;
+let libShared = null;          // libmerge.js, пока компьютер B управляет этим вместе с окном A
+let libSharedSet = () => {};   // (lib:load …) — задаётся рядом с обработчиками библиотеки
 /* ---------- R5: «Смотреть без управления» — экран компьютера A в обычном окне на B ----------
    output.html, как у окна вывода, но в своей сессии: её file:// берётся у A (workplace.js: watchFile), окно
    оператора B этого не касается. Звук выключен. Закрыли окно — перестали смотреть */
@@ -3132,12 +3163,10 @@ function wpSetup() {
       wpFlushWait = (r) => { clearTimeout(t); wpFlushWait = null; ok(r || null); };
       controlSend0('wp:flush', {});
     }),
-    lock: async () => { if (control && !control.isDestroyed()) await control.loadFile('wplock.html'); },
-    unlock: () => {
-      if (!control || control.isDestroyed() || isOp()) return;
-      wpFresh = true;
-      control.loadFile('index.html').catch(() => {});
-    },
+    // B подключился / ушёл насовсем: правки библиотеки двух окон — через libmerge.js
+    peer: (on) => libSharedSet(on),
+    // B сменил показ — окну A (оно продолжает с того же места и видит, что на экране)
+    live: (s) => controlSend0('wp:live', s),
     lsRead: () => { try { return JSON.parse(fs.readFileSync(lsBackupFile(), 'utf8')); } catch { return null; } },
     lsWrite: (data) => {
       try {
