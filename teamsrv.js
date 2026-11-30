@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const peers = require('./teampeers'); // другие компьютеры с группой в сети — телефон выбирает, к какому подключаться
 const dns = require('dns');
 const net = require('net');
 const crypto = require('crypto');
@@ -24,7 +25,7 @@ const DEF = { on: false, port: 443, provider: 'desec', domain: '', ip: '', email
 const RENEW_DAYS = 30;
 const DAY = 86400e3;
 
-let dir = '';      // папка данных (%APPDATA%\church-presenter)
+let dir = '';      // папка данных (%APPDATA%\MP Show)
 let appDir = '';   // папка приложения для телефона (app/)
 let opt = {};      // { ips(), handler(req, res), seal(str), unseal(str), notify(info), want(), http(), libFile, ver, cmd(c) }
 let cfg = { ...DEF };
@@ -404,7 +405,8 @@ function start() {
     notify();
   });
   s.on('listening', () => { srvPort = cfg.port; notify(); });
-  s.on('upgrade', (req, sock, head) => { if (!upgrade(req, sock, head)) sock.destroy(); });
+  // /wp — приложение для планшета (tabsrv.js) по https: ядро удалённого управления (workplace.js, main.js)
+  s.on('upgrade', (req, sock, head) => { if (!(opt.wpUpgrade && opt.wpUpgrade(req, sock, head)) && !upgrade(req, sock, head)) sock.destroy(); });
   s.listen(cfg.port, '0.0.0.0');
 }
 function stop() {
@@ -432,7 +434,7 @@ function ping(ip) {
     const req = https.get({ host: ip, port: cfg.port, path: '/app/ping', servername: cfg.domain, headers: { host: cfg.domain }, timeout: 4000, rejectUnauthorized: !cfg.staging }, (res) => {
       let b = '';
       res.on('data', (c) => { b += c; });
-      res.on('end', () => { try { ok({ ok: JSON.parse(b).app === 'church-presenter' }); } catch { ok({ ok: false, err: 'чужой ответ' }); } });
+      res.on('end', () => { try { ok({ ok: /^(church-presenter|mp-show)$/.test(JSON.parse(b).app) }); } catch { ok({ ok: false, err: 'чужой ответ' }); } });
     });
     req.on('timeout', () => req.destroy(new Error('нет ответа')));
     req.on('error', (e) => ok({ ok: false, err: e.code || e.message }));
@@ -523,17 +525,33 @@ const csp = (req) => {
 function upgrade(req, sock, head) {
   let p = '';
   try { p = new URL(req.url, 'http://x').pathname; } catch { return false; }
-  if (p !== '/ws') return false;
+  const pc = /^\/pc\/([0-9a-f]{12})\/ws$/.exec(p); // телефон выбрал другой компьютер в сети (teampeers.js)
+  if (p !== '/ws' && !pc) return false;
   sock.on('error', () => { /* оборвалось */ });
   let oh = '';
   try { oh = new URL(String(req.headers.origin || '')).host.toLowerCase(); } catch { /* нет Origin */ }
   if (!hostOk(req) || oh !== String(req.headers.host || '').toLowerCase()) { sock.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return true; }
+  if (pc && pc[1] !== api.sid()) { const q = String(req.url).indexOf('?'); peers.upgrade(req, sock, head, pc[1], '/ws' + (q >= 0 ? String(req.url).slice(q) : '')); return true; }
+  peers.trust(req);
   api.upgrade(req, sock, head);
   return true;
 }
 function route(req, res, u) {
-  if (u.pathname.startsWith('/api/v1/')) {
+  const pc = /^\/pc\/([0-9a-f]{12})(\/api\/v1\/.*)$/.exec(u.pathname); // телефон выбрал другой компьютер в сети
+  if (pc || u.pathname.startsWith('/api/v1/')) {
     if (!hostOk(req)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end('{"error":"host"}'); return true; }
+    if (pc && pc[1] !== api.sid()) { peers.proxy(req, res, pc[1], pc[2] + u.search); return true; }
+    if (pc) u = new URL(pc[2] + u.search, 'http://x'); // выбран этот же компьютер
+    // Компьютеры с группой в этой сети — выбор на телефоне (без ключа: нужен до входа)
+    if (u.pathname === '/api/v1/pcs') {
+      if (!cfg.on) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end('{"error":"closed"}'); return true; }
+      peers.list(u.searchParams.get('fresh') === '1').then((l) => {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(l));
+      }, () => { res.writeHead(500); res.end('{}'); });
+      return true;
+    }
+    peers.trust(req);
     api.handle(req, res, u);
     return true;
   }
@@ -644,6 +662,8 @@ function init(o) {
     store: { read: readFile, write: writeFile } });
   start();
   if (opt.want) opt.want();
+  // Поиск других компьютеров с группой: отвечаем на «кто тут?» своим номером, именем и портом пульта (http)
+  peers.setup({ on: () => cfg.on, sid: () => api.sid(), name: () => (o.name ? o.name() : require('os').hostname()), port: () => { const h = opt.http ? opt.http() : null; return h && h.running ? h.port : 0; } });
   const t = (fn, ms) => { const h = setInterval(fn, ms); if (h.unref) h.unref(); timers.push(h); };
   t(() => syncDns(false), 60e3);       // IP поменялся — новая A-запись
   t(watchDns, 2 * 60e3);               // в DNS чужой адрес — записать свой
@@ -657,6 +677,7 @@ function shutdown() {
   for (const h of timers) clearInterval(h);
   timers = [];
   api.shutdown();
+  peers.shutdown();
   stop();
 }
 
@@ -679,5 +700,5 @@ function setup(ipcMain, o) {
   ipcMain.handle('team:rtcOut', (_e, r) => (r ? api.rtcSend(Number(r.peer), r.m) : false));
 }
 
-module.exports = { setup, init, shutdown, route, upgrade, info, set, setToken, issue, check, dnsNow, port: () => cfg.port, on: () => cfg.on, changed: notify,
+module.exports = { setup, init, shutdown, route, upgrade, hostOk, info, set, setToken, issue, check, dnsNow, port: () => cfg.port, on: () => cfg.on, changed: notify,
   libSaved: (data) => api.libSaved(data), PROVIDERS, _test: { authServers, waitTxt, curIp, api, http, findRoute, watchDns, setLookup: (f) => { lookupNow = f; }, setToken: (t) => { token = t; } } };

@@ -931,12 +931,12 @@ function renderFeed() {
   const isPl = !!v && work.kind === 'pl';
   $('svcKind').textContent = ''; // сверху — только название плейлиста/библиотеки, без «Плейлист»/«Библиотека»
   $('svcName').title = !v ? '' : isPl ? 'Плейлист' : 'Библиотека';
-  $('svcName').textContent = v ? v.name : 'Создайте плейлист или библиотеку';
+  $('svcName').textContent = v ? v.name : lib.playlists.length || lib.libraries.length ? 'Ничего не выбрано' : 'Создайте плейлист или библиотеку';
   $('viewTitle').hidden = !listsTab();
   if (!entries.length) {
     feed.append(Object.assign(document.createElement('div'), {
       className: 'svc-empty',
-      textContent: !v ? 'Нажмите «＋» слева, чтобы создать плейлист или библиотеку.'
+      textContent: !v ? (lib.playlists.length || lib.libraries.length ? 'Выберите плейлист или библиотеку слева. Ctrl+Shift+T — вернуть последнюю работу.' : 'Нажмите «＋» слева, чтобы создать плейлист или библиотеку.')
         : (isPl ? 'Плейлист пуст. ' : 'Библиотека пуста. ') + 'Добавьте песню, свои слайды или файлы, вставьте скопированные слайды (Ctrl+V) или перетащите файлы сюда.',
     }));
     return;
@@ -1449,7 +1449,7 @@ $('fxDialog').addEventListener('close', () => {
 function playAudioItem(a) {
   // Эта песня уже в слое «Аудио» — не начинать сначала (как видео в «Медиа»); на паузе — продолжить
   const s = curSong();
-  if (s && s.url === a.url && auState()) { if (audio.paused) musicToggle(); return; }
+  if (s && s.url === a.url && auState()) { if (auState().paused) musicToggle(); return; }
   let i = tracks.findIndex((t) => t.url === a.url);
   if (i < 0) {
     queueAdd([{ type: 'audio', name: a.name || 'Музыка', path: a.path, url: a.url }]);

@@ -17,8 +17,11 @@
      ровно они; кадр больше нужного сначала уменьшается браузером (тонкие линии нотного стана не рвутся).
    - Обработка (enhance): свет листа — по клеткам (самое светлое, сглажено), пиксель делится на свет — тени и засветы
      уходят. «Убрать блики» — ещё и уровень чернил по клеткам (самое тёмное): где блик съел контраст, он растягивается
-     обратно. «＋ Кадр от бликов» — второй снимок под другим углом: кадры выпрямляются в одну страницу, сдвиг
-     подбирается, из каждой точки берётся более тёмный (без блика) кадр (mergeFlats).
+     обратно. «＋ Кадр от бликов» — второй снимок под другим углом: кадры выпрямляются в одну страницу,
+     совмещаются по участкам листа (гомография, align), в каждом месте берётся кадр, где ноты контрастнее (mergeFlats).
+     HDR: сразу за снимком — кадр с выдержкой −2 (darkFrame), сливается так же: засвеченные места берутся из него.
+     Яркость перед этим сглажена 3×3 (smooth3) — шум и фактура бумаги не дают серых точек. «Убрать пыль» (Ч/Б, серый):
+     крошки и одинокие пятнышки на чистом поле, бледные разводы без чёрного стираются (despeckle); точки у нот остаются.
      Режимы «Ч/Б», «Серый», «Цвет», «Оригинал»; «Светлее/Темнее»; поворот на 90°. Выбор помнится (mps.scan*).
    - Страниц сколько угодно: «Ещё страница» / «Готово»; лента страниц снизу: открыть, поправить углы, переснять,
      удалить. Страницы хранятся как JPEG (кадры и результат) — память телефона не забивается. */
@@ -530,7 +533,82 @@ const Scan = (() => {
   }
   // Обработка страницы. mode: 'bw' — Ч/Б для нот, 'gray' — серый, 'color' — цвет с ровным светом, 'orig' — как есть;
   // dark: −1…1 (светлее/темнее); glare — растянуть контраст там, где его съел блик или засвет
-  function enhance(flat, mode, dark = 0, glare = false) {
+  // Яркость, сглаженная 3×3 (1-2-1): шум матрицы и фактура бумаги не превращаются в серые точки,
+  // а свет листа (самое светлое в клетке) не завышается одной случайной яркой точкой
+  function smooth3(L, w, h) {
+    const t = new Uint16Array(w * h), o = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const r = y * w;
+      for (let x = 0; x < w; x++) { const a = L[r + (x ? x - 1 : 0)], b = L[r + x], c = L[r + (x < w - 1 ? x + 1 : x)]; t[r + x] = a + 2 * b + c; }
+    }
+    for (let y = 0; y < h; y++) {
+      const u = (y ? y - 1 : 0) * w, r = y * w, dn = (y < h - 1 ? y + 1 : y) * w;
+      for (let x = 0; x < w; x++) o[r + x] = (t[u + x] + 2 * t[r + x] + t[dn + x] + 8) >> 4;
+    }
+    return o;
+  }
+  // Пыль. Пятно стирается (вместе с серой каймой), если оно:
+  //  - совсем крошечное (меньше tiny точек) — шум, где бы ни было;
+  //  - небольшое (меньше small) и одинокое: в радиусе R от него почти нет тёмного (пара пылинок — не в счёт). Точка стаккато стоит у ноты,
+  //    точка у ноты с точкой — рядом с головкой, а пылинка на чистом поле — одна; так они и различаются;
+  //  - в Ч/Б (pale) бледное пятно крупнее small, где нет ни одной по-настоящему чёрной точки (фактура, разводы).
+  // На нотных линиях пылинка сливается с линией — её не видно и не трогаем
+  function despeckle(d, w, h, thr, o) {
+    const { tiny, small, R, pale } = o;
+    const n = w * h, lab = new Int32Array(n), st = new Int32Array(n);
+    const big = Math.max(small, pale ? tiny * 30 : 0), buf = new Int32Array(big + 1);
+    let id = 0, gone = 0;
+    for (let s0 = 0; s0 < n; s0++) {
+      if (lab[s0] || d[s0 * 4] >= thr) continue;
+      id++;
+      let sp = 0, cnt = 0, mn = 255, x0 = w, x1 = 0, y0 = h, y1 = 0;
+      st[sp++] = s0; lab[s0] = id;
+      while (sp) {
+        const j = st[--sp];
+        if (cnt <= big) buf[cnt] = j;
+        cnt++;
+        if (d[j * 4] < mn) mn = d[j * 4];
+        const x = j % w, y = (j - x) / w;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= w) continue;
+            const k = yy * w + xx;
+            if (!lab[k] && d[k * 4] < thr) { lab[k] = id; st[sp++] = k; }
+          }
+        }
+      }
+      let kill = cnt < tiny || (pale && cnt >= small && cnt <= big && mn > 100); // мелкое бледное (запятая, тонкий штрих) — только если одинокое
+      if (!kill && cnt < small) {
+        // одинокое? в рамке +R ничего тёмного, кроме самого пятна
+        // тёмного рядом мало (пара соседних пылинок) — одинокое; нота, линия, буквы — много
+        const ya = Math.max(0, y0 - R), yb = Math.min(h - 1, y1 + R), xa = Math.max(0, x0 - R), xb = Math.min(w - 1, x1 + R);
+        const need = small * 0.6;
+        let near = 0;
+        for (let y = ya; y <= yb && near < need; y++) for (let x = xa; x <= xb; x++) {
+          const k = y * w + x;
+          if (lab[k] !== id && d[k * 4] < thr && ++near >= need) break;
+        }
+        kill = near < need;
+      }
+      if (!kill) continue;
+      gone++;
+      for (let t = 0; t < cnt; t++) {
+        const j = buf[t], x = j % w, y = (j - x) / w;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { // и кайму вокруг
+          const yy = y + dy, xx = x + dx;
+          if (yy < 0 || yy >= h || xx < 0 || xx >= w) continue;
+          const i = (yy * w + xx) * 4;
+          if (d[i] >= thr || (dx === 0 && dy === 0)) d[i] = d[i + 1] = d[i + 2] = 255;
+        }
+      }
+    }
+    return gone;
+  }
+  function enhance(flat, mode, dark = 0, glare = false, dust = true) {
     const w = flat.width, h = flat.height;
     const out = document.createElement('canvas');
     out.width = w; out.height = h;
@@ -538,9 +616,11 @@ const Scan = (() => {
     if (mode === 'orig') { og.drawImage(flat, 0, 0); return out; }
     const img = flat.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h);
     const d = img.data;
-    const lum = lumOf(d);
-    const bgM = cellMap(lum, w, h, true, 1);
-    const inkM = glare ? cellMap(lum, w, h, false, 2) : null;
+    const raw = lumOf(d);
+    const lum = mode === 'color' ? raw : smooth3(raw, w, h);
+    const sm = mode === 'color' ? smooth3(raw, w, h) : lum;
+    const bgM = cellMap(sm, w, h, true, 1);
+    const inkM = glare ? cellMap(sm, w, h, false, 2) : null;
     const bg = new Float32Array(w), ink = new Float32Array(w);
     const LO = 0.5 + 0.14 * dark, HI = 0.84 + 0.08 * dark; // доля света листа: темнее LO — чёрное, светлее HI — белое
     const G0 = 0.12 + 0.18 * dark;                            // серый: где начинается чёрное
@@ -577,6 +657,13 @@ const Scan = (() => {
         }
       }
     }
+    // пыль: пороги — от размера страницы. На 2400 точек по длинной стороне: крошка < 8 точек; одинокое пятно < 150
+    // (~14 точек в поперечнике); «рядом» — 22 точки (~1 промежуток нотного стана)
+    if (dust && mode !== 'color') {
+      const u = Math.max(w, h) / 2400;
+      enhance.dust = despeckle(d, w, h, mode === 'bw' ? 170 : 150,
+        { tiny: Math.max(3, Math.round(8 * u * u)), small: Math.max(12, Math.round(150 * u * u)), R: Math.max(6, Math.round(22 * u)), pale: mode === 'bw' });
+    }
     cleanEdges(d, w, h, mode !== 'color');
     og.putImageData(img, 0, 0);
     return out;
@@ -598,46 +685,201 @@ const Scan = (() => {
     for (let x = 0; x < lim && darkCol(x); x++) wCol(x);
     for (let x = w - 1; x >= w - lim && darkCol(x); x--) wCol(x);
   }
-  // Несколько выпрямленных кадров одной страницы → один без бликов: сдвиг подбирается, в каждой точке — более
-  // тёмный (с поправкой на свет кадра) кадр. Блик светлее листа — он и уходит
+  // ---- Несколько кадров одной страницы (HDR, кадры от бликов) → один ----
+  // 1) Совмещение: углы у кадров находятся с ошибкой в несколько пикселей, а лист снят с другой точки — одного
+  //    сдвига мало. Каждый кадр сверяется с первым по участкам (сетка 7×9) на уменьшенной копии: сравниваются
+  //    перепады яркости (не зависят от выдержки и блика), у каждого участка свой сдвиг; по ним — гомография
+  //    (лист плоский), выбросы (участки под бликом, пустые места) отбрасываются. Кадр перерисовывается по ней.
+  // 2) Слияние: в каждом месте берётся кадр, где ноты контрастнее (под бликом и в засвете контраст падает);
+  //    вес плавный (по клеткам), свет кадров выравнивается — швов нет.
+  const ALN = 520; // ширина копии для совмещения
+  function smallLum(L, w, h, s) {
+    const sw = Math.floor(w / s), sh = Math.floor(h / s), o = new Float32Array(sw * sh), n = s * s;
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+      let a = 0;
+      for (let yy = 0; yy < s; yy++) { const r = (y * s + yy) * w + x * s; for (let xx = 0; xx < s; xx++) a += L[r + xx]; }
+      o[y * sw + x] = a / n;
+    }
+    return { a: o, w: sw, h: sh };
+  }
+  // перепады яркости в долях от местного света: |∂x| + |∂y| / свет — одинаково при любой выдержке
+  function gradMap(m) {
+    const { a, w, h } = m, g = new Float32Array(w * h);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x, l = Math.max(12, (a[i - 1] + a[i + 1] + a[i - w] + a[i + w]) / 4);
+      g[i] = (Math.abs(a[i + 1] - a[i - 1]) + Math.abs(a[i + w] - a[i - w])) / l;
+    }
+    return { a: g, w, h };
+  }
+  // корреляция участка (cx, cy, r) первой карты с участком второй, сдвинутым на (dx, dy); шаг st
+  function ncc(A, B, cx, cy, r, dx, dy, st) {
+    const w = A.w;
+    let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0, n = 0;
+    for (let y = cy - r; y <= cy + r; y += st) for (let x = cx - r; x <= cx + r; x += st) {
+      const a = A.a[y * w + x], b = B.a[(y + dy) * w + x + dx];
+      sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b; n++;
+    }
+    const va = saa - sa * sa / n, vb = sbb - sb * sb / n;
+    return va > 1e-6 && vb > 1e-6 ? (sab - sa * sb / n) / Math.sqrt(va * vb) : -1;
+  }
+  function solve(A, b) { // Гаусс с выбором ведущего; A — n×n (массивы), b — n
+    const n = b.length;
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+      if (Math.abs(A[c][c]) < 1e-12) return null;
+      for (let r = 0; r < n; r++) {
+        if (r === c) continue;
+        const f = A[r][c] / A[c][c];
+        if (!f) continue;
+        for (let k = c; k < n; k++) A[r][k] -= f * A[c][k];
+        b[r] -= f * b[c];
+      }
+    }
+    return b.map((v, i) => v / A[i][i]);
+  }
+  // гомография по парам точек (наименьшие квадраты): (x, y) → (u, v)
+  function fitH(P) {
+    const M = Array.from({ length: 8 }, () => new Array(8).fill(0)), r = new Array(8).fill(0);
+    for (const { x, y, u, v } of P) {
+      for (const [row, t] of [[[x, y, 1, 0, 0, 0, -x * u, -y * u], u], [[0, 0, 0, x, y, 1, -x * v, -y * v], v]]) {
+        for (let i = 0; i < 8; i++) { r[i] += row[i] * t; for (let j = 0; j < 8; j++) M[i][j] += row[i] * row[j]; }
+      }
+    }
+    return solve(M, r);
+  }
+  const applyH = (H, x, y) => { const z = H[6] * x + H[7] * y + 1; return { u: (H[0] * x + H[1] * y + H[2]) / z, v: (H[3] * x + H[4] * y + H[5]) / z }; };
+  // Где на кадре B точка первого кадра: гомография в долях размера страницы; не нашлось — null (кадр не брать)
+  function align(L0, Lk, w, h) {
+    const s = Math.max(1, Math.round(w / ALN));
+    const A = gradMap(smallLum(L0, w, h, s)), B = gradMap(smallLum(Lk, w, h, s));
+    const sw = A.w, sh = A.h;
+    // общий сдвиг — грубо, по ещё вдвое меньшей копии всей страницы
+    const R = Math.round(sw * 0.07);
+    let gx = 0, gy = 0, gv = -2;
+    {
+      const r = Math.floor(Math.min(sw, sh) / 2) - R - 2, cx = sw >> 1, cy = sh >> 1;
+      const ry = Math.floor(sh / 2) - R - 2;
+      for (let dy = -R; dy <= R; dy += 2) for (let dx = -R; dx <= R; dx += 2) {
+        let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0, n = 0;
+        for (let y = cy - ry; y <= cy + ry; y += 4) for (let x = cx - r; x <= cx + r; x += 4) {
+          const a = A.a[y * sw + x], b = B.a[(y + dy) * sw + x + dx];
+          sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b; n++;
+        }
+        const va = saa - sa * sa / n, vb = sbb - sb * sb / n, c = va > 1e-6 && vb > 1e-6 ? (sab - sa * sb / n) / Math.sqrt(va * vb) : -1;
+        if (c > gv) { gv = c; gx = dx; gy = dy; }
+      }
+    }
+    // участки: свой сдвиг около общего (±3 % ширины), с долей пикселя
+    const P = [], NX = 7, NY = 9, r = Math.round(sw * 0.055), rr = Math.round(sw * 0.03);
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const cx = Math.round(r + rr + 2 + (sw - 2 * (r + rr + 2)) * (i + 0.5) / NX);
+      const cy = Math.round(r + rr + 2 + (sh - 2 * (r + rr + 2)) * (j + 0.5) / NY);
+      // пустой участок (без нот) не совместить — пропустить
+      let t = 0;
+      for (let y = cy - r; y <= cy + r; y += 2) for (let x = cx - r; x <= cx + r; x += 2) t += A.a[y * sw + x];
+      if (t / ((r + 1) * (r + 1)) < 0.02) continue;
+      let bx = 0, by = 0, bv = -2;
+      const sc = new Map();
+      for (let dy = gy - rr; dy <= gy + rr; dy++) for (let dx = gx - rr; dx <= gx + rr; dx++) {
+        const y0 = cy + dy, x0 = cx + dx;
+        if (y0 - r < 1 || x0 - r < 1 || y0 + r >= sh - 1 || x0 + r >= sw - 1) continue;
+        const c = ncc(A, B, cx, cy, r, dx, dy, 2);
+        sc.set(dx + ',' + dy, c);
+        if (c > bv) { bv = c; bx = dx; by = dy; }
+      }
+      if (bv < 0.45) continue; // не узнали участок (блик, засвет)
+      // доля пикселя: парабола по соседям
+      const g = (dx, dy) => sc.get(dx + ',' + dy);
+      const sub = (m, c0, p) => (m == null || p == null ? 0 : clamp((m - p) / (2 * (m - 2 * c0 + p) || 1), -0.5, 0.5));
+      const fx = bx + sub(g(bx - 1, by), bv, g(bx + 1, by)), fy = by + sub(g(bx, by - 1), bv, g(bx, by + 1));
+      P.push({ x: cx / sw, y: cy / sh, u: (cx + fx) / sw, v: (cy + fy) / sh, c: bv });
+    }
+    if (P.length < 6) {
+      // мало участков — только общий сдвиг (если он уверенный)
+      if (gv < 0.3) return null;
+      return [1, 0, gx / sw, 0, 1, gy / sh, 0, 0];
+    }
+    // выбросы: подгонка → отбросить далёкие → ещё раз
+    let H = null, pts = P;
+    for (let it = 0; it < 4; it++) {
+      H = fitH(pts);
+      if (!H) return null;
+      const err = pts.map((p) => { const q = applyH(H, p.x, p.y); return Math.hypot((q.u - p.u) * sw, (q.v - p.v) * sh); });
+      const med = [...err].sort((a, b) => a - b)[err.length >> 1];
+      const lim = Math.max(1.2, med * 2.5);
+      const keep = pts.filter((_, i) => err[i] <= lim);
+      if (keep.length === pts.length || keep.length < 6) break;
+      pts = keep;
+    }
+    return H;
+  }
+  // Кадр k → на место первого (по гомографии в долях); вне кадра — прозрачно (вес 0)
+  function warpBy(sd, w, h, H) {
+    const out = new ImageData(w, h), d = out.data;
+    let o = 0;
+    for (let y = 0; y < h; y++) {
+      const yn = (y + 0.5) / h;
+      for (let x = 0; x < w; x++, o += 4) {
+        const xn = (x + 0.5) / w, z = H[6] * xn + H[7] * yn + 1;
+        const sx = (H[0] * xn + H[1] * yn + H[2]) / z * w - 0.5, sy = (H[3] * xn + H[4] * yn + H[5]) / z * h - 0.5;
+        if (sx < 0 || sy < 0 || sx > w - 1.001 || sy > h - 1.001) continue;
+        const x0 = sx | 0, y0 = sy | 0, fx = sx - x0, fy = sy - y0;
+        const i0 = (y0 * w + x0) * 4, i1 = i0 + w * 4;
+        const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+        d[o] = sd[i0] * w00 + sd[i0 + 4] * w10 + sd[i1] * w01 + sd[i1 + 4] * w11;
+        d[o + 1] = sd[i0 + 1] * w00 + sd[i0 + 5] * w10 + sd[i1 + 1] * w01 + sd[i1 + 5] * w11;
+        d[o + 2] = sd[i0 + 2] * w00 + sd[i0 + 6] * w10 + sd[i1 + 2] * w01 + sd[i1 + 6] * w11;
+        d[o + 3] = 255;
+      }
+    }
+    return out;
+  }
   function mergeFlats(list) {
     const base = list[0], w = base.width, h = base.height;
-    const imgs = list.map((c) => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h));
-    const lums = imgs.map((im) => lumOf(im.data));
-    // сдвиг каждого кадра к первому (по уменьшенной копии, ±1,2 % ширины)
-    const s = 4, sw = Math.floor(w / s), sh = Math.floor(h / s);
-    const small = (L) => { const o = new Uint8Array(sw * sh); for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) o[y * sw + x] = L[(y * s) * w + x * s]; return o; };
-    const s0 = small(lums[0]), R = Math.max(2, Math.round(w * 0.012 / s));
-    const shifts = [[0, 0]];
+    const get = (c) => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h);
+    const imgs = [get(base)];
+    const lums = [lumOf(imgs[0].data)];
+    mergeFlats.last = [];
     for (let k = 1; k < list.length; k++) {
-      const sk = small(lums[k]);
-      let best = [0, 0], bv = Infinity;
-      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-        let v = 0;
-        for (let y = R + 2; y < sh - R - 2; y += 2) for (let x = R + 2; x < sw - R - 2; x += 2) v += Math.abs(s0[y * sw + x] - sk[(y + dy) * sw + x + dx]);
-        if (v < bv) { bv = v; best = [dx * s, dy * s]; }
-      }
-      shifts.push(best);
+      const im = get(list[k]), L = lumOf(im.data);
+      const H = align(lums[0], L, w, h);
+      mergeFlats.last.push(H);
+      if (!H) continue; // кадр не совместился — лучше без него, чем со смещением
+      const wim = warpBy(im.data, w, h, H);
+      imgs.push(wim); lums.push(lumOf(wim.data));
     }
-    const bgs = lums.map((L) => cellMap(L, w, h, true, 1));
-    const rows = lums.map(() => new Float32Array(w));
+    if (imgs.length < 2) return base;
+    const n = imgs.length;
+    const bgs = lums.map((L) => cellMap(L, w, h, true, 1));   // свет листа
+    const inks = lums.map((L) => cellMap(L, w, h, false, 1)); // чернила
+    const rb = lums.map(() => new Float32Array(w)), ri = lums.map(() => new Float32Array(w));
+    const ws = new Float32Array(n);
     const out = document.createElement('canvas');
     out.width = w; out.height = h;
-    const res = new ImageData(w, h);
-    const D = res.data;
+    const res = new ImageData(w, h), D = res.data;
     for (let y = 0; y < h; y++) {
-      for (let k = 0; k < list.length; k++) bgs[k].row(clamp(y + shifts[k][1], 0, h - 1), rows[k]);
+      for (let k = 0; k < n; k++) { bgs[k].row(y, rb[k]); inks[k].row(y, ri[k]); }
       for (let x = 0; x < w; x++) {
-        let bk = 0, bv = Infinity, bi = 0;
-        for (let k = 0; k < list.length; k++) {
-          const xx = clamp(x + shifts[k][0], 0, w - 1), yy = clamp(y + shifts[k][1], 0, h - 1), j = yy * w + xx;
-          const v = lums[k][j] / Math.max(40, rows[k][xx]);
-          if (v < bv) { bv = v; bk = k; bi = j; }
+        const o = (y * w + x) * 4;
+        let sw = 0;
+        for (let k = 0; k < n; k++) {
+          if (!imgs[k].data[o + 3]) { ws[k] = 0; continue; }
+          const bg = Math.max(30, rb[k][x]);
+          // контраст нот в этом месте кадра; пересвет (свет листа у 255) — минус
+          let c = (bg - ri[k][x]) / bg - 0.25 * Math.max(0, (bg - 238) / 17);
+          const wk = Math.exp(14 * c) * (k === 0 ? 3 : 1); // при равенстве — первый (полное разрешение)
+          ws[k] = wk; sw += wk;
         }
-        const sd = imgs[bk].data, kx = clamp(x + shifts[bk][0], 0, w - 1);
-        const f = Math.max(40, rows[0][x] || rows[bk][kx]) / Math.max(40, rows[bk][kx]); // свет — как у первого кадра
-        const o = (y * w + x) * 4, i = bi * 4;
-        D[o] = sd[i] * f; D[o + 1] = sd[i + 1] * f; D[o + 2] = sd[i + 2] * f; D[o + 3] = 255;
+        let R = 0, G = 0, B = 0;
+        const W0 = Math.max(30, rb[0][x]) > 250 ? 245 : Math.max(30, rb[0][x]); // свет — как у первого кадра
+        for (let k = 0; k < n; k++) {
+          if (!ws[k]) continue;
+          const f = ws[k] / sw * W0 / Math.max(30, rb[k][x]), sd = imgs[k].data;
+          R += sd[o] * f; G += sd[o + 1] * f; B += sd[o + 2] * f;
+        }
+        D[o] = R; D[o + 1] = G; D[o + 2] = B; D[o + 3] = 255;
       }
     }
     out.getContext('2d').putImageData(res, 0, 0);
@@ -704,7 +946,7 @@ const Scan = (() => {
   //       src (canvas снимка для углов), q, at (страница в правке; null — новая), retake, glareFor (кадр от бликов к странице),
   //       flat/flatOf/flatN (выпрямленная страница в работе) }
   function open() {
-    S = { mode: '', stream: null, torch: false, pages: [], src: null, q: null, qAll: false, at: null, retake: null, glareFor: null,
+    S = { mode: '', stream: null, torch: false, torchWant: false, hdr: ls.get('mps.scanHdr', '1') === '1', srcHdr: null, pages: [], src: null, q: null, qAll: false, at: null, retake: null, glareFor: null,
       flat: null, flatOf: null, flatN: 0, live: null, hist: [], miss: 0, timer: 0, busy: false, auto: ls.get('mps.scanAuto', '1') === '1' };
     $('scDlg').showModal();
     cam();
@@ -721,6 +963,8 @@ const Scan = (() => {
   function setMode(m) {
     S.mode = m;
     $('scDlg').dataset.m = m;
+    if (m !== 'cam' && S.torch) torchOff(track()); // углы и правка — без фонарика; вернёмся к камере — включится снова
+    $('scHdr').hidden = m !== 'cam' || !S.stream || !hdrCan();
     $('scFootCam').hidden = m !== 'cam';
     $('scFootCrop').hidden = m !== 'crop';
     $('scFootEd').hidden = m !== 'edit';
@@ -747,6 +991,7 @@ const Scan = (() => {
     $('scEdDone').textContent = n > 1 ? `Готово · ${n}` : 'Готово';
     $('scAuto').setAttribute('aria-pressed', String(S.auto));
     $('scTorch').setAttribute('aria-pressed', String(S.torch));
+    $('scHdr').setAttribute('aria-pressed', String(S.hdr));
   }
   function busy(on, text) {
     if (S) S.busy = on;
@@ -758,17 +1003,27 @@ const Scan = (() => {
   const track = () => (S && S.stream ? S.stream.getVideoTracks()[0] : null);
   const caps = () => { const t = track(); try { return (t && t.getCapabilities && t.getCapabilities()) || {}; } catch { return {}; } };
   const torchCan = () => !!caps().torch;
-  async function setTorch(on) {
+  // S.torch — фонарик горит сейчас, S.torchWant — человек его включил (горит только при съёмке)
+  async function setTorch(on, quiet) {
     const t = track();
     if (!t) return;
-    try { await t.applyConstraints({ advanced: [{ torch: on }] }); S.torch = on; } catch { S.torch = false; toast('Вспышку включить не получилось'); }
-    paintHead();
+    if (!quiet) S.torchWant = on;
+    try { await t.applyConstraints({ advanced: [{ torch: on }] }); if (S) S.torch = on; } catch { if (S) S.torch = false; if (on && !quiet) toast('Вспышку включить не получилось'); }
+    if (S) paintHead();
   }
+  // Погасить фонарик: явно, до остановки камеры — иначе на части Android он остаётся гореть
+  function torchOff(t) {
+    if (!t) return Promise.resolve();
+    if (S) S.torch = false;
+    return Promise.race([t.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}), wait(500)]);
+  }
+  const hdrCan = () => { const e = caps().exposureCompensation; return !!(e && typeof e.min === 'number' && e.min < -0.5); };
   async function cam() {
     S.q = null; S.live = null; S.hist = []; S.miss = 0;
     if (S.stream && S.stream.getVideoTracks().some((t) => t.readyState === 'live')) {
       setMode('cam');
       $('scVid').play().catch(() => {});
+      if (S.torchWant && !S.torch) setTorch(true, true);
       loop();
       return;
     }
@@ -793,7 +1048,9 @@ const Scan = (() => {
       v.srcObject = st;
       await v.play().catch(() => {});
       busy(false);
+      if (!S) return;
       setMode('cam');
+      if (S.torchWant && torchCan()) setTorch(true, true);
       loop();
     } catch (e) {
       busy(false);
@@ -807,11 +1064,16 @@ const Scan = (() => {
   function stopCam() {
     if (!S) return;
     clearTimeout(S.timer);
-    if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
+    const st = S.stream, lit = S.torch;
     S.stream = null;
     S.torch = false;
     $('scVid').srcObject = null;
+    if (!st) return;
+    const stop = () => st.getTracks().forEach((t) => t.stop());
+    // фонарик сначала гасим (и на всякий случай — даже если считали его выключенным), потом камеру
+    if (lit || torchCan2(st)) torchOff(st.getVideoTracks()[0]).then(stop); else stop();
   }
+  const torchCan2 = (st) => { try { const t = st.getVideoTracks()[0]; return !!(t && t.getCapabilities && t.getCapabilities().torch); } catch { return false; } };
   // Где на экране видео (object-fit: contain)
   function vidRect() {
     const v = $('scVid'), box = $('scStage').getBoundingClientRect();
@@ -895,14 +1157,54 @@ const Scan = (() => {
     st.classList.remove('flash'); void st.offsetWidth; st.classList.add('flash');
     setTimeout(() => st.classList.remove('flash'), 400);
     try { if (navigator.vibrate) navigator.vibrate(30); } catch { /* нет */ }
-    let c = frame;
+    let c = frame, dark = null;
+    // HDR: сразу за обычным кадром — тёмный (выдержка −2): в нём не пересвечено то, что засветилось в обычном
+    if (S.hdr && hdrCan()) {
+      busy(true, 'Снимаю HDR…');
+      try { dark = await darkFrame(frame); } catch { dark = null; }
+      if (!S) return;
+    }
     if (typeof ImageCapture === 'function' && ls.get('mps.scanPhoto', '1') === '1') {
       busy(true, 'Снимаю…');
       try { c = (await photo(frame)) || frame; } catch { c = frame; }
-      busy(false);
       if (!S) return;
     }
-    shot(c);
+    busy(false);
+    shot(c, dark);
+  }
+  const meanLum = (src) => {
+    const N = 32, o = document.createElement('canvas');
+    o.width = o.height = N;
+    const g = o.getContext('2d', { willReadFrequently: true });
+    g.drawImage(src, 0, 0, N, N);
+    const L = lumOf(g.getImageData(0, 0, N, N).data);
+    let s = 0;
+    for (const v of L) s += v;
+    return s / L.length;
+  };
+  // Кадр с выдержкой −2 (вчетверо темнее); камера не послушалась — null. Выдержку вернуть как было
+  async function darkFrame(frame) {
+    const t = track(), e = caps().exposureCompensation, v = $('scVid');
+    let cur = 0;
+    try { const s = t.getSettings(); if (typeof s.exposureCompensation === 'number') cur = s.exposureCompensation; } catch { /* нет */ }
+    const want = Math.max(e.min, cur - 2);
+    const m0 = meanLum(frame);
+    try { await t.applyConstraints({ advanced: [{ exposureCompensation: want }] }); } catch { return null; }
+    let got = null;
+    for (let i = 0; i < 16 && S; i++) {
+      await wait(90);
+      if (meanLum(v) < m0 * 0.72) { // камера стала темнее — дать ещё чуть устояться
+        await wait(140);
+        got = document.createElement('canvas');
+        got.width = v.videoWidth; got.height = v.videoHeight;
+        got.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0);
+        break;
+      }
+    }
+    try { await t.applyConstraints({ advanced: [{ exposureCompensation: cur }] }); } catch { /* нет */ }
+    // перед полным снимком дождаться прежней яркости
+    for (let i = 0; i < 12 && S; i++) { if (meanLum(v) > m0 * 0.85) break; await wait(90); }
+    return got;
   }
   // Фото с камеры в полном разрешении; повёрнуто не так, как видео, — повернуть (сверка с кадром видео)
   async function photo(frame) {
@@ -936,8 +1238,9 @@ const Scan = (() => {
     return rotated(c, best);
   }
   // Снимок (canvas) → правка углов
-  function shot(c) {
+  function shot(c, dark) {
     S.src = c;
+    S.srcHdr = dark || null;
     const r = guess(c);
     S.q = r.q;
     S.qAll = false;
@@ -1090,24 +1393,31 @@ const Scan = (() => {
     await frame();
     try {
       const src = await toBlob(S.src, 0.92);
+      // тёмный кадр HDR — тем же углам (он с видео: масштаб другой, поворот тот же)
+      const hdr = S.srcHdr ? { src: await toBlob(S.srcHdr, 0.92), k: S.srcHdr.width / S.src.width } : null;
       const old = S.at != null ? S.pages[S.at] : null;
+      const recrop = !!old && S.glareFor == null && S.retake == null; // «Углы» — тот же снимок, кадры при нём
       if (S.glareFor != null && old) {
         // кадр от бликов — к странице
-        old.extra.push({ src, q });
+        old.extra.push({ src, q, hdr });
         S.glareFor = null;
         S.flat = null; S.flatOf = null;
         await render(old);
         busy(false);
-        toast(`Кадров страницы: ${old.extra.length + 1} — блики убраны, где кадры не совпали по бликам`);
+        const miss = (mergeFlats.last || []).some((h) => !h);
+        toast(miss ? 'Новый кадр не совместился с первым — снимите тот же лист ещё раз, целиком в кадре'
+          : `Кадров страницы: ${old.extra.length + 1} — блики убраны, где кадры не совпали по бликам`);
+        if (miss) { old.extra.pop(); S.flat = null; S.flatOf = null; await render(old); }
         edit(S.at);
         return;
       }
-      const p = { src, q, extra: [], mode: old ? old.mode : ls.get('mps.scanMode', 'bw'), rot: old ? old.rot : 0,
+      const p = { src, q, hdr: recrop ? old.hdr : hdr, extra: recrop ? old.extra : [], mode: old ? old.mode : ls.get('mps.scanMode', 'bw'), rot: old ? old.rot : 0,
         dark: old ? old.dark : Number(ls.get('mps.scanDark', '0')) || 0, glare: old ? old.glare : ls.get('mps.scanGlare', '1') === '1',
+        dust: old ? old.dust : ls.get('mps.scanDust', '1') === '1',
         out: null, th: null, thUrl: '', outUrl: '' };
       if (old) { URL.revokeObjectURL(old.thUrl); if (old.outUrl) URL.revokeObjectURL(old.outUrl); S.pages[S.at] = p; } else { S.pages.push(p); S.at = S.pages.length - 1; }
       S.retake = null;
-      S.flat = warp(S.src, q); S.flatOf = p; S.flatN = 0;
+      if (p.hdr || p.extra.length) { S.flat = null; S.flatOf = null; } else { S.flat = warp(S.src, q); S.flatOf = p; S.flatN = 0; }
       await render(p);
       busy(false);
       edit(S.at);
@@ -1117,10 +1427,12 @@ const Scan = (() => {
     if (S.flatOf === p && S.flat && S.flatN === p.extra.length) return S.flat;
     const c = await canvasOf(p.src, 1e5);
     let flat = warp(c, p.q);
-    if (p.extra.length) {
+    if (p.extra.length || p.hdr) {
       const size = { W: flat.width, H: flat.height };
       const list = [flat];
-      for (const x of p.extra) list.push(warp(await canvasOf(x.src, 1e5), x.q, size));
+      const add = async (h, q) => { if (h) list.push(warp(await canvasOf(h.src, 1e5), q.map((x) => ({ x: x.x * h.k, y: x.y * h.k })), size)); };
+      await add(p.hdr, p.q);
+      for (const x of p.extra) { list.push(warp(await canvasOf(x.src, 1e5), x.q, size)); await add(x.hdr, x.q); }
       flat = mergeFlats(list);
     }
     S.flat = flat; S.flatOf = p; S.flatN = p.extra.length;
@@ -1128,7 +1440,7 @@ const Scan = (() => {
   }
   async function render(p) {
     const flat = await flatOf(p);
-    const out = rotated(enhance(flat, p.mode, p.dark, p.glare), p.rot);
+    const out = rotated(enhance(flat, p.mode, p.dark, p.glare, p.dust !== false), p.rot);
     p.out = await toBlob(out, 0.9);
     p.th = await thumb(out);
     if (p.thUrl) URL.revokeObjectURL(p.thUrl);
@@ -1148,6 +1460,8 @@ const Scan = (() => {
     $('scDark').value = String(Math.round(p.dark * 100));
     $('scGlare').setAttribute('aria-pressed', String(!!p.glare));
     $('scGlare').hidden = p.mode === 'orig';
+    $('scDust').setAttribute('aria-pressed', String(p.dust !== false));
+    $('scDust').hidden = p.mode === 'orig' || p.mode === 'color';
     $('scGlare2').textContent = p.extra.length ? `＋ Кадр от бликов · ${p.extra.length + 1}` : '＋ Кадр от бликов';
     $('scGlare2').disabled = p.extra.length >= 3 || !(S.stream || !navigator.mediaDevices);
   }
@@ -1180,6 +1494,7 @@ const Scan = (() => {
     if (!p || S.busy) return;
     busy(true, 'Открываю снимок…');
     try { S.src = await canvasOf(p.src, 1e5); } catch (e) { busy(false); toast(e.message); return; }
+    S.srcHdr = null; S.retake = null; // HDR-кадр и кадры от бликов остаются при странице
     busy(false);
     S.q = p.q.map((x) => ({ ...x }));
     S.qAll = false;
@@ -1275,6 +1590,14 @@ const Scan = (() => {
       rerender();
     };
     $('scGlare2').onclick = glareShot;
+    $('scDust').onclick = () => {
+      const p = S && S.pages[S.at];
+      if (!p || S.busy) return;
+      p.dust = p.dust === false;
+      ls.set('mps.scanDust', p.dust ? '1' : '0');
+      $('scDust').setAttribute('aria-pressed', String(p.dust));
+      rerender();
+    };
     $('scRot').onclick = rotate;
     $('scCorners').onclick = recrop;
     $('scRetake').onclick = retake;
@@ -1282,8 +1605,17 @@ const Scan = (() => {
     $('scMore').onclick = more;
     window.addEventListener('resize', () => { if (S && S.mode === 'crop') drawCrop(); });
     // Вернулись в приложение — камера могла остановиться (iOS её гасит)
-    document.addEventListener('visibilitychange', () => { if (S && S.mode === 'cam' && document.visibilityState === 'visible' && S.stream && !S.stream.getVideoTracks().some((t) => t.readyState === 'live')) cam(); });
+    // Ушли из приложения — камеру и фонарик выключить; вернулись к камере — включить снова
+    document.addEventListener('visibilitychange', () => {
+      if (!S) return;
+      if (document.visibilityState === 'hidden') { if (S.stream && !S.busy) stopCam(); return; }
+      if (S.mode === 'cam' && !S.busy && !(S.stream && S.stream.getVideoTracks().some((t) => t.readyState === 'live'))) cam();
+    });
+    window.addEventListener('pagehide', () => { if (S) stopCam(); });
+    // окно закрыли любым путём — камера не должна остаться включённой
+    d.addEventListener('close', () => { if (S && S.stream) stopCam(); });
+    $('scHdr').onclick = () => { S.hdr = !S.hdr; ls.set('mps.scanHdr', S.hdr ? '1' : '0'); paintHead(); };
   }
 
-  return { pick, wire, open, _test: { findQuad, refine, grayOf, warp, enhance, mergeFlats, homography, pageSize, fromFile, guess, state: () => S } };
+  return { pick, wire, open, _test: { findQuad, refine, grayOf, warp, enhance, mergeFlats, align, lumOf, despeckle, smooth3, homography, pageSize, fromFile, guess, state: () => S } };
 })();

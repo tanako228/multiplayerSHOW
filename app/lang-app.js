@@ -432,6 +432,10 @@ I18n.add({
 "＋ Добавить ноты":["＋ Add sheet music","＋ Lisa noodid"],
 "＋ Фото или PDF":["＋ Photo or PDF","＋ Foto või PDF"],
 // ---- «Добавить ноты» и сканер нот (scan.js)
+"Убрать пыль":["Remove dust","Eemalda tolm"],
+"Снимаю HDR…":["Taking HDR…","Pildistan HDR-i…"],
+"Несколько кадров с разной выдержкой — без засветов":["Several shots with different exposure — no blown-out areas","Mitu võtet erineva säriga — ilma ülesäritud kohtadeta"],
+"Новый кадр не совместился с первым — снимите тот же лист ещё раз, целиком в кадре":["The new shot did not line up with the first — shoot the same page again, all of it in the frame","Uus võte ei sobitunud esimesega — pildistage sama lehte uuesti, terve leht kaadris"],
 "Вспышка":["Flash","Välk"],
 "Вспышку включить не получилось":["Could not turn on the flash","Välku ei õnnestunud sisse lülitada"],
 "Снимаю…":["Taking the photo…","Pildistan…"],
@@ -775,7 +779,23 @@ I18n.add({
 "Картинка":["Picture","Pilt"],
 "♪ Музыка":["♪ Music","♪ Muusika"],
 "❄ Стоп-кадр":["❄ Freeze","❄ Stoppkaader"],
-"Зал выкл.":["Hall off","Saal väljas"]
+"Зал выкл.":["Hall off","Saal väljas"],
+// ---- Какой компьютер (несколько в сети)
+"Компьютер":["Computer","Arvuti"],
+"Выбрать компьютер":["Choose computer","Vali arvuti"],
+"Компьютер: «{0}» — сменить":["Computer: “{0}” — change","Arvuti: „{0}“ — muuda"],
+"К какому компьютеру подключаться: песни, пометки, «Пульт» и показ на экране пойдут с него. Вход — профилем этого компьютера.":["Which computer to connect to: songs, marks, the “Remote” and what is on screen will come from it. Sign in with a profile on that computer.","Millise arvutiga ühenduda: laulud, märkmed, „Pult“ ja ekraanipilt tulevad sellelt. Logi sisse selle arvuti profiiliga."],
+"по адресу этого приложения":["at this app’s address","selle rakenduse aadressil"],
+"в той же сети":["on the same network","samas võrgus"],
+"выбран, но сейчас не в сети":["chosen, but offline now","valitud, kuid praegu võrgust väljas"],
+"Ищу компьютеры в сети…":["Looking for computers on the network…","Otsin võrgust arvuteid…"],
+"Других компьютеров с включённым доступом для группы в этой сети не найдено. Компьютер должен быть в той же сети, программа — запущена.":["No other computers with band access turned on were found on this network. The computer must be on the same network and the program running.","Selles võrgus ei leitud teisi arvuteid, kus grupi ligipääs on sees. Arvuti peab olema samas võrgus ja programm käima."],
+"Искать снова":["Search again","Otsi uuesti"],
+"Подключаюсь к компьютеру «{0}»":["Connecting to computer “{0}”","Ühendan arvutiga „{0}“"],
+"Компьютер «{0}»: впишите имя и пароль профиля и нажмите «Войти» — профиль откроется (или заведётся), все ваши пометки придут. Песни и пометки на телефоне остались.":["Computer “{0}”: enter the profile name and password and tap “Sign in” — the profile opens (or is created) and all your marks arrive. Songs and marks on the phone are kept.","Arvuti „{0}“: sisesta profiili nimi ja parool ning vajuta „Logi sisse“ — profiil avaneb (või luuakse) ja kõik sinu märkmed tulevad. Laulud ja märkmed telefonis jäävad alles."],
+"Нет компьютера":["No computer","Arvutit pole"],
+"Компьютер «{0}» сейчас не в сети. Песни на телефоне остались.":["Computer “{0}” is offline now. Songs on the phone are kept.","Arvuti „{0}“ on praegu võrgust väljas. Laulud telefonis jäävad alles."],
+"Компьютер «{0}» — нажмите, чтобы выбрать другой":["Computer “{0}” — tap to choose another","Arvuti „{0}“ — vajuta, et valida teine"]
 });
 // Куски фраз, которые код склеивает из частей
 I18n.add({
@@ -967,7 +987,22 @@ I18n.add({
 "Лист нот не скачался ({0})":["The sheet music page did not download ({0})","Noodileht ei laadinud alla ({0})"],
 "Браузер не даёт хранить данные ({0}). Откройте не в режиме «Инкогнито».":["The browser does not allow storing data ({0}). Open it outside Incognito mode.","Brauser ei luba andmeid salvestada ({0}). Avage mitte inkognito režiimis."],
 "Свой цвет {0} (держать — убрать)":["Own color {0} (hold — remove)","Oma värv {0} (hoia — eemalda)"],
-"Поставьте курсор на первую строку части и нажмите её тип — сверху встанет [Куплет 1], [Припев]… Пустая строка внутри части — новый слайд. «Убрать» — снять обозначение у части с курсором.":["Put the cursor on the first line of a part and tap its type — [Verse 1], [Chorus]… appears above it. An empty line inside a part starts a new slide. “Remove” — clear the label of the part with the cursor.","Pange kursor osa esimesele reale ja puudutage selle tüüpi — kohale ilmub [Salm 1], [Refrään]… Tühi rida osa sees — uus slaid. „Eemalda“ — eemalda kursoriga osa tähistus."]
+"Поставьте курсор на первую строку части и нажмите её тип — сверху встанет [Куплет 1], [Припев]… Пустая строка внутри части — новый слайд. «Убрать» — снять обозначение у части с курсором.":["Put the cursor on the first line of a part and tap its type — [Verse 1], [Chorus]… appears above it. An empty line inside a part starts a new slide. “Remove” — clear the label of the part with the cursor.","Pange kursor osa esimesele reale ja puudutage selle tüüpi — kohale ilmub [Salm 1], [Refrään]… Tühi rida osa sees — uus slaid. „Eemalda“ — eemalda kursoriga osa tähistus."],
+"Гость":["Guest","Külaline"],
+"Слишком много входов — подождите несколько минут":["Too many sign-ins — wait a few minutes","Liiga palju sisenemisi — oodake mõni minut"],
+"Не получилось сохранить пароль":["Could not save the password","Parooli ei õnnestunud salvestada"],
+"Без профиля пометки хранятся только на этом телефоне":["Without a profile, marks are stored only on this phone","Ilma profiilita hoitakse märkmeid ainult selles telefonis"],
+"Слишком много данных за раз":["Too much data at once","Liiga palju andmeid korraga"],
+"Этот компьютер сейчас не в сети":["This computer is offline right now","See arvuti pole praegu võrgus"],
+"Выберите язык приложения. Потом его можно сменить в «Сведениях».":["Choose the app language. You can change it later in “About”.","Valige rakenduse keel. Hiljem saab seda muuta jaotises „Teave“."],
+"Такого устройства уже нет":["That device no longer exists","Sellist seadet enam pole"],
+"Такого человека уже нет":["That person no longer exists","Sellist inimest enam pole"],
+"Пустое сообщение":["Empty message","Tühi sõnum"],
+"Неизвестное действие":["Unknown action","Tundmatu toiming"],
+"Темп — от 30 до 300 ударов в минуту":["Tempo — from 30 to 300 beats per minute","Tempo — 30 kuni 300 lööki minutis"],
+"Планшет ({0})":["Tablet ({0})","Tahvel ({0})"],
+"{0}: открыт «{1}»":["{0}: opened “{1}”","{0}: avati „{1}“"],
+"{0}: текст слайда в «{1}» изменён (Ctrl+Z — вернуть)":["{0}: slide text in “{1}” changed (Ctrl+Z — undo)","{0}: slaidi tekst „{1}“-s muudetud (Ctrl+Z — võta tagasi)"]
 });
 
 try {

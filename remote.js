@@ -9,6 +9,7 @@
 let rmList = [];
 try { rmList = JSON.parse(localStorage.getItem('cp.remote') || '[]'); } catch { rmList = []; }
 if (!Array.isArray(rmList)) rmList = [];
+for (const g of rmList) if (g && g.draw == null) g.draw = true; // «Рисовать» появилось позже — у старых доступов включено
 const rmSave = () => { try { localStorage.setItem('cp.remote', JSON.stringify(rmList)); } catch { /* не страшно */ } rmPush(); };
 let rmNet = { running: false, port: 0, ips: [], error: '' };
 let rmCur = ''; // какой доступ показан в окне (QR)
@@ -51,7 +52,9 @@ function rmPush() {
     const item = rmItem(g);
     const live = rmLive(item.id);
     return {
-      token: g.token, name: item.name, show: !!g.show, edit: !!g.edit, live,
+      token: g.token, name: item.name, show: !!g.show, edit: !!g.edit, draw: !!g.draw, live,
+      // Режим «Рисовать» на телефоне: что сейчас поверх слайда (только когда на экране своя презентация)
+      view: live ? airView : null, ink: live ? inkShapes.length : 0, zoomMs: zoomMsVal(),
       other: !live && Object.keys(layerOn).length > 0,
       slides: item.slides.map((s) => {
         let content = null;
@@ -69,7 +72,7 @@ let rmHist = null;
 setInterval(() => {
   if (!lib || !rmList.length) { if (rmSig) { rmSig = ''; rmPush(); } return; }
   if (histCur !== rmHist) { rmHist = histCur; rmSig = ''; } // библиотеку сохранили — что-то поменялось
-  const sig = [ plShown && plShown.key + '|' + plShown.sid + '|' + plShown.view, Object.keys(layerOn).join(','), settings.res, settings.resW, settings.resH].join('§');
+  const sig = [ plShown && plShown.key + '|' + plShown.sid + '|' + plShown.view, Object.keys(layerOn).join(','), settings.res, settings.resW, settings.resH, JSON.stringify(airView), inkShapes.length].join('§');
   if (sig === rmSig) return;
   rmSig = sig;
   rmPush();
@@ -80,7 +83,7 @@ const rmPushSoon = () => setTimeout(rmPush, 700);
 window.api.onRemoteInfo((n) => { if (n) rmNet = n; rmPaint(); });
 
 // Команды с телефона
-window.api.onRemoteCmd(({ token, cmd, sid, text }) => {
+window.api.onRemoteCmd(({ token, cmd, sid, text, op, shape, v }) => {
   const g = rmList.find((x) => x.token === token);
   const item = g && rmItem(g);
   if (!item) return;
@@ -101,6 +104,9 @@ window.api.onRemoteCmd(({ token, cmd, sid, text }) => {
     // Убрать только свой слайд: слой, где он сейчас
     const id = Object.keys(layerOn).find((k) => layerOn[k].marks && layerOn[k].marks.plShown === plShown);
     if (id) clearLayer(id); else clearScreen();
+  } else if ((cmd === 'ink' || cmd === 'view') && g.draw) {
+    if (!live) return; // рисовать можно только поверх своей презентации
+    rmDraw(cmd, op, shape, v);
   } else if (cmd === 'edit' && g.edit) {
     const s = item.slides.find((x) => x.id === sid);
     if (!s || s.k !== 'text' || s.text === text) return;
@@ -113,12 +119,59 @@ window.api.onRemoteCmd(({ token, cmd, sid, text }) => {
   }
 });
 
+/* ----- Режим «Рисовать» с телефона: ручка, маркер, двойной тап — крупный план ----------
+   Без «Быстрой анимации» и точек: рисунок сразу у зрителей (пока ведут пальцем — черновик, линия растёт),
+   лупа — плавно к месту двойного тапа. Тот же рисунок и камера, что у окна рисования (tools.js) */
+let rmDraft = null;
+const rmNum = (x, a, b) => Math.max(a, Math.min(b, Number(x) || 0));
+// Фигура с телефона — только ручка и маркер, точки внутри слайда
+function rmShape(sh) {
+  if (!sh || !['pen', 'mk'].includes(sh.t) || !Array.isArray(sh.p)) return null;
+  const p = sh.p.slice(0, 4000).filter((q) => Array.isArray(q)).map((q) => [rmNum(q[0], 0, 1), rmNum(q[1], 0, 1)]);
+  if (!p.length) return null;
+  const c = /^#[0-9a-f]{3,8}$/i.test(String(sh.c || '')) ? sh.c : sh.t === 'mk' ? '#ffe600' : '#ff3b30';
+  const z = airView ? airView.z : 1; // при крупном плане линия на экране той же толщины
+  return { t: sh.t, c, w: (sh.t === 'mk' ? MK_WIDTH[inkWidth] || 0.065 : inkWidth) / z, p };
+}
+// Черновик — зрителям вместе с готовым рисунком, но не запоминается
+function rmInkOut() {
+  const list = rmDraft ? inkShapes.concat([rmDraft]) : inkShapes;
+  Scene.setInk(prevStage, list);
+  window.api.setInk(list);
+  Compose.progInk(list);
+}
+function rmDraw(cmd, op, shape, v) {
+  if (cmd === 'view') {
+    const nv = clampView(v);
+    zoomCur = -1;
+    inkView = nv;
+    sendAir(nv, zoomMsVal());
+    viewLocal(zoomMsVal());
+    return;
+  }
+  if (op === 'draft') { rmDraft = rmShape(shape); rmInkOut(); return; }
+  if (op === 'add') {
+    let s = rmShape(shape);
+    rmDraft = null;
+    if (!s) { rmInkOut(); return; }
+    // Маркер по словам слайда — как в окне рисования; ищем их в «Предпросмотре» (там та же камера)
+    if (s.t === 'mk') s = markerOnText(s, prevStage, prevStage.getBoundingClientRect(), airView) || (straightenMarker(s), s);
+    inkShapes = inkShapes.concat([s]);
+    rememberInk();
+    pushInk();
+    return;
+  }
+  if (op === 'undo') { rmDraft = null; inkShapes = inkShapes.slice(0, -1); rememberInk(); pushInk(); return; }
+  if (op === 'wipe') { rmDraft = null; inkWipeLive(); return; }
+  if (op === 'exit') { rmDraft = null; inkWipeLive(); viewReset(zoomMsVal()); }
+}
+
 /* ----- Окно «Доступ с телефона» ----- */
 
 function rmOpen(item) {
   if (item) {
     let g = rmList.find((x) => x.itemId === item.id);
-    if (!g) { g = { token: rmToken(), itemId: item.id, show: true, edit: false }; rmList.push(g); rmSave(); }
+    if (!g) { g = { token: rmToken(), itemId: item.id, show: true, edit: false, draw: true }; rmList.push(g); rmSave(); }
     rmCur = g.token;
   }
   if (!rmList.some((g) => g.token === rmCur)) rmCur = rmList[0] ? rmList[0].token : '';
@@ -155,7 +208,12 @@ function rmPaint() {
       rmSave();
       flashStatus(`Доступ к «${item.name}» закрыт — телефон больше не управляет`);
     };
-    row.append(nm, chk('Листать', 'show', 'Может показывать слайды на экране'), chk('Править текст', 'edit', 'Может менять текст слайдов песни'), fresh, del);
+    // Две строки: название и кнопки, под ними — что можно с телефона
+    const acts = Object.assign(document.createElement('div'), { className: 'rm-acts' });
+    acts.append(fresh, del);
+    const perms = Object.assign(document.createElement('div'), { className: 'rm-perms' });
+    perms.append(chk('Листать', 'show', 'Может показывать слайды на экране'), chk('Править текст', 'edit', 'Может менять текст слайдов песни'), chk('Рисовать', 'draw', 'Может рисовать и выделять поверх слайда, двойным тапом увеличивать'));
+    row.append(nm, acts, perms);
     rows.append(row);
   }
   // QR-код выбранного доступа
@@ -199,6 +257,17 @@ $('rmCopy').addEventListener('click', () => {
   const url = g && rmUrl(g);
   if (url) navigator.clipboard.writeText(url).then(() => flashStatus('Ссылка скопирована'), () => {});
 });
+
+// Окно открыто — адрес компьютера проверяется каждые 3 с: сменили Wi-Fi (раздача с телефона, другая сеть) — QR-код сразу новый
+setInterval(() => {
+  if (!$('rmDialog').open) return;
+  window.api.remoteInfo().then((n) => {
+    if (!n) return;
+    const was = rmNet.ips.join(',') + '|' + rmNet.port + '|' + (rmNet.seen ? rmNet.seen.at : '');
+    rmNet = n;
+    if (n.ips.join(',') + '|' + n.port + '|' + (n.seen ? n.seen.at : '') !== was) rmPaint();
+  }).catch(() => {});
+}, 3000);
 
 // Пункт в меню презентации (playlist.js: presMenu)
 function rmPresMenu(item) {

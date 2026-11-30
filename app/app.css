@@ -418,3 +418,10 @@ dialog.sg-dlg { width: min(1180px, 100%); }
 .sg-shb { display: flex; gap: 4px; }
 .sg-shb .sg-mv { flex: 1; width: auto; min-height: 36px; font-size: 16px; }
 .ext-ed { width: auto; padding: 0 12px; font-size: 14px; color: var(--live); }
+
+/* Какой компьютер (pcDlg): выбранный — отметкой, как выбранное в списках */
+.pc-list { display: flex; flex-direction: column; }
+.pc-it { position: relative; padding-right: 36px; }
+.pc-it.on { background: color-mix(in srgb, var(--live) 15%, transparent); }
+.pc-it.on::after { content: '✓'; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--live); font-weight: 700; font-size: 18px; }
+.pc-join { margin: 0 0 6px; }

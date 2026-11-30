@@ -960,10 +960,12 @@ function straightenMarker(s) {
 }
 
 // Маркер по тексту: слова слайда, через которые прошла полоса, — по строкам, точно по их границам.
-// Возвращает фигуру 'mt' или null, если текста под полосой нет (картинка, текст на фото)
-function markerOnText(s) {
-  const box = $('inkSvg').getBoundingClientRect();
+// Возвращает фигуру 'mt' или null, если текста под полосой нет (картинка, текст на фото).
+// stage/box/view — где искать слова: по умолчанию окно рисования; пульт с телефона — «Предпросмотр» (remote.js)
+function markerOnText(s, stage = $('inkStage'), box = $('inkSvg').getBoundingClientRect(), view = inkView) {
   if (!box.width || !box.height) return null;
+  const toSlide = (fx, fy) => (view ? [view.x + (fx - 0.5) / view.z, view.y + (fy - 0.5) / view.z] : [fx, fy]);
+  const camZ = () => (view ? view.z : 1);
   // Точки почаще — чтобы при быстром движении короткие слова («и», «в») не проскакивали
   const pts = [];
   s.p.forEach((p, i) => {
@@ -972,7 +974,7 @@ function markerOnText(s) {
     for (let k = 1; k <= n; k++) pts.push(q ? [q[0] + (p[0] - q[0]) * k / n, q[1] + (p[1] - q[1]) * k / n] : p);
   });
   const hit = [];
-  const walk = document.createTreeWalker($('inkStage'), NodeFilter.SHOW_TEXT);
+  const walk = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   for (let node; (node = walk.nextNode());) {
     for (const m of node.data.matchAll(/\S+/g)) {

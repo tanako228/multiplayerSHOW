@@ -33,7 +33,7 @@ const Sheets = (() => {
 
   async function fetchSheet(f) {
     let r;
-    try { r = await fetch('/api/v1/sheets/' + encodeURIComponent(f), { cache: 'no-store', headers: { Authorization: 'Bearer ' + Store.token } }); } catch { throw new Error('Лист ещё не скачан — нужна связь с программой'); }
+    try { r = await fetch(Store.base + '/api/v1/sheets/' + encodeURIComponent(f), { cache: 'no-store', headers: { Authorization: 'Bearer ' + Store.token } }); } catch { throw new Error('Лист ещё не скачан — нужна связь с программой'); }
     if (!r.ok) throw new Error(r.status === 404 ? 'Этого листа в программе уже нет' : 'Лист нот не скачался (' + r.status + ')');
     const rec = { id: f, type: r.headers.get('Content-Type') || 'image/jpeg', buf: await r.arrayBuffer() };
     await Store.putRec('sheets', rec).catch(() => { /* мало места — покажем и так */ });

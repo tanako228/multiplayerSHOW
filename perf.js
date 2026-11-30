@@ -83,6 +83,21 @@ async function gpu(app) {
   };
 }
 
+// «Параметры Windows → Дисплей → Графика»: какую видеокарту Windows даёт программе. Своё значение — в реестре
+// пользователя (HKCU), только для своего exe: GpuPreference=2 — «Высокая производительность». Права админа не нужны
+const GPU_KEY = 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
+function gpuPref(exe = process.execPath) {
+  if (process.platform !== 'win32') return Promise.resolve(0);
+  return new Promise((ok) => execFile('reg', ['query', GPU_KEY, '/v', exe], { windowsHide: true, timeout: 4000 }, (e, out) => {
+    const m = !e && String(out || '').match(/GpuPreference=(\d)/);
+    ok(m ? +m[1] : 0);
+  }));
+}
+function setGpuPref(exe = process.execPath) {
+  if (process.platform !== 'win32') return Promise.resolve(false);
+  return new Promise((ok) => execFile('reg', ['add', GPU_KEY, '/v', exe, '/t', 'REG_SZ', '/d', 'GpuPreference=2;', '/f'], { windowsHide: true, timeout: 4000 }, (e) => ok(!e)));
+}
+
 // Решение «Авто»: лёгкий вид на слабом компьютере
 function decide(g) {
   const ram = os.totalmem();
@@ -117,7 +132,7 @@ async function info(app, BrowserWindow) {
     mode: cfg.mode, startedMode: started.mode, lite: d.lite, reasons: d.reasons,
     ram: os.totalmem(), ramFree: os.freemem(),
     cpu: { name: (cpus[0] && cpus[0].model || '').trim(), cores: cpus.length },
-    gpu: g,
+    gpu: { ...g, pref: await gpuPref() },
     parts: parts(app, BrowserWindow),
   };
 }
@@ -129,4 +144,4 @@ function setMode(mode) {
   return cfg.mode;
 }
 
-module.exports = { early, info, setMode, decide, gpu, isDiscrete, MODES };
+module.exports = { early, info, setMode, decide, gpu, isDiscrete, gpuPref, setGpuPref, MODES };

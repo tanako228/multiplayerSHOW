@@ -34,11 +34,11 @@ const HEAVY_MAX = 8 * 1024 * 1024;
 
 // Каналы, которые B всегда выполняет у себя: своё окно и программа (закрыть, версия, обновление, буфер обмена),
 // снимок своего окна, редактор (окно редактора открывается на B), сам удалённый режим
-const LOCAL = new Set(['app:close-ok', 'app:version', 'clip:get', 'clip:set', 'output:freezePrev',
+const LOCAL = new Set(['app:close-ok', 'app:closing', 'app:version', 'clip:get', 'clip:set', 'output:freezePrev',
   'editor:open', 'editor:save', 'editor:themes']);
 // События окну оператора A, которые B не пересылаются: команды с телефонов, планшетов и пульта — их выполняет
 // одно окно (A), иначе «дальше» сработало бы дважды; правки библиотеки и показ — свои, адресные (toPeer)
-const SOLO = new Set(['remote:cmd', 'team:cmd', 'team:chords', 'team:song', 'team:edit', 'team:op', 'team:opWant', 'team:rtc', 'lib:remote', 'wp:live']);
+const SOLO = new Set(['remote:cmd', 'team:cmd', 'team:chords', 'team:song', 'team:edit', 'team:op', 'team:opWant', 'team:rtc', 'lib:remote', 'wp:live', 'wp:mu']);
 const isLocal = (ch) => LOCAL.has(ch) || ch.startsWith('update:') || ch.startsWith('wp:') || ch.startsWith('perf:'); // perf: — железо и режим своего ПК
 // Нельзя с B: смена профиля и восстановление (перезаписывают данные A и перезагружают окно), облако,
 // окна Проводника на A (их никто не видит), выбор папки репозитория
@@ -61,7 +61,22 @@ let o = {};                 // из main.js (setup)
 
 const enc = (m) => v8.serialize(m);
 const dec = (b) => v8.deserialize(Buffer.isBuffer(b) ? b : Buffer.from(b));
-const say = (ws, m) => { try { if (ws && ws.readyState === 1) ws.send(enc(m)); } catch { /* закрылся */ } };
+// Планшет (tab/, браузер): v8.serialize там нет — кадры JSON, байты и даты помечены { $b: base64 } / { $d: мс }.
+// Формат выбирает приветствие (hello.fmt === 'json'), дальше каждое соединение говорит своим (ws.__json)
+const jrep = function (k, v) {
+  const x = this[k];
+  if (ArrayBuffer.isView(x)) return { $b: Buffer.from(x.buffer, x.byteOffset, x.byteLength).toString('base64') };
+  if (x instanceof ArrayBuffer) return { $b: Buffer.from(x).toString('base64') };
+  if (x instanceof Date) return { $d: x.getTime() };
+  return v;
+};
+const one = (v, k) => { for (const n in v) if (n !== k) return false; return true; };
+const jrev = (_k, v) => (v && typeof v === 'object' && !Array.isArray(v)
+  ? (typeof v.$b === 'string' && one(v, '$b') ? Buffer.from(v.$b, 'base64') : typeof v.$d === 'number' && one(v, '$d') ? new Date(v.$d) : v) : v);
+const jenc = (m) => JSON.stringify(m, jrep);
+const jdec = (s) => JSON.parse(String(s), jrev);
+const encFor = (ws, m) => (ws && ws.__json ? jenc(m) : enc(m));
+const say = (ws, m) => { try { if (ws && ws.readyState === 1) ws.send(encFor(ws, m)); } catch { /* закрылся */ } };
 const sayJson = (ws, m) => { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); } catch { /* закрылся */ } };
 const errText = (e) => String((e && e.message) || e || 'Ошибка').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -220,8 +235,9 @@ function hostForget(id) {
 function upgrade(req, sock, head) {
   const p = String(req.url || '').split('?')[0];
   if (p !== PATH) return false;
-  // Браузер всегда шлёт Origin — значит, это страница, а не программа: чужой сайт в сети не подключится
-  if (!host.on || req.headers.origin) { sock.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return true; }
+  // Браузер всегда шлёт Origin — значит, это страница, а не программа: чужой сайт в сети не подключится.
+  // Исключение — приложение для планшета (tab/), которое отдал этот же компьютер: Origin — его же адрес (o.originOk)
+  if (!host.on || (req.headers.origin && !(o.originOk && o.originOk(req)))) { sock.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return true; }
   if (!host.wss) {
     const { WebSocketServer } = require('ws');
     host.wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 * 1024, perMessageDeflate: { threshold: 4096, zlibDeflateOptions: { level: 3 }, concurrencyLimit: 4 } });
@@ -243,10 +259,10 @@ function hostAttach(ws, ip) {
       if (me) clearTimeout(t);
       return;
     }
-    if (me.watch) { let m = null; try { m = bin ? dec(buf) : null; } catch { /* мусор */ } if (m && m.t === 'bye') try { ws.close(1000, 'bye'); } catch { /* уже */ } return; }
-    if (!bin || host.peer !== me || me.ws !== ws || !me.ready) return;
+    if (me.watch) { let m = null; try { m = ws.__json ? (bin ? null : jdec(buf)) : bin ? dec(buf) : null; } catch { /* мусор */ } if (m && m.t === 'bye') try { ws.close(1000, 'bye'); } catch { /* уже */ } return; }
+    if (host.peer !== me || me.ws !== ws || !me.ready) return;
     let m = null;
-    try { m = dec(buf); } catch { return; }
+    try { m = ws.__json ? (bin ? null : jdec(buf)) : bin ? dec(buf) : null; } catch { return; }
     if (m && typeof m === 'object') hostMsg(me, m);
   });
   ws.on('pong', () => { if (me && me.ws === ws) me.alive = Date.now(); });
@@ -271,6 +287,8 @@ function hostWrong(ip, what) {
 function hostHello(ws, ip, m) {
   const bye = (code, text) => { sayJson(ws, { t: 'bye', code, text }); try { ws.close(4001, code); } catch { /* уже */ } return null; };
   if (!m || m.t !== 'hello' || m.v !== 1) return bye('proto', 'Другая версия программы — обновите обе');
+  if (m.fmt === 'json') ws.__json = true; // планшет (tab/)
+  const kind = m.fmt === 'json' ? 'tablet' : 'pc';
   if (!host.on) return bye('off', 'На этом компьютере не включено управление с других компьютеров');
   if (Date.now() < host.lockUntil) return bye('wait', 'Слишком много неверных кодов — подождите полминуты');
   const name = String(m.name || ip).slice(0, 60);
@@ -299,7 +317,7 @@ function hostHello(ws, ip, m) {
     if (host.watchers.size >= WATCH_MAX) return bye('busy', 'Смотрят уже с ' + WATCH_MAX + ' компьютеров');
     host.wrong = 0;
     const t = hostTrust(byCode, hash, name, ip);
-    return hostWatch(ws, ip, name, t.fresh);
+    return hostWatch(ws, ip, name, t.fresh, kind);
   }
   // Занято. Но сеанс, потерявший связь, уступает: тот же компьютер B (перезапустили программу) или новый вход по коду
   if (host.taking || (p && !(p.keyHash && eqHex(p.keyHash, hash)) && !(p.lost && byCode))) return bye('busy', 'Компьютером уже управляют с другого места');
@@ -308,7 +326,7 @@ function hostHello(ws, ip, m) {
   const t = hostTrust(byCode, hash, name, ip);
   hash = t.hash;
   const fresh = t.fresh;
-  const peer = { ws, name, ip, at: Date.now(), ready: false, alive: Date.now(), bye: false, lost: 0, keyHash: hash, sid: crypto.randomBytes(12).toString('hex'), fkey: crypto.randomBytes(16).toString('hex') };
+  const peer = { ws, name, ip, kind, at: Date.now(), ready: false, alive: Date.now(), bye: false, lost: 0, keyHash: hash, sid: crypto.randomBytes(12).toString('hex'), fkey: crypto.randomBytes(16).toString('hex') };
   host.peer = peer;
   if (o.log) o.log('Удалённое управление: подключился «' + peer.name + '» (' + ip + ')' + (byCode ? '' : ' по ключу'));
   hostTake(peer, fresh);
@@ -331,8 +349,8 @@ function hostTrust(byCode, hash, name, ip) {
 }
 
 /* ----- R5: зритель — видит экран A в своём окне (то же, что идёт окнам вывода A), ничем не управляет ----- */
-function hostWatch(ws, ip, name, key) {
-  const w = { watch: true, ws, name, ip, at: Date.now(), alive: Date.now(), fkey: crypto.randomBytes(16).toString('hex') };
+function hostWatch(ws, ip, name, key, kind) {
+  const w = { watch: true, ws, name, ip, kind, at: Date.now(), alive: Date.now(), fkey: crypto.randomBytes(16).toString('hex') };
   host.watchers.add(w);
   hostPing(w);
   say(ws, { t: 'welcome', watch: true, name: myName(), id: myId(), key: key || undefined, fkey: w.fkey, replay: o.outReplay ? o.outReplay() : [] });
@@ -343,10 +361,11 @@ function hostWatch(ws, ip, name, key) {
 // Окнам вывода A ушло событие (main.js: toOutputs) — и зрителям. Поток кадров при забитой сети пропускаем
 function watchEvent(ch, d) {
   if (!host.watchers.size || !WATCH_CH.has(ch)) return;
-  let buf = null;
+  const buf = {};
   for (const w of host.watchers) {
     if (!w.ws || w.ws.readyState !== 1 || (ch === 'output:video' && w.ws.bufferedAmount > HEAVY_MAX)) continue;
-    try { buf = buf || enc({ t: 'ev', ch, d }); w.ws.send(buf); } catch { /* не клонируется — пропускаем */ }
+    const f = w.ws.__json ? 'j' : 'v';
+    try { buf[f] = buf[f] || encFor(w.ws, { t: 'ev', ch, d }); w.ws.send(buf[f]); } catch { /* не клонируется — пропускаем */ }
   }
 }
 function watchersDrop(code, text) {
@@ -466,12 +485,19 @@ const showPut = (s) => {
   const p = host.peer;
   if (p && p.ready && !p.lost) say(p.ws, { t: 'ev', ch: 'wp:live', d: s });
 };
+// Музыка (music.js): B — команда проигрывателю A; A — окну B, что играет
+const muPut = (x) => {
+  if (!x || typeof x !== 'object') return;
+  if (cli.on) { if (!cli.lost) say(cli.ws, { t: 'mu', d: x }); return; }
+  const p = host.peer;
+  if (p && p.ready && !p.lost) say(p.ws, { t: 'ev', ch: 'wp:mu', d: x });
+};
 // Адресное событие окну B (main.js: правки библиотеки libmerge.js). Связь оборвалась — копятся до переподключения
 const toPeer = (ch, d) => {
   const p = host.peer;
   if (!p || !p.ready) return;
   if (p.lost) { (p.q || (p.q = [])).push([ch, d]); if (p.q.length > 2000) p.q.shift(); return; }
-  try { p.ws.send(enc({ t: 'ev', ch, d })); } catch { /* не клонируется */ }
+  try { p.ws.send(encFor(p.ws, { t: 'ev', ch, d })); } catch { /* не клонируется */ }
 };
 
 /* ----- R3: окно выбора файлов на A, пока управляет B, — окно обзора на B (wpbrowse.js) -----
@@ -507,6 +533,7 @@ function dialogRes(m) {
 
 function hostMsg(peer, m) {
   if (m.t === 'dlgres') { dialogRes(m); return; }
+  if (m.t === 'ping') { say(peer.ws, { t: 'pong' }); return; } // планшет: браузер не видит ping WebSocket — проверяет связь сам
   if (m.t === 'call') {
     const i = m.i;
     const ch = String(m.ch || '');
@@ -514,7 +541,7 @@ function hostMsg(peer, m) {
     if (!fn || isLocal(ch) || BLOCK.has(ch)) { say(peer.ws, { t: 'res', i, err: fn ? BLOCK_MSG : 'Нет такого действия: ' + ch }); return; }
     const ev = o.event ? o.event() : { sender: null };
     fromB.run(true, () => Promise.resolve().then(() => fn(ev, ...(Array.isArray(m.a) ? m.a : [])))).then(
-      (v) => { try { peer.ws.readyState === 1 && peer.ws.send(enc({ t: 'res', i, v })); } catch (e) { say(peer.ws, { t: 'res', i, err: 'Ответ не передаётся: ' + errText(e) }); } },
+      (v) => { try { peer.ws.readyState === 1 && peer.ws.send(encFor(peer.ws, { t: 'res', i, v })); } catch (e) { say(peer.ws, { t: 'res', i, err: 'Ответ не передаётся: ' + errText(e) }); } },
       (e) => say(peer.ws, { t: 'res', i, err: errText(e) }),
     );
     return;
@@ -526,6 +553,7 @@ function hostMsg(peer, m) {
   }
   if (m.t === 'ls') return; // настройки окна A пишет само окно A (оно работает); у B — свои на время сеанса
   if (m.t === 'show') { if (m.data && typeof m.data === 'object' && m.data.layers && typeof m.data.layers === 'object') { host.show = m.data; if (o.live) o.live(m.data); } return; }
+  if (m.t === 'mu') { if (m.d && typeof m.d === 'object' && o.mu) o.mu(m.d); return; }
   if (m.t === 'bye') { peer.bye = true; try { peer.ws.close(1000, 'bye'); } catch { /* уже */ } }
 }
 
@@ -534,7 +562,7 @@ function hostEvent(ch, d) {
   const p = host.peer;
   if (!p || !p.ready || p.lost || NO_FWD.has(ch) || SOLO.has(ch) || (ch.startsWith('wp:') && ch !== 'wp:notice')) return;
   if (HEAVY.has(ch) && p.ws.bufferedAmount > HEAVY_MAX) return;
-  try { p.ws.send(enc({ t: 'ev', ch, d })); } catch { /* не передаётся (не клонируется) — пропускаем */ }
+  try { p.ws.send(encFor(p.ws, { t: 'ev', ch, d })); } catch { /* не передаётся (не клонируется) — пропускаем */ }
 }
 
 // Отключить B: сказать почему, закрыть
@@ -868,9 +896,9 @@ function state() {
   const k = keys();
   return {
     host: { on: host.on, code: host.code, port: o.port ? o.port() : 0, ips: o.ips ? o.ips() : [], taking: host.taking,
-      peer: p ? { name: p.name, ip: p.ip, at: p.at, ready: p.ready, lostUntil: p.lost ? p.lost + grace() : 0 } : null,
+      peer: p ? { name: p.name, ip: p.ip, kind: p.kind || 'pc', at: p.at, ready: p.ready, lostUntil: p.lost ? p.lost + grace() : 0 } : null,
       trusted: trusted().map((t) => ({ id: t.id, name: t.name, ip: t.ip || '', at: t.at, last: t.last })),
-      watchers: [...host.watchers].map((w) => ({ name: w.name, ip: w.ip, at: w.at })) },
+      watchers: [...host.watchers].map((w) => ({ name: w.name, ip: w.ip, kind: w.kind || 'pc', at: w.at })) },
     client: { on: cli.on, connecting: !!cli.connecting, addr: cli.addr || mem.addr || '', name: cli.name, bye: cli.bye,
       lostUntil: cli.lost ? cli.lost + grace() : 0,
       watching: wt.ws ? { name: wt.name, addr: wt.addr } : null,
@@ -887,8 +915,9 @@ function setup(opts) {
     key: () => [host.peer && host.peer.ready ? host.peer.fkey : '', ...[...host.watchers].map((w) => w.fkey)],
     roots: () => (o.fileRoots ? o.fileRoots() : []),
     dataFiles: () => (o.dataFiles ? o.dataFiles() : []),
+    originOk: o.originOk,
   });
-  files.up = wpfiles.uploadServe({ key: () => (host.peer && host.peer.ready ? host.peer.fkey : ''), dir: () => (o.upDir ? o.upDir() : require('os').tmpdir()) });
+  files.up = wpfiles.uploadServe({ key: () => (host.peer && host.peer.ready ? host.peer.fkey : ''), dir: () => (o.upDir ? o.upDir() : require('os').tmpdir()), originOk: o.originOk });
   files.cli = wpfiles.client({
     base: () => (cli.on && cli.fkey ? 'http://' + cli.addr + '/wpf/' + cli.fkey + '/' : ''),
     appDirs: o.appDirs || [],
@@ -946,10 +975,10 @@ const watchFile = (req) => files.watch.handle(req); // окно зрителя B
 module.exports = {
   serveFile, fileRequest, remoteDialog, dialogDone, uploadMap, dialogPending: () => dlg.size > 0, fileStats: () => (files.cli ? files.cli.stats() : null),
   hook, setup, shutdown, upgrade, state, setName, hostSet, hostEvent, hostTakeBack, hostForget, connect, disconnect, sendLs, discover,
-  takeShow, showPut, toPeer, fromPeer: () => !!fromB.getStore(), watchEvent, watchStop, watchFile, isWatching: () => !!wt.ws,
+  takeShow, showPut, muPut, toPeer, fromPeer: () => !!fromB.getStore(), watchEvent, watchStop, watchFile, isWatching: () => !!wt.ws,
   isClient: () => cli.on, clientName: () => cli.name, clientLs: () => cli.ls, clientProfile: () => cli.profile,
   hostPeer: () => !!(host.peer && host.peer.ready), hostOn: () => host.on, changed: () => notify(),
   clientOwn: (ch) => CLIENT_OWN.has(ch),
   takeBye: () => { const b = cli.bye; cli.bye = null; return b; },
-  _t: { normAddr, isLocal, BLOCK, handlers, bcastAddrs, drop: () => { try { cli.ws && cli.ws.terminate(); } catch { /* уже */ } } },
+  _t: { jenc, jdec, normAddr, isLocal, BLOCK, handlers, bcastAddrs, drop: () => { try { cli.ws && cli.ws.terminate(); } catch { /* уже */ } } },
 };

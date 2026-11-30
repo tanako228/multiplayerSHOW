@@ -65,13 +65,64 @@
   #sheet .btns { display: flex; gap: 10px; margin-top: 10px; }
   #sheet .btns button { flex: 1; height: 48px; border: 0; border-radius: 10px; background: var(--field); color: var(--text); font-size: 16px; }
   #sheet .btns .go { background: #2f6fde; }
+  /* Режим «Рисовать»: картинка зала на весь экран, над ней — плавающие стеклянные кнопки */
+  #drawBtn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border: 0; border-radius: 99px; background: #2f6fde; color: #fff; font-size: 14px; font-weight: 600; }
+  #drawBtn svg { width: 16px; height: 16px; }
+  #draw { position: fixed; inset: 0; z-index: 20; display: none; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; --glass: rgba(28, 31, 38, .78); --gl-line: rgba(255, 255, 255, .1); --acc: #2f6fde; }
+  body.drawing #draw { display: block; }
+  body.drawing { overflow: hidden; }
+  #dArea { position: absolute; inset: 0; padding: calc(env(safe-area-inset-top) + 66px) 10px calc(env(safe-area-inset-bottom) + 92px); }
+  #dFit { position: relative; width: 100%; height: 100%; }
+  #dStage { position: absolute; overflow: hidden; background: #000; border-radius: 10px; box-shadow: 0 0 0 1px rgba(255,255,255,.08); }
+  #dImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; transform-origin: 0 0; pointer-events: none; }
+  #dSvg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  .gl { background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); border: 1px solid var(--gl-line); box-shadow: 0 8px 28px rgba(0,0,0,.45); }
+  .ib { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; color: var(--text); transition: background .15s, transform .1s; }
+  .ib:not(.gl) { background: transparent; }
+  .ib.gl { border: 1px solid var(--gl-line); }
+  .ib svg { width: 22px; height: 22px; }
+  .ib:active { transform: scale(.92); filter: none; }
+  .ib:disabled { opacity: .35; }
+  .ib.on { background: var(--acc); color: #fff; }
+  #dTop { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 10px); display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 10px; pointer-events: none; }
+  #dTop > * { pointer-events: auto; }
+  #dExit { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 16px 0 12px; border-radius: 99px; font-size: 15px; font-weight: 600; }
+  #dExit svg { width: 18px; height: 18px; }
+  #dNav { display: flex; align-items: center; border-radius: 99px; padding: 0 2px; }
+  #dNav .ib { width: 42px; height: 42px; }
+  #dNo { min-width: 44px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #dTip { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 66px); transform: translate(-50%, -4px); width: max-content; max-width: calc(100% - 32px); padding: 7px 14px; border-radius: 99px; font-size: 13px; color: #fff; text-align: center; pointer-events: none; opacity: 0; transition: opacity .35s, transform .35s; }
+  #dTip.on { opacity: 1; transform: translate(-50%, 6px); }
+  #dTip.err { background: rgba(229, 72, 77, .92); }
+  #dDock { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 14px); transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 99px; }
+  .sep { flex: none; width: 1px; height: 26px; background: var(--gl-line); margin: 0 4px; }
+  #dCol i { width: 24px; height: 24px; border-radius: 50%; background: var(--c, #ff3b30); box-shadow: 0 0 0 2px rgba(0,0,0,.45), 0 0 0 4px rgba(255,255,255,.9); }
+  #dPal { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 82px); transform: translate(-50%, 8px) scale(.96); display: flex; gap: 12px; padding: 10px 14px; border-radius: 99px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+  #dPal.open { opacity: 1; pointer-events: auto; transform: translate(-50%, 0) scale(1); }
+  #dPal button { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+  #dPal button.on { box-shadow: 0 0 0 3px #1c1f26, 0 0 0 5px #fff; }
+  #dMsg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(320px, calc(100% - 40px)); padding: 16px 18px; border-radius: 16px; text-align: center; font-size: 15px; line-height: 1.4; display: none; }
+  #dMsg.on { display: block; }
+  /* Телефон лёжа: «Готово» и слайды — слева, инструменты — столбиком справа, картинка крупнее */
+  @media (orientation: landscape) and (max-height: 520px) {
+    #dArea { padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 76px) calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 70px); }
+    #dTop { left: calc(env(safe-area-inset-left) + 10px); right: auto; top: calc(env(safe-area-inset-top) + 10px); bottom: calc(env(safe-area-inset-bottom) + 10px); width: 50px; padding: 0; flex-direction: column; }
+    #dExit { width: 46px; padding: 0; justify-content: center; }
+    #dExit span { display: none; }
+    #dNav { flex-direction: column; padding: 2px 0; }
+    #dDock { left: auto; right: calc(env(safe-area-inset-right) + 10px); bottom: auto; top: 50%; transform: translateY(-50%); flex-direction: column; }
+    .sep { width: 26px; height: 1px; margin: 4px 0; }
+    #dPal { left: auto; right: calc(env(safe-area-inset-right) + 76px); bottom: auto; top: 50%; transform: translate(8px, -50%) scale(.96); flex-direction: column; border-radius: 28px; padding: 14px 10px; }
+    #dPal.open { transform: translate(0, -50%) scale(1); }
+    #dTip { top: calc(env(safe-area-inset-top) + 10px); }
+  }
   #gone { display: none; padding: 40px 20px; text-align: center; color: var(--muted); font-size: 17px; }
   body.gone #app { display: none; } body.gone #gone { display: block; }
 </style>
 </head>
 <body>
 <div id="app">
-  <header><img src="/icon.png" alt=""><h1 id="name">Загрузка…</h1><span id="dot" title="Связь с программой"></span></header>
+  <header><img src="/icon.png" alt=""><h1 id="name">Загрузка…</h1><button id="drawBtn" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11a2.1 2.1 0 0 0-3-3L5 16l-1 4z"/><path d="M14 6l4 4"/></svg><span>Рисовать</span></button><span id="dot" title="Связь с программой"></span></header>
   <div class="now">
     <div><div class="cap red" id="liveCap">● Сейчас на экране</div><div class="pic" id="livePic"><div class="empty">…</div></div></div>
     <div class="nx"><div class="cap">Далее</div><div class="pic" id="nextPic"><div class="empty">—</div></div></div>
@@ -85,6 +136,24 @@
     <button id="clr" class="clr">Убрать</button>
     <button id="frz" class="frz" aria-pressed="false">❄ Стоп-<br>кадр</button>
     <button id="next" class="go">Вперёд ▶</button>
+  </div>
+</div>
+<div id="draw">
+  <div id="dArea"><div id="dFit"><div id="dStage"><img id="dImg" alt=""><svg id="dSvg"></svg></div></div></div>
+  <div id="dTop">
+    <button id="dExit" class="ib gl" title="Убрать рисунок, вернуть весь слайд и выйти"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span>Готово</span></button>
+    <div id="dNav" class="gl"><button id="dPrev" class="ib" title="Предыдущий слайд"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><span id="dNo"></span><button id="dNext" class="ib" title="Следующий слайд"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div>
+  </div>
+  <div id="dTip" class="gl"></div>
+  <div id="dMsg" class="gl"></div>
+  <div id="dPal" class="gl"></div>
+  <div id="dDock" class="gl">
+    <button class="ib" data-tool="pen" title="Ручка"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11a2.1 2.1 0 0 0-3-3L5 16l-1 4z"/><path d="M14 6l4 4"/></svg></button>
+    <button class="ib" data-tool="mk" title="Маркер"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15l-4 5h6l2-2"/><path d="M8 14l6-10 6 4-6 10z"/><path d="M4 22h16" opacity=".5"/></svg></button>
+    <button id="dCol" class="ib" title="Цвет"><i></i></button>
+    <span class="sep"></span>
+    <button id="dUndo" class="ib" title="Отменить последнюю линию"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+    <button id="dWipe" class="ib" title="Стереть весь рисунок"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
   </div>
 </div>
 <div id="gone">Доступ закрыт. Попросите оператора показать новый QR-код.</div>
@@ -125,12 +194,30 @@ const DICT = {
   '❄ Стоп-кадр в зале': ['❄ Freeze in the hall', '❄ Saalis stoppkaader'],
   'Не получилось': ['Did not work', 'Ei õnnestunud'],
   'Нет связи с программой': ['No connection to the program', 'Ühendus programmiga puudub'],
+  'Рисовать': ['Draw', 'Joonista'],
+  'Готово': ['Done', 'Valmis'],
+  'Ручка': ['Pen', 'Pliiats'],
+  'Маркер': ['Marker', 'Marker'],
+  'Цвет': ['Colour', 'Värv'],
+  'Рисуйте пальцем — рисунок появится в зале, когда отпустите. Двойной тап — увеличить': ['Draw with your finger — it appears in the hall when you lift it. Double-tap to zoom in', 'Joonista sõrmega — see ilmub saali, kui sõrme tõstad. Topeltpuudutus suurendab'],
+  '✕ Выйти': ['✕ Exit', '✕ Välju'],
+  '✎ Ручка': ['✎ Pen', '✎ Pliiats'],
+  '▬ Маркер': ['▬ Marker', '▬ Marker'],
+  'Стереть': ['Erase', 'Kustuta'],
+  'Убрать рисунок, вернуть весь слайд и выйти': ['Remove the drawing, show the whole slide and exit', 'Eemalda joonistus, näita kogu slaidi ja välju'],
+  'Отменить последнюю линию': ['Undo the last line', 'Võta viimane joon tagasi'],
+  'Стереть весь рисунок': ['Erase the whole drawing', 'Kustuta kogu joonistus'],
+  'Предыдущий слайд': ['Previous slide', 'Eelmine slaid'],
+  'Следующий слайд': ['Next slide', 'Järgmine slaid'],
+  'Ведите пальцем — рисунок сразу в зале. Двойной тап — увеличить, ещё раз — вернуть': ['Move your finger — the drawing appears in the hall at once. Double-tap to zoom in, again to go back', 'Liiguta sõrme — joonistus ilmub kohe saali. Topeltpuudutus suurendab, uuesti — tagasi'],
+  'Сейчас на экране не ваша презентация. Покажите свой слайд кнопками ◀ ▶ или из списка.': ['Another presentation is on screen now. Show your slide with ◀ ▶ or from the list.', 'Praegu on ekraanil teine esitlus. Näita oma slaidi nuppudega ◀ ▶ või loendist.'],
+  'Крупный план ×{0} — двойной тап, чтобы вернуть': ['Close-up ×{0} — double-tap to go back', 'Lähivaade ×{0} — topeltpuudutus, et naasta'],
 };
 const LI = { en: 0, et: 1 }[LANG];
 const L = (s, a) => { const v = LI == null ? s : (DICT[s] || [])[LI] || s; return a == null ? v : v.replace('{0}', a); };
 if (LI != null) {
   document.title = L(document.title);
-  for (const el of document.querySelectorAll('h1,h2,h3,button,.cap,#frzNote,#gone')) { const k = el.innerHTML.trim(); if (DICT[k]) el.innerHTML = L(k); }
+  for (const el of document.querySelectorAll('h1,h2,h3,button,.cap,#frzNote,#gone,#drawBtn span,#dExit span')) { const k = el.innerHTML.trim(); if (DICT[k]) el.innerHTML = L(k); }
   for (const el of document.querySelectorAll('[title]')) el.title = L(el.title);
 }
 const T = (location.pathname.match(/\/r\/([0-9a-z]+)/) || [])[1] || '';
@@ -195,6 +282,7 @@ function render() {
   });
   const lv = grid.querySelector('.sl.live');
   if (lv && !render.scrolled) { lv.scrollIntoView({ block: 'nearest' }); render.scrolled = true; }
+  drRender();
 }
 
 function openEdit(s, i) {
@@ -236,13 +324,310 @@ async function poll() {
 
 // «Сейчас на экране» — живая картинка, около раза в секунду, пока страница видна
 function liveTick() {
-  if (document.hidden || document.body.classList.contains('gone')) { setTimeout(liveTick, 1000); return; }
+  // В режиме «Рисовать» картинку берёт свой цикл (drLive) — крупнее и чаще
+  if (document.hidden || document.body.classList.contains('gone') || drawOpen()) { setTimeout(liveTick, 1000); return; }
   const im = new Image();
   im.alt = '';
   im.onload = () => { $('livePic').replaceChildren(im); setTimeout(liveTick, 700); };
   im.onerror = () => setTimeout(liveTick, 1000);
   im.src = `/api/live?t=${T}&n=${Date.now()}`;
 }
+
+/* ---------- Режим «Рисовать» ----------
+   Отдельный экран: живая картинка зала во весь телефон. Палец — ручка или маркер: линия растёт в зале прямо
+   во время движения (черновик), отпустили — остаётся. Двойной тап — плавно увеличить это место, ещё раз — вернуть
+   весь слайд. Без точек и «Быстрой анимации»: всё сразу у зрителей. Программа: remote.js (rmDraw) */
+const COLS = ['#ff3b30', '#ffe600', '#34c759', '#0a84ff', '#ffffff'];
+const dr = {
+  tool: 'pen', col: { pen: '#ff3b30', mk: '#ffe600' },
+  view: null,   // крупный план у зрителей (как знает телефон): { x, y, z } в долях слайда
+  hold: 0,      // до этого времени — идёт наплыв, кадры не меняем (картинку двигаем сами)
+  down: null, stroke: null, tap: null, ptrs: new Set(),
+  local: [],    // свои линии, пока их нет на живой картинке: { f, t, c, keep }
+  W: 0, H: 0, img: null, live: false, exiting: false,
+};
+try { const o = JSON.parse(localStorage.getItem('mp.draw') || 'null'); if (o && ['pen', 'mk'].includes(o.tool)) { dr.tool = o.tool; Object.assign(dr.col, o.col || {}); } } catch { /* нет хранилища */ }
+const drSave = () => { try { localStorage.setItem('mp.draw', JSON.stringify({ tool: dr.tool, col: dr.col })); } catch { /* не страшно */ } };
+function drawOpen() { return document.body.classList.contains('drawing'); }
+const canDraw = () => !!(st && st.draw && st.live);
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+// Команды по очереди: черновик линии — только самый свежий, остальное (линия, лупа, отмена) — по порядку
+const dq = { busy: false, draft: null, list: [] };
+function drPush(m) {
+  if (m.op === 'draft') dq.draft = m; else { dq.draft = null; dq.list.push(m); }
+  drPump();
+}
+async function drPump() {
+  if (dq.busy) return;
+  dq.busy = true;
+  try {
+    for (;;) {
+      const m = dq.list.length ? dq.list.shift() : dq.draft;
+      if (!m) break;
+      if (m === dq.draft) dq.draft = null;
+      try {
+        const r = await fetch(`/api/cmd?t=${T}`, { method: 'POST', body: JSON.stringify(m) });
+        const j = await r.json();
+        if (!j.ok) drFlash(j.error || L('Не получилось'));
+      } catch { drFlash(L('Нет связи с программой')); await sleep(500); }
+      if (m.op === 'draft') await sleep(35); // ~20 раз в секунду — линия в зале растёт за пальцем
+    }
+  } finally { dq.busy = false; }
+}
+// Пилюля сверху: ошибка (красная, 2,5 с), подсказка (на время) или «Крупный план» (пока увеличено)
+let tipT = 0;
+function drTip(text, ms, err) {
+  const t = $('dTip');
+  clearTimeout(tipT);
+  t.textContent = text;
+  t.classList.toggle('err', !!err);
+  t.classList.add('on');
+  tipT = setTimeout(() => { t.classList.remove('on'); tipT = setTimeout(() => { t.classList.remove('err'); drBadge(); }, 400); }, ms || 2500);
+}
+const drFlash = (text) => drTip(text, 2500, true);
+
+// Картинка — по размеру экрана телефона, с пропорциями зала
+function drLayout() {
+  const a = $('dFit');
+  const ar = (st && st.aspect) || 16 / 9;
+  const aw = a.clientWidth, ah = a.clientHeight;
+  let w = aw, h = aw / ar;
+  if (h > ah) { h = ah; w = ah * ar; }
+  dr.W = w; dr.H = h;
+  Object.assign($('dStage').style, { width: w + 'px', height: h + 'px', left: (aw - w) / 2 + 'px', top: (ah - h) / 2 + 'px' });
+  $('dSvg').setAttribute('viewBox', `0 0 ${w} ${h}`);
+  drPaint();
+}
+window.addEventListener('resize', () => { if (drawOpen()) drLayout(); });
+
+const clampV = (v) => {
+  if (!v) return null;
+  const z = Math.max(1, Math.min(8, Number(v.z) || 1));
+  if (z < 1.01) return null;
+  const hh = 0.5 / z;
+  return { x: Math.max(hh, Math.min(1 - hh, v.x)), y: Math.max(hh, Math.min(1 - hh, v.y)), z };
+};
+// Точка на экране телефона (доли картинки) → точка слайда (с учётом крупного плана)
+const toSlide = (f) => (dr.view ? [dr.view.x + (f[0] - 0.5) / dr.view.z, dr.view.y + (f[1] - 0.5) / dr.view.z] : f);
+function drFrac(e) {
+  const r = $('dStage').getBoundingClientRect();
+  return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))];
+}
+
+// Свои линии поверх картинки — пока живой кадр их ещё не показал
+function drPaint() {
+  const svg = $('dSvg');
+  const list = dr.local.concat(dr.stroke ? [dr.stroke] : []);
+  svg.replaceChildren(...list.map((s) => {
+    const n = document.createElementNS(SVGNS, 'path');
+    const pts = s.f.map(([x, y]) => (x * dr.W).toFixed(1) + ' ' + (y * dr.H).toFixed(1));
+    n.setAttribute('d', 'M' + pts.join('L') + (pts.length === 1 ? 'l0.01 0' : ''));
+    const mk = s.t === 'mk';
+    n.setAttribute('fill', 'none');
+    n.setAttribute('stroke', s.c);
+    n.setAttribute('stroke-width', String(Math.max(2, (mk ? 0.065 : 0.008) * dr.H)));
+    n.setAttribute('stroke-linecap', mk ? 'butt' : 'round');
+    n.setAttribute('stroke-linejoin', 'round');
+    if (mk) n.setAttribute('stroke-opacity', '0.42');
+    return n;
+  }));
+}
+const drShape = (s) => ({ t: s.t, c: s.c, p: s.p.map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]) });
+
+function drCancel() {
+  if (!dr.stroke) return;
+  dr.stroke = null; // в зал ещё ничего не ушло — просто убрать у себя
+  drPaint();
+}
+const dSvg = $('dSvg');
+dSvg.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  drPal(false);
+  dr.ptrs.add(e.pointerId);
+  if (dr.ptrs.size > 1) { drCancel(); dr.down = null; dr.tap = null; return; } // два пальца — не рисуем
+  try { dSvg.setPointerCapture(e.pointerId); } catch { /* уже отпустили */ }
+  dr.down = { id: e.pointerId, f: drFrac(e), x: e.clientX, y: e.clientY, t: performance.now() };
+  dr.stroke = null;
+});
+dSvg.addEventListener('pointermove', (e) => {
+  const d = dr.down;
+  if (!d || d.id !== e.pointerId) return;
+  if (!dr.stroke) {
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return; // ещё не повели — может, это тап
+    if (!canDraw()) return;
+    dr.tap = null;
+    dr.stroke = { t: dr.tool, c: dr.col[dr.tool], f: [d.f], p: [toSlide(d.f)] };
+  }
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const ev of evs.length ? evs : [e]) {
+    const f = drFrac(ev);
+    const last = dr.stroke.f[dr.stroke.f.length - 1];
+    if (Math.hypot((f[0] - last[0]) * dr.W, (f[1] - last[1]) * dr.H) < 2.5) continue;
+    dr.stroke.f.push(f);
+    dr.stroke.p.push(toSlide(f));
+  }
+  drPaint(); // пока ведут — линия только на телефоне; в зал — целиком, когда отпустят
+});
+function drUp(e, cancel) {
+  dr.ptrs.delete(e.pointerId);
+  const d = dr.down;
+  if (!d || d.id !== e.pointerId) return;
+  dr.down = null;
+  if (dr.stroke) {
+    if (cancel) { drCancel(); return; }
+    const s = dr.stroke;
+    dr.stroke = null;
+    s.keep = Date.now() + 500; // отпустили — линия уходит в зал; своя копия держится, пока её не покажет живой кадр
+    dr.local.push(s);
+    drPush({ cmd: 'ink', op: 'add', shape: drShape(s) });
+    drPaint();
+    return;
+  }
+  if (cancel) return;
+  // Тап: второй подряд рядом с первым — двойной
+  const now = performance.now();
+  if (now - d.t > 350) { dr.tap = null; return; }
+  const p = dr.tap;
+  if (p && now - p.t < 380 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 45) { dr.tap = null; drZoom(d.f); }
+  else dr.tap = { t: now, x: e.clientX, y: e.clientY };
+}
+dSvg.addEventListener('pointerup', (e) => drUp(e, false));
+dSvg.addEventListener('pointercancel', (e) => drUp(e, true));
+document.addEventListener('gesturestart', (e) => { if (drawOpen()) e.preventDefault(); }); // iOS: не увеличивать страницу
+
+// Двойной тап: не увеличено — крупно это место (оно остаётся под пальцем), увеличено — весь слайд
+function drZoom(f) {
+  if (!canDraw()) return;
+  const cur = dr.view;
+  let to = null;
+  if (!cur) {
+    const z = 2.5;
+    const c = toSlide(f);
+    to = clampV({ x: c[0] - (f[0] - 0.5) / z, y: c[1] - (f[1] - 0.5) / z, z });
+  }
+  const ms = (st && st.zoomMs) || 1000;
+  // Сразу двигаем картинку сами — живой кадр подоспеет после наплыва
+  const a = cur || { x: 0.5, y: 0.5, z: 1 };
+  const b = to || { x: 0.5, y: 0.5, z: 1 };
+  const k = b.z / a.z;
+  const ox = 0.5 - 0.5 * k + (a.x - b.x) * b.z;
+  const oy = 0.5 - 0.5 * k + (a.y - b.y) * b.z;
+  if (dr.img) {
+    dr.img.style.transition = `transform ${ms}ms cubic-bezier(.45,0,.25,1)`;
+    dr.img.style.transform = `translate(${ox * dr.W}px, ${oy * dr.H}px) scale(${k})`;
+  }
+  dr.local = [];
+  drPaint();
+  dr.view = to;
+  dr.hold = Date.now() + ms + 350;
+  drPush({ cmd: 'view', v: to });
+  drBadge();
+}
+function drBadge() {
+  const t = $('dTip');
+  if (t.classList.contains('err')) return; // ошибку не перебивать
+  clearTimeout(tipT);
+  t.classList.toggle('on', !!dr.view);
+  if (dr.view) t.textContent = L('Крупный план ×{0} — двойной тап, чтобы вернуть', String(Math.round(dr.view.z * 10) / 10));
+}
+
+// Живая картинка зала: крупная, кадр за кадром, пока режим открыт
+async function drLive() {
+  if (dr.live) return;
+  dr.live = true;
+  while (drawOpen() && !document.body.classList.contains('gone')) {
+    if (document.hidden) { await sleep(800); continue; }
+    const at = Date.now();
+    const im = new Image();
+    im.alt = '';
+    const ok = await new Promise((res) => { im.onload = () => res(true); im.onerror = () => res(false); im.src = `/api/live?t=${T}&big=1&n=${at}`; });
+    if (ok && drawOpen() && Date.now() >= dr.hold) {
+      im.id = 'dImg';
+      if (dr.img) dr.img.replaceWith(im); else $('dImg').replaceWith(im);
+      dr.img = im;
+      // Кадр снят после того, как линия ушла в зал, — своя копия больше не нужна
+      const n = dr.local.length;
+      dr.local = dr.local.filter((s) => s.keep > at);
+      if (dr.local.length !== n) drPaint();
+    }
+    await sleep(ok ? 120 : 1000);
+  }
+  dr.live = false;
+}
+
+// Кнопки режима и то, что пришло из программы
+function drRender() {
+  $('drawBtn').hidden = !st.draw;
+  if (!st.draw && drawOpen()) { drClose(); return; }
+  if (!drawOpen()) return;
+  if (Date.now() >= dr.hold) { const was = !!dr.view; dr.view = clampV(st.view); if (was !== !!dr.view) drBadge(); } // лупу могли тронуть и с компьютера
+  if (drRender.live !== st.live) { drRender.live = st.live; dr.local = []; drPaint(); } // другой слайд — свой рисунок ушёл
+  const m = $('dMsg');
+  m.classList.toggle('on', !st.live);
+  m.textContent = st.live ? '' : L('Сейчас на экране не ваша презентация. Покажите свой слайд кнопками ◀ ▶ или из списка.');
+  $('dNav').hidden = !st.show;
+  const i = st.live ? st.slides.findIndex((x) => x.id === st.live) : -1;
+  $('dNo').textContent = i >= 0 ? (i + 1) + ' / ' + st.slides.length : '—';
+  $('dPrev').disabled = i === 0;
+  $('dNext').disabled = i >= 0 && i === st.slides.length - 1;
+  $('dUndo').disabled = $('dWipe').disabled = !st.live;
+  drTools();
+  drLayout();
+}
+function drTools() {
+  for (const b of document.querySelectorAll('#dDock [data-tool]')) b.classList.toggle('on', b.dataset.tool === dr.tool);
+  $('dCol').style.setProperty('--c', dr.col[dr.tool]);
+  for (const b of $('dPal').children) b.classList.toggle('on', b.dataset.c === dr.col[dr.tool]);
+}
+function drPal(open) { $('dPal').classList.toggle('open', open == null ? !$('dPal').classList.contains('open') : open); }
+$('dPal').append(...COLS.map((c) => {
+  const b = Object.assign(document.createElement('button'), { title: c });
+  b.dataset.c = c;
+  b.style.background = c;
+  b.onclick = () => { dr.col[dr.tool] = c; drSave(); drTools(); drPal(false); };
+  return b;
+}));
+$('dCol').onclick = () => drPal();
+for (const b of document.querySelectorAll('#dDock [data-tool]')) {
+  b.onclick = () => { if (dr.tool === b.dataset.tool) { drPal(); return; } dr.tool = b.dataset.tool; drSave(); drTools(); drPal(false); };
+}
+$('dUndo').onclick = () => { dr.local = dr.local.slice(0, -1); drPaint(); drPush({ cmd: 'ink', op: 'undo' }); };
+$('dWipe').onclick = () => { dr.local = []; drPaint(); drPush({ cmd: 'ink', op: 'wipe' }); };
+$('dPrev').onclick = () => cmd({ cmd: 'prev' });
+$('dNext').onclick = () => cmd({ cmd: 'next' });
+
+function drOpenMode() {
+  if (!st || !st.draw || drawOpen()) return;
+  document.body.classList.add('drawing');
+  try { history.pushState({ draw: 1 }, ''); } catch { /* без истории */ }
+  dr.exiting = false;
+  dr.view = clampV(st.view);
+  dr.local = [];
+  drRender.live = st.live;
+  drPal(false);
+  drRender();
+  drLive();
+  if (!dr.view) drTip(L('Рисуйте пальцем — рисунок появится в зале, когда отпустите. Двойной тап — увеличить'), 4500);
+}
+function drClose() {
+  document.body.classList.remove('drawing');
+  dr.stroke = null;
+  dr.local = [];
+  dr.down = null;
+}
+// «Выйти»: рисунок убрать, весь слайд вернуть; кнопка «Назад» телефона — то же
+function drExit() {
+  if (dr.exiting) return;
+  dr.exiting = true;
+  if (st && st.live && (st.ink || st.view || dr.view || dr.local.length)) drPush({ cmd: 'ink', op: 'exit' });
+  dr.view = null;
+  drClose();
+}
+$('drawBtn').onclick = drOpenMode;
+$('dExit').onclick = () => { drExit(); if (history.state && history.state.draw) history.back(); };
+window.addEventListener('popstate', () => { if (drawOpen()) drExit(); });
 
 poll();
 liveTick();

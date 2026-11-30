@@ -88,7 +88,7 @@ function host(o) {
     if (!u.pathname.startsWith('/wpf/')) return false;
     const end = (code, text) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(text || ''); return true; };
     if (req.method !== 'GET' && req.method !== 'HEAD') return end(405);
-    if (req.headers.origin) return end(403); // страница браузера — не программа B
+    if (req.headers.origin && !(o.originOk && o.originOk(req))) return end(403); // страница браузера — не программа B (кроме планшета tab/ с этого же адреса)
     const m = /^\/wpf\/([0-9a-f]{32})\/([A-Za-z0-9_-]+)$/.exec(u.pathname);
     const keys = [].concat(o.key() || []).filter(Boolean); // управляющий и зрители (R5)
     if (!m || !keys.includes(m[1])) return end(403);
@@ -216,8 +216,9 @@ function uploadName(local, st) {
 function uploadServe(o) {
   return (req, res, u) => {
     if (!u.pathname.startsWith('/wpu/')) return false;
-    const end = (code, text) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(text || ''); return true; };
-    if (req.method !== 'PUT' || req.headers.origin) return end(403);
+    // Ответ «готово» — с путём файла на A (X-Path): планшет (tab/) не знает имя папки приёма заранее
+    const end = (code, text, file) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', ...(file ? { 'X-Path': encodeURIComponent(file) } : {}) }); res.end(text || ''); return true; };
+    if (req.method !== 'PUT' || (req.headers.origin && !(o.originOk && o.originOk(req)))) return end(403);
     const m = /^\/wpu\/([0-9a-f]{32})\/([0-9a-f]{10})\/([A-Za-z0-9_-]+)$/.exec(u.pathname);
     const key = o.key();
     if (!m || !key || m[1] !== key) return end(403);
@@ -228,7 +229,7 @@ function uploadServe(o) {
     const want = Number(req.headers['content-length']);
     try {
       const st = fs.statSync(file);
-      if (st.size === want) { req.resume(); return end(200, 'есть'); } // уже передан в этом или прошлом сеансе
+      if (st.size === want) { req.resume(); return end(200, 'есть', file); } // уже передан в этом или прошлом сеансе
     } catch { /* нет — пишем */ }
     try { fs.mkdirSync(dir, { recursive: true }); } catch { return end(500); }
     const tmp = file + '.part';
@@ -242,7 +243,7 @@ function uploadServe(o) {
     w.on('finish', () => {
       if (Number.isFinite(want) && got !== want) { fail(); end(400, 'файл пришёл не целиком'); return; }
       try { fs.renameSync(tmp, file); } catch { fail(); end(500); return; }
-      end(200, 'ok');
+      end(200, 'ok', file);
     });
     return true;
   };

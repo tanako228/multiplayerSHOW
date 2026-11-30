@@ -106,11 +106,13 @@ contextBridge.exposeInMainWorld('api', {
   wpFlushed: (r) => ipcRenderer.invoke('wp:flushed', r),
   wpShow: () => ipcRenderer.invoke('wp:show'), // R5: что на экране — окну после перехвата или возврата
   wpShowPut: (s) => ipcRenderer.send('wp:showPut', s),
+  wpMuPut: (x) => ipcRenderer.send('wp:muPut', x), // музыка: B → команда проигрывателю A, A → что играет (music.js)
   wpWatchStop: () => ipcRenderer.invoke('wp:watchStop'),
   wpBye: () => ipcRenderer.invoke('wp:bye'),
   onWpState: (cb) => on('wp:state', cb),
   onWpFlush: (cb) => on('wp:flush', cb),
   onWpNotice: (cb) => on('wp:notice', cb),
+  onWpMu: (cb) => on('wp:mu', cb), // музыка другого окна: команда (на A) или что играет (на B)
   onWpLive: (cb) => on('wp:live', cb), // другое окно (A или B) сменило показ — что на экране (renderer.js: liveFollow)
   onLibRemote: (cb) => on('lib:remote', cb), // правки библиотеки из другого окна (main.js: libmerge.js → playlist.js)
   onWpDialog: (cb) => on('wp:dialog', cb), // A просит выбрать файлы (wpbrowse.js)
@@ -168,6 +170,7 @@ contextBridge.exposeInMainWorld('api', {
   perfInfo: () => ipcRenderer.invoke('perf:info'),
   perfMode: (m) => ipcRenderer.invoke('perf:mode', m),
   perfRestart: () => ipcRenderer.invoke('perf:restart'),
+  perfGpuHigh: () => ipcRenderer.invoke('perf:gpuHigh'),
   // Обновление программы с GitHub
   updGet: () => ipcRenderer.invoke('update:get'),
   updCheck: (o) => ipcRenderer.invoke('update:check', o),
@@ -223,6 +226,7 @@ contextBridge.exposeInMainWorld('api', {
   onOutputState: (cb) => on('output:state', cb),
   onAskClose: (cb) => on('app:ask-close', cb), // вопрос «Закрыть программу?» — своё окно без звука
   closeOk: () => ipcRenderer.invoke('app:close-ok'),
+  closing: () => ipcRenderer.invoke('app:closing'), // окна скрыть сразу, сохранение — уже без них
   refocus: (strong) => ipcRenderer.send('win:refocus', !!strong), // вернуть клавиатуру окну (icons.js, main.js: fixFocus)
   onStatus: (cb) => on('media:status', cb),
   onSettings: (cb) => on('output:settings', cb),

@@ -196,7 +196,8 @@ function readBody(req, max) {
     req.on('error', no);
   });
 }
-const ipOf = (req) => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+// mpsIp — адрес телефона, если запрос переслал другой компьютер сети (teampeers.js: trust)
+const ipOf = (req) => req.mpsIp || String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
 
 /* ----- Вход: запрос → подтверждение оператора → ключ ----- */
 
@@ -1225,5 +1226,5 @@ function shutdown() {
   socks.clear();
 }
 
-module.exports = { init, shutdown, handle, state, act, libSaved, upgrade, setLive, setOp, opReset, rtcSend, closeAll, ROLES,
+module.exports = { sid: () => srvId, init, shutdown, handle, state, act, libSaved, upgrade, setLive, setOp, opReset, rtcSend, closeAll, ROLES,
   _test: { refresh, apply, editMsg, edits: () => edits, pending, sync: () => sync, pay: () => pay, socks, sets: () => sets, live: () => live, fails } };

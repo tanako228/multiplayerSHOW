@@ -26,7 +26,7 @@ const PING_MS = 15000;
 const fmt = (t) => (t ? new Date(t).toLocaleString(I18n.loc, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
 const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* приватный режим */ } } };
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const BAD = ['auth', 'off', 'closed'];
+const BAD = ['auth', 'off', 'closed', 'pc']; // pc — выбранного компьютера нет в сети (teampeers.js)
 
 let screen = '';
 let conn = 'start';   // ok | net | auth | off | closed | start
@@ -156,19 +156,20 @@ function paintConn() {
   const bad = BAD.includes(conn);
   c.className = 'conn' + (busy ? ' busy' : conn === 'ok' ? ' ok' : bad ? ' bad' : '');
   $('connText').textContent = busy ? (prog.total > 50 ? `Загружаю ${prog.got} из ${prog.total}` : 'Обновляю…')
-    : conn === 'ok' ? 'На связи' : conn === 'net' ? 'Нет связи' : bad ? 'Нет доступа' : 'Подключаюсь…';
+    : conn === 'ok' ? 'На связи' : conn === 'net' ? 'Нет связи' : conn === 'pc' ? 'Нет компьютера' : bad ? 'Нет доступа' : 'Подключаюсь…';
   const p = $('prog');
   p.hidden = !busy || prog.total <= 50;
   if (busy && prog.total) $('progBar').style.width = Math.round((100 * prog.got) / prog.total) + '%';
   // Полоса сверху — что случилось с доступом
   const msg = conn === 'auth' ? 'Оператор отозвал доступ этого телефона. Песни на телефоне остались.'
     : conn === 'off' ? 'Оператор приостановил доступ этого телефона. Песни на телефоне остались, новые не придут.'
-      : conn === 'closed' ? 'Доступ для группы выключен в программе. Песни на телефоне остались.' : '';
+      : conn === 'closed' ? 'Доступ для группы выключен в программе. Песни на телефоне остались.'
+        : conn === 'pc' ? `Компьютер «${pcName()}» сейчас не в сети. Песни на телефоне остались.` : '';
   const upd = !msg && updated;
   $('banner').hidden = !msg && !upd;
   $('bannerText').textContent = upd ? 'Приложение обновилось.' : msg;
-  $('bannerBtn').hidden = !upd && conn !== 'auth';
-  $('bannerBtn').textContent = upd ? 'Перезапустить' : 'Войти снова';
+  $('bannerBtn').hidden = !upd && conn !== 'auth' && conn !== 'pc';
+  $('bannerBtn').textContent = upd ? 'Перезапустить' : conn === 'pc' ? 'Выбрать компьютер' : 'Войти снова';
   if ($('sheet').open) paintSheet();
   paintBar();
   if (typeof Op !== 'undefined' && Op.opened) Op.paintConn();
@@ -196,6 +197,87 @@ function authLost() {
     return false;
   })().finally(() => { authBusy = null; });
   return authBusy;
+}
+
+/* ----- Какой компьютер (29.11): в сети может быть несколько компьютеров с программой -----
+   Список даёт компьютер, по адресу которого открыт телефон (GET /api/v1/pcs → teampeers.js), запросы к выбранному идут
+   через него (Store.base). У каждого компьютера свой ключ входа (Store.switchTo), песни докачаются с выбранного */
+let pcs = null; // { self: { sid, name }, list: [{ sid, name }], at }
+async function pcsLoad(fresh) {
+  try {
+    const r = await fetch('/api/v1/pcs' + (fresh ? '?fresh=1' : ''), { cache: 'no-store' });
+    if (!r.ok) return pcs;
+    const j = await r.json();
+    pcs = { self: j.self || { sid: '', name: '' }, list: Array.isArray(j.list) ? j.list : [], at: Date.now() };
+    // Выбранный компьютер теперь сам открыт по адресу — запросы прямо к нему
+    if (Store.pc && Store.pc.sid === pcs.self.sid) Store.setPc(null);
+  } catch { /* старая программа или нет связи — список прежний */ }
+  paintPcs();
+  return pcs;
+}
+const pcMulti = () => !!Store.pc || !!(pcs && pcs.list.length);
+const pcName = () => (Store.pc ? Store.pc.name : (pcs && pcs.self.name) || location.hostname);
+function paintPcs() {
+  const multi = pcMulti();
+  if ($('iPc')) $('iPc').textContent = pcName();
+  $('joinPcBox').hidden = !multi;
+  $('joinPc').textContent = `Компьютер: «${pcName()}» — сменить`;
+  if (typeof Op !== 'undefined' && Op.opened) Op.paintConn();
+}
+function pcPaintList() {
+  const box = $('pcList');
+  if (!pcs) { box.replaceChildren(el('p', 'hint', 'Ищу компьютеры в сети…')); return; }
+  const cur = Store.pc ? Store.pc.sid : pcs.self.sid;
+  const row = (p, door) => {
+    const b = el('button', 'item pc-it' + (p.sid === cur ? ' on' : ''));
+    b.type = 'button';
+    const t = el('span', 't', p.name || '—');
+    t.setAttribute('data-noi18n', '');
+    b.append(t, el('span', 's', door ? 'по адресу этого приложения' : 'в той же сети'));
+    b.onclick = () => pcUse(door ? null : p);
+    return b;
+  };
+  box.replaceChildren(row(pcs.self, true), ...pcs.list.map((p) => row(p, false)));
+  // Выбранного сейчас нет в сети — всё равно показать, чтобы было видно, что выбрано
+  if (Store.pc && !pcs.list.some((p) => p.sid === Store.pc.sid)) {
+    const b = row(Store.pc, false);
+    b.lastChild.textContent = 'выбран, но сейчас не в сети';
+    box.append(b);
+  }
+  $('pcHint').textContent = pcs.list.length ? '' : 'Других компьютеров с включённым доступом для группы в этой сети не найдено. Компьютер должен быть в той же сети, программа — запущена.';
+}
+async function pcOpen() {
+  pcPaintList();
+  const d = $('pcDlg');
+  if (!d.open) d.showModal();
+  await pcsLoad(true);
+  pcPaintList();
+}
+async function pcUse(p) {
+  $('pcDlg').close();
+  const sid = p ? p.sid : pcs && pcs.self.sid;
+  const was = Store.pc ? Store.pc.sid : pcs && pcs.self.sid;
+  if (!sid || sid === was) return;
+  Store.setPc(p);
+  // Прежняя связь — к прежнему компьютеру: закрыть; пульт — с чистого листа
+  clearTimeout(wsT);
+  clearInterval(wsPing);
+  if (ws) { const s = ws; ws = null; try { s.close(); } catch { /* уже */ } }
+  if (typeof Op !== 'undefined') { Op.onLost(); Op.pcReset(); }
+  wsTry = 0;
+  conn = 'start';
+  const had = await Store.switchTo(sid);
+  paintPcs();
+  if (had) {
+    toast(`Подключаюсь к компьютеру «${pcName()}»`);
+    if (screen === 'Join') startLib(); else connect(); // со входа (ключ к нему уже был) — сразу к песням
+    runSync();
+  }
+  else {
+    if (typeof Op !== 'undefined' && Op.opened) Op.close();
+    showJoin(`Компьютер «${pcName()}»: впишите имя и пароль профиля и нажмите «Войти» — профиль откроется (или заведётся), все ваши пометки придут. Песни и пометки на телефоне остались.`);
+  }
+  paintConn();
 }
 
 // Свои данные (пометки, заметки, мои версии, транспонирование) — с компьютером и через него с другими устройствами человека
@@ -271,7 +353,7 @@ function connect() {
   clearTimeout(wsT);
   if (!Store.token || ws || conn === 'auth') return;
   let s;
-  try { s = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'); } catch { lost(); return; }
+  try { s = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + Store.base + '/ws'); } catch { lost(); return; }
   ws = s;
   let bye = '';
   s.onopen = () => { wsLast = Date.now(); s.send(JSON.stringify({ t: 'hello', v: 1, token: Store.token })); };
@@ -1343,6 +1425,7 @@ function paintSheet() {
   $('iConn').textContent = conn === 'ok' ? (ws && ws.readyState === 1 ? 'на связи с программой' : 'на связи (без живого показа)') : conn === 'net' ? 'нет связи (работаю с песнями на телефоне)'
     : conn === 'auth' ? 'доступ отозван' : conn === 'off' ? 'доступ приостановлен' : conn === 'closed' ? 'доступ выключен в программе' : 'подключаюсь…';
   $('iAddr').textContent = location.host + (location.protocol === 'https:' ? ' (защищённый)' : ' (простой)');
+  paintPcs();
   $('iSongs').textContent = String(Store.songs.size);
   $('iAt').textContent = fmt(Store.meta.at);
   for (const id of ['iSync', 'iResync']) $(id).disabled = !!prog || conn !== 'ok';
@@ -1521,7 +1604,7 @@ function wire() {
   $('ctlNext').onclick = () => wsSend({ t: 'cmd', cmd: 'next' });
   $('ctlClear').onclick = () => wsSend({ t: 'cmd', cmd: 'clear' });
   $('conn').onclick = () => $('menuBtn').click();
-  $('menuBtn').onclick = () => { paintSheet(); paintInstall(); paintMine(); $('sheet').showModal(); };
+  $('menuBtn').onclick = () => { paintSheet(); paintInstall(); paintMine(); $('sheet').showModal(); pcsLoad(false); };
   $('sheetX').onclick = () => $('sheet').close();
   $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').close(); });
   $('iSync').onclick = () => { $('sheet').close(); runSync(); };
@@ -1535,7 +1618,14 @@ function wire() {
     sets = [];
     showJoin();
   };
-  $('bannerBtn').onclick = () => { if (conn === 'auth') showJoin(); else if (updated) location.reload(); };
+  $('bannerBtn').onclick = () => { if (conn === 'auth') showJoin(); else if (conn === 'pc') pcOpen(); else if (updated) location.reload(); };
+  // Какой компьютер: выбор в «Сведениях», на экране входа и в «Пульте» (op.js → pcOpen)
+  $('iPcPick').onclick = () => { $('sheet').close(); pcOpen(); };
+  $('joinPc').onclick = () => pcOpen();
+  $('pcX').onclick = () => $('pcDlg').close();
+  $('pcFind').onclick = () => { pcs = null; pcOpen(); };
+  $('pcDlg').addEventListener('click', (e) => { if (e.target === $('pcDlg')) $('pcDlg').close(); });
+  pcsLoad(false);
   for (const b of $('iTheme').children) b.onclick = () => setTheme(b.dataset.th);
   $('iPenSnd').onchange = () => { Pen.sound = $('iPenSnd').checked; };
   setTheme(theme());

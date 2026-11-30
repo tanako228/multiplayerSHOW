@@ -71,8 +71,9 @@ const Notify = (() => {
     const card = slot.firstChild;
     it.slot = slot;
     it.card = card;
-    card.addEventListener('mouseenter', () => { it.hover = true; stopTimer(it); card.classList.add('hold'); });
-    card.addEventListener('mouseleave', () => { it.hover = false; card.classList.remove('hold'); startTimer(it); });
+    // Только мышь: касание пальцем на планшете «наводит» и не уводит — островок завис бы навсегда
+    card.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse') return; it.hover = true; stopTimer(it); card.classList.add('hold'); });
+    card.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'mouse' || !it.hover) return; it.hover = false; card.classList.remove('hold'); startTimer(it); });
     card.querySelector('.isle-x').addEventListener('click', (e) => { e.stopPropagation(); close(it.id); });
     return slot;
   }

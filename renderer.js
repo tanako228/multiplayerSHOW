@@ -32,6 +32,7 @@ const DEFAULTS = {
   prevH: 0, // высота поля «Предпросмотра», px (0 — по пропорции экрана); картинка в поле — целиком, по центру
   asideOrder: null, // порядок блоков под предпросмотром: ['layers', 'music', 'macros', 'timers']
   tmFold: false, // блок «Таймеры» свёрнут
+  startMode: 'last', // при запуске: 'last' — последняя работа, 'clean' — пустое рабочее поле, Ctrl+Shift+T вернёт (session.js)
   outAutoOn: false, // при запуске: вывод на монитор и экраны/сцены — как были (выключено — всё выключено)
   inkKeep: false, poolOpen: false, poolH: 240, poolFolders: [], poolCur: '', poolFit: 'contain',
   poolSrc: false, // в медиапуле открыт раздел «Источники»
@@ -69,7 +70,7 @@ const BINDINGS = [
   ['transType', 'str'], ['transMs', 'num'],
   ['fit', 'str'], ['videoSound', 'check'], ['videoLoop', 'check'],
   // Шрифт, размер и цвета текста Библии без темы (textFont…textBg) — только в настройках; оформление — в темах и окне «Библия»
-  ['poolFit', 'str'], ['plFeed', 'check'], ['fadeOut', 'num'], ['fadeIn', 'num'], ['autoNext', 'check'],
+  ['poolFit', 'str'], ['plFeed', 'check'], ['startMode', 'str'], ['fadeOut', 'num'], ['fadeIn', 'num'], ['autoNext', 'check'],
   ['ssOn', 'check'], ['ssMin', 'num'], ['ssKind', 'str'], // заставка от выгорания OLED (main.js: saverSet)
   ['guardCursor', 'check'], // защита экранов показа (main.js: guardSync)
 ];
@@ -3238,6 +3239,7 @@ const ACTIONS = [
     ['stageOnlyClear', 'Сценический экран: убрать «только для сцены»', [], () => stShowOnly(null)],
     ['addFiles', 'Добавить файлы', ['Ctrl+KeyO'], () => pickFiles()],
     ['settings', 'Открыть настройки', ['Ctrl+Comma'], () => openSettings()],
+    ['restoreWork', 'Вернуть последнюю работу (рабочее поле, Библия, окна)', ['Ctrl+Shift+KeyT'], () => sessRestore()],
   ]],
   ['Библия', [
     ['refFocus', 'Ввести место (Ин 3:16)', ['Ctrl+KeyL'], () => { setTab('bible'); $('refInput').select(); $('refInput').focus(); }],
@@ -3491,6 +3493,8 @@ if (window.api.onAskClose) window.api.onAskClose(() => {
   dlg.showModal();
   dlg.addEventListener('close', async () => {
     if (dlg.returnValue !== 'ok') return;
+    // Окна исчезают сразу — дописывание данных ниже идёт уже незаметно (main.js: app:closing)
+    if (window.api.closing) await window.api.closing().catch(() => {});
     // Последняя правка — на диск и в репозиторий, потом закрыть (не дольше 15 с, чтобы не зависнуть на отключённой флешке)
     if (typeof repoFinal === 'function') await Promise.race([repoFinal(), new Promise((r) => setTimeout(r, 15000))]).catch(() => {});
     if (typeof cloudFinal === 'function') await Promise.race([cloudFinal(), new Promise((r) => setTimeout(r, 8000))]).catch(() => {}); // облако (cloud.js)

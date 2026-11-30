@@ -47,6 +47,8 @@
     $('wbTitle').textContent = cur.opts.title || (cur.save ? 'Сохранить как' : cur.dirMode ? 'Выбор папки' : 'Выбор файлов');
     $('wbNameBox').hidden = !cur.save;
     $('wbOk').textContent = cur.opts.buttonLabel || (cur.save ? 'Сохранить' : cur.dirMode ? 'Выбрать папку' : 'Открыть');
+    // Окно на планшете (tab/shim.js): файлы можно взять с самого планшета — они уедут на компьютер
+    $('wbFromTab').hidden = !(window.TabShim && !cur.save && !cur.dirMode);
     $('wbWhere').textContent = 'Папки компьютера «' + ((window.wpHostName && window.wpHostName()) || 'A') + '»';
     let start = String(cur.opts.defaultPath || '');
     if (cur.save) { $('wbName').value = baseOf(start) || ''; start = dirOf(start) || start; }
@@ -159,6 +161,40 @@
     done({ canceled: false, filePaths: cur.multi ? files : files.slice(0, 1) });
   }
 
+  // «С планшета…»: выбрать файлы на планшете, передать в папку приёма компьютера (PUT /wpu/…), ответить их путями там
+  function fromTablet() {
+    if (!cur || !window.TabShim) return;
+    const inp = $('wbTabFile');
+    const f = filt();
+    inp.multiple = !!cur.multi;
+    inp.accept = f && f.ext ? [...f.ext].map((x) => '.' + x).join(',') : '';
+    inp.value = '';
+    inp.onchange = async () => {
+      const list = [...inp.files];
+      if (!list.length || !cur) return;
+      const x = cur;
+      const out = [];
+      $('wbOk').disabled = true;
+      $('wbFromTab').disabled = true;
+      try {
+        for (let i = 0; i < list.length; i++) {
+          const file = list[i];
+          const pre = (list.length > 1 ? (i + 1) + '/' + list.length + ' · ' : '') + file.name;
+          $('wbInfo').textContent = 'Передаю на компьютер: ' + pre;
+          out.push(await window.TabShim.upload(file, (p) => { $('wbInfo').textContent = 'Передаю на компьютер: ' + pre + ' — ' + Math.round(p * 100) + '%'; }));
+        }
+      } catch (e) {
+        $('wbInfo').textContent = 'Не передалось: ' + String((e && e.message) || e);
+        return;
+      } finally {
+        $('wbOk').disabled = false;
+        $('wbFromTab').disabled = false;
+      }
+      if (cur === x) done({ canceled: false, filePaths: x.multi ? out : out.slice(0, 1) });
+    };
+    inp.click();
+  }
+
   function done(res) {
     if (!cur) return;
     const x = cur;
@@ -201,6 +237,7 @@
     for (const id of ['wpBrowse', 'wpAsk']) $(id).addEventListener('close', () => { if (cur) cancel(); });
     document.querySelectorAll('#wpBrowse .wb-x').forEach((b) => b.addEventListener('click', cancel));
     $('wbOk').addEventListener('click', ok);
+    $('wbFromTab').addEventListener('click', fromTablet);
     $('wbUp').addEventListener('click', () => view && view.parent && load(view.parent));
     $('wbPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); load($('wbPath').value.trim()); } });
     $('wbFilter').addEventListener('change', render);

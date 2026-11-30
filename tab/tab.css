@@ -1,0 +1,46 @@
+/* Приложение для планшета: экран входа и рамка окна программы. Цвета — как у темы программы по умолчанию («Тёмно-синяя») */
+:root {
+  --ink: #051822; --panel: #0d212b; --field: #12272f; --line: #2d383e; --text: #d4c9c7; --muted: #969a9e; --live: #aa7452; --live-ink: #fff; --warn: #e0a040; --bad: #e06a5a;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root { --ink: #eef1f4; --panel: #ffffff; --field: #f4f6f8; --line: #d3d9df; --text: #1d262c; --muted: #66717a; --live: #9a5f3c; --live-ink: #fff; color-scheme: light; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-text-size-adjust: 100%; }
+html, body { overflow: hidden; overscroll-behavior: none; }
+body.live { background: #000; }
+
+#login { position: fixed; inset: 0; overflow: auto; display: flex; align-items: center; justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+#login[hidden] { display: none; }
+.card { width: min(440px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px 20px; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
+.logo { display: block; margin: 0 auto 10px; border-radius: 16px; }
+h1 { font-size: 21px; font-weight: 600; text-align: center; margin: 0 0 4px; }
+.pc { text-align: center; color: var(--muted); margin: 0 0 18px; }
+.pc b { color: var(--text); font-weight: 600; }
+.fld { display: block; margin: 0 0 12px; }
+.fld span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
+input { width: 100%; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; outline: none; }
+input:focus { border-color: var(--live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 30%, transparent); }
+#codeIn { font-size: 28px; letter-spacing: .25em; text-align: center; font-variant-numeric: tabular-nums; }
+.row { display: flex; gap: 10px; margin: 6px 0 4px; }
+button { flex: 1; font: inherit; font-weight: 600; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; min-height: 48px; cursor: pointer; touch-action: manipulation; }
+button.primary { background: var(--live); border-color: var(--live); color: var(--live-ink); }
+button:disabled { opacity: .55; }
+.hint { color: var(--muted); font-size: 14px; margin: 4px 0 10px; }
+.hint.small { font-size: 12.5px; margin-top: 16px; text-align: center; }
+.state { min-height: 1.2em; margin: 8px 0 0; color: var(--muted); text-align: center; }
+.err { min-height: 1.2em; margin: 4px 0 0; color: var(--bad); text-align: center; }
+.err:empty, .state:empty { min-height: 0; margin: 0; }
+
+/* Окно программы: рамка шире/уже экрана, сжата/растянута до него (масштаб — tab.js: fit) */
+.ui-frame { position: fixed; left: 0; top: 0; border: 0; transform-origin: 0 0; background: var(--ink); display: block; }
+.ui-frame[hidden] { display: none; }
+#edWrap { position: fixed; inset: 0; z-index: 5; background: rgba(0, 0, 0, .5); }
+#edWrap[hidden] { display: none; }
+#lostBar { position: fixed; z-index: 10; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 9px;
+  background: var(--panel); border: 1px solid color-mix(in srgb, var(--warn) 60%, var(--line)); border-radius: 999px; padding: 8px 16px; font-size: 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .4); pointer-events: none; }
+#lostBar[hidden] { display: none; }
+#lostBar .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); animation: blink 1s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .3; } }

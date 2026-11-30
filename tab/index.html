@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; frame-src 'self'; object-src 'none'; base-uri 'none'">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MP Планшет">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#051822">
+  <title>MP Планшет</title>
+  <link rel="manifest" href="/tab/manifest.webmanifest">
+  <link rel="icon" href="/tab/ui/brand/icon-256.png">
+  <link rel="apple-touch-icon" href="/tab/ui/brand/icon-256.png">
+  <link rel="stylesheet" href="/tab/tab.css?v=__VER__">
+</head>
+<body>
+  <main id="login">
+    <section class="card">
+      <img class="logo" src="/tab/ui/brand/icon-256.png" alt="" width="72" height="72">
+      <h1 data-t>Подключение к компьютеру</h1>
+      <p class="pc"><span data-t>Компьютер</span>: <b id="pcName">—</b></p>
+      <label class="fld"><span data-t>Имя планшета</span><input id="nameIn" type="text" maxlength="40" autocomplete="off" spellcheck="false"></label>
+      <div id="known" hidden>
+        <p class="hint" data-t>Этот планшет уже знаком компьютеру — код не нужен.</p>
+        <div class="row"><button id="goKey" class="primary" data-t>Подключиться</button><button id="wantCode" data-t>Ввести код</button></div>
+      </div>
+      <div id="codeBox">
+        <label class="fld"><span data-t>Код с компьютера</span><input id="codeIn" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000"></label>
+        <p class="hint" data-t>Код виден на компьютере: Настройки → Удалённое управление → «Разрешить управление этим компьютером».</p>
+        <div class="row"><button id="goBtn" class="primary" data-t>Подключиться</button></div>
+      </div>
+      <p class="state" id="state"></p>
+      <p class="err" id="err" role="alert"></p>
+      <p class="hint small" data-t>Установить приложение: Safari → «Поделиться» → «На экран „Домой“»; Chrome → ⋮ → «Установить приложение».</p>
+    </section>
+  </main>
+  <iframe id="ui" class="ui-frame" title="multiplayerSHOW" hidden allow="fullscreen; clipboard-read; clipboard-write; autoplay"></iframe>
+  <div id="edWrap" hidden></div>
+  <div id="lostBar" hidden><span class="dot"></span><span data-t>Связь прервалась — переподключаюсь…</span></div>
+  <script src="/tab/tab.js?v=__VER__"></script>
+</body>
+</html>

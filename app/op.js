@@ -267,7 +267,19 @@ const Op = (() => {
     const c = $('opConn');
     const ok = conn === 'ok' && ws && ws.readyState === 1;
     c.className = 'conn' + (ok ? ' ok' : conn === 'net' || BAD.includes(conn) ? ' bad' : '');
-    $('opConnText').textContent = ok ? 'На связи' : conn === 'net' ? 'Нет связи' : BAD.includes(conn) ? 'Нет доступа' : 'Подключаюсь…';
+    // Компьютеров в сети несколько — видно, каким управляем (нажать — выбрать другой)
+    const multi = pcMulti();
+    $('opConnText').textContent = ok ? (multi ? pcName() : 'На связи') : conn === 'net' ? 'Нет связи' : conn === 'pc' ? 'Нет компьютера' : BAD.includes(conn) ? 'Нет доступа' : 'Подключаюсь…';
+    $('opConnText').toggleAttribute('data-noi18n', ok && multi);
+    c.title = multi ? `Компьютер «${pcName()}» — нажмите, чтобы выбрать другой` : '';
+  }
+  // Выбрали другой компьютер (app.js: pcUse) — всё, что знали о прежнем, забыть; придёт заново после входа
+  function pcReset() {
+    for (const k of Object.keys(S)) delete S[k];
+    views.clear();
+    items.clear();
+    listsSig = '';
+    if (opened) { paintLists(); $('opFeed').replaceChildren(el('p', 'empty', 'Подключаюсь…')); paintConn(); }
   }
 
   function applyState(keys, full) {
@@ -315,7 +327,7 @@ const Op = (() => {
       if (got instanceof Blob && got.size) return keep(key, got);
       const done = await slot(hi || p.hi);
       try {
-        const r = await fetch(`/api/v1/op/${kind === 't' ? 'thumb' : 'pthumb'}/${v}`, { headers: authHdr() });
+        const r = await fetch(`${Store.base}/api/v1/op/${kind === 't' ? 'thumb' : 'pthumb'}/${v}`, { headers: authHdr() });
         if (!r.ok) return r.status === 404 ? 'gone' : null;
         const b = await r.blob();
         if (!b.size) return null;
@@ -721,7 +733,7 @@ const Op = (() => {
         lvAbort = new AbortController();
         const t0 = performance.now();
         let r;
-        try { r = await fetch(`/api/v1/op/live?s=${encodeURIComponent(scr)}&after=${after}&w=${w}&q=${q}`, { headers: authHdr(), signal: lvAbort.signal, cache: 'no-store' }); } catch { if (!lvWanted()) break; if (lvRefit) continue; await sleep(1500); continue; }
+        try { r = await fetch(`${Store.base}/api/v1/op/live?s=${encodeURIComponent(scr)}&after=${after}&w=${w}&q=${q}`, { headers: authHdr(), signal: lvAbort.signal, cache: 'no-store' }); } catch { if (!lvWanted()) break; if (lvRefit) continue; await sleep(1500); continue; }
         if (r.status === 204) continue;
         if (!r.ok) { await sleep(r.status === 403 ? 10000 : 2000); continue; }
         let b;
@@ -1077,6 +1089,12 @@ const Op = (() => {
     so.append(wrap('div', 'op-btns', ub));
 
     const sv = sec('Пульт на этом устройстве');
+    // Каким компьютером управляем — в сети их может быть несколько
+    const pr = el('div', 'row-i step');
+    pr.append(el('span', '', 'Компьютер'), noi(el('b', '', pcName())));
+    const pb = el('button', '', 'Выбрать компьютер');
+    pb.onclick = () => pcOpen();
+    sv.append(pr, wrap('div', 'op-btns', pb));
     const seg = (label, cur, opts, fn) => {
       const r = el('div', 'row-i step');
       r.append(el('span', '', label));
@@ -1423,6 +1441,7 @@ const Op = (() => {
   function wire() {
     $('tabOp').onclick = () => open();
     $('opBack').onclick = () => { if (history.state && history.state.op) history.back(); else close(); };
+    $('opConn').onclick = () => pcOpen(); // какой компьютер (app.js)
     window.addEventListener('popstate', () => { if (screen === 'Op') close(); });
     for (const b of $('opTabs').children) b.onclick = () => setTab(b.dataset.t);
     for (const b of $('opNav').children) b.onclick = () => { if (b.dataset.t === tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } haptic(); setTab(b.dataset.t); };
@@ -1471,6 +1490,6 @@ const Op = (() => {
     perms();
   }
 
-  return { wire, onMsg, onWelcome, onLost, perms, open, close, paintConn, get opened() { return opened; } };
+  return { wire, onMsg, onWelcome, onLost, perms, open, close, paintConn, pcReset, get opened() { return opened; } };
 })();
 Op.wire(); // app.js уже загружен (op.js подключён после него)

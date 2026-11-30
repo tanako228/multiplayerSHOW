@@ -295,10 +295,13 @@
     .rm-right { width: 300px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
     .rm-qrimg svg { width: 280px; height: 280px; border-radius: 8px; display: block; }
     .rm-url { font-size: 12px; color: var(--muted); word-break: break-all; user-select: text; }
-    .rm-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; }
+    .rm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); margin-bottom: 8px; }
     .rm-row.on { border-color: var(--live); }
-    .rm-name { flex: 1; min-width: 110px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; color: var(--text); font-weight: 600; }
-    .rm-chk { white-space: nowrap; font-size: 13px; }
+    .rm-name { min-width: 0; padding: 4px 2px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; color: var(--text); font-weight: 600; }
+    .rm-acts { display: flex; gap: 6px; }
+    .rm-acts button { white-space: nowrap; }
+    .rm-perms { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 0 2px; }
+    .rm-chk { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 13px; }
     .rm-fw { display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--warn); border-radius: 8px; font-size: 13px; }
     .rm-fw[hidden] { display: none; }
     .rm-fw span { flex: 1; }
@@ -957,7 +960,8 @@
     .btns-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
     /* Темы программы: карточка — образец окна (фон, панель, строки текста, акцент) и название */
     .ui-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 8px; }
-    .ui-theme { display: flex; flex-direction: column; gap: 6px; padding: 6px; text-align: left; font-size: 12px; }
+    /* align-items: stretch — в Electron 33 (Chromium 130) у кнопки по умолчанию flex-start, и образец сжимался в полоску */
+    .ui-theme { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px; text-align: left; font-size: 12px; }
     .ui-theme[aria-pressed="true"] { border-color: var(--live); box-shadow: 0 0 0 1px var(--live); font-weight: 600; }
     .ui-th-pv { position: relative; display: block; height: 52px; border-radius: calc(5px * var(--rk, 1)); background: var(--a); border: 1px solid var(--c); overflow: hidden; }
     .ui-th-pv i { position: absolute; display: block; border-radius: 2px; }
@@ -1692,6 +1696,13 @@
     .set-sec[data-sec="perf"] .pf-bar > i { display: block; height: 100%; background: var(--live); }
     .set-sec[data-sec="wp"] .wp-code { font-size: 20px; letter-spacing: 2px; font-variant-numeric: tabular-nums; }
     .set-sec[data-sec="wp"] .wp-sel { user-select: text; }
+    /* Приложение для планшета: QR-код адреса и подсказка */
+    .set-sec[data-sec="wp"] .wp-tab { display: flex; gap: 14px; align-items: flex-start; margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: calc(10px * var(--rk, 1)); background: var(--field); }
+    .set-sec[data-sec="wp"] .wp-tab-qr { flex: none; width: 112px; height: 112px; background: #fff; border-radius: calc(6px * var(--rk, 1)); padding: 6px; }
+    .set-sec[data-sec="wp"] .wp-tab-qr svg { display: block; width: 100%; height: 100%; }
+    .set-sec[data-sec="wp"] .wp-tab-txt { flex: 1; min-width: 0; }
+    .set-sec[data-sec="wp"] .wp-tab-txt .hint { margin: 6px 0 0; }
+    .set-sec[data-sec="wp"] #wpTabUrl { overflow-wrap: anywhere; }
     .set-sec[data-sec="wp"] .wp-err { color: var(--warn); }
     .set-sec[data-sec="wp"] .wp-err:empty { display: none; }
     .wp-list { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 10px; }
@@ -3437,6 +3448,17 @@
             <p class="hint">Включено — все песни и файлы плейлиста идут подряд в одной ленте, их видно, прокручивая вниз. Выключено — щелчок по пункту плейлиста слева открывает только этот пункт.</p>
           </div>
           <div class="set-group">
+            <h2>Запуск программы</h2>
+            <div class="field"><span>При запуске</span>
+              <select id="startMode">
+                <option value="last">Открывать последнюю работу</option>
+                <option value="clean">Пустое рабочее поле</option>
+              </select>
+            </div>
+            <p class="hint">«Последняя работа» — программа открывается там, где её закрыли: тот же раздел, плейлист или библиотека, презентация в ленте, глава Библии и открытые окна (закладки, медиапул, «Библия по голосу», сценический экран).</p>
+            <p class="hint">«Пустое рабочее поле» — ничего не выбрано и окна закрыты. Ctrl+Shift+T вернёт последнюю работу целиком.</p>
+          </div>
+          <div class="set-group">
             <h2>Картинка и видео</h2>
             <div class="field"><span>Размер картинки</span>
               <select id="fit">
@@ -3706,6 +3728,14 @@
               <div class="field"><span>Адрес</span><b id="wpAddr" class="wp-sel">—</b></div>
               <div class="field"><span>Код для входа</span><b id="wpCode" class="wp-code wp-sel">—</b></div>
               <p class="hint" id="wpHostState"></p>
+              <!-- Приложение для планшета (tab/, tabsrv.js): та же программа на iPad и Android -->
+              <div class="wp-tab" id="wpTabBox">
+                <div class="wp-tab-qr" id="wpTabQr" aria-hidden="true"></div>
+                <div class="wp-tab-txt">
+                  <div class="field"><span>Планшет</span><b id="wpTabUrl" class="wp-sel" data-noi18n>—</b></div>
+                  <p class="hint">iPad или Android: наведите камеру планшета на QR-код или откройте адрес в браузере, введите код выше и добавьте на экран «Домой» — будет отдельное приложение «MP Планшет» с этой же программой: тот же вид, темы и все возможности, масштаб — кнопкой с планшетом вверху.</p>
+                </div>
+              </div>
               <div class="row" id="wpTakeRow" hidden><button id="wpTake" data-icon="stop" title="Отключить тот компьютер: управлять будет только это окно">Забрать управление</button></div>
               <p class="hint" id="wpWatchers" hidden></p>
               <div id="wpTrustBox" hidden>
@@ -3884,7 +3914,7 @@
     </div>
     <div class="dlg-body rm-body">
       <div class="rm-left">
-        <p class="hint">Человек сканирует QR-код телефоном или планшетом и в браузере видит только свою презентацию: что на экране, что дальше, все слайды. «Листать» — может показывать слайды, «Править текст» — менять текст песни. Телефон должен быть в той же сети Wi-Fi, что и компьютер. При первом запуске Windows спросит про брандмауэр — разрешите доступ в частных сетях.</p>
+        <p class="hint">Человек сканирует QR-код телефоном или планшетом и в браузере видит только свою презентацию: что на экране, что дальше, все слайды. «Листать» — может показывать слайды, «Править текст» — менять текст песни, «Рисовать» — рисовать и выделять поверх слайда, двойным тапом увеличивать. Телефон должен быть в той же сети Wi-Fi, что и компьютер. При первом запуске Windows спросит про брандмауэр — разрешите доступ в частных сетях.</p>
         <div id="rmFw" class="rm-fw" hidden><span id="rmFwText"></span> <button id="rmFwFix" class="primary">Разрешить в брандмауэре</button></div>
         <div id="rmRows"></div>
         <p class="hint" id="rmSrv"></p>
@@ -4148,6 +4178,8 @@
       <label class="wb-name" id="wbNameBox" hidden><span>Имя файла</span><input type="text" id="wbName" spellcheck="false" autocomplete="off" data-noi18n></label>
       <span class="hint" id="wbInfo"></span>
       <span class="spacer"></span>
+      <button id="wbFromTab" data-icon="tablet" hidden title="Взять файлы с этого планшета: они передадутся на компьютер и откроются там">С планшета…</button>
+      <input type="file" id="wbTabFile" hidden>
       <button class="wb-x">Отмена</button>
       <button id="wbOk" class="primary">Открыть</button>
     </div>
@@ -4419,6 +4451,7 @@
   <script src="voicepack.js"></script>
   <script src="mapsai.js"></script>
   <script src="maps.js"></script>
+  <script src="session.js"></script>
   <script src="splash.js"></script>
   <script src="wpui.js"></script>
   <script src="perfui.js"></script>

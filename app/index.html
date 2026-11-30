@@ -32,6 +32,7 @@
   <header class="bar"><img class="logo" src="icon-192.png" alt=""><h1>multiplayerSHOW — группа</h1></header>
   <main class="pad">
     <p class="msg" id="joinMsg" hidden></p>
+    <div class="btns pc-join" id="joinPcBox" hidden><button id="joinPc"></button></div>
     <label class="lbl" for="joinName">Имя профиля</label>
     <input id="joinName" class="field" maxlength="40" autocomplete="username" enterkeyhint="next" placeholder="Ваше имя">
     <div id="joinPwBox">
@@ -491,6 +492,8 @@
     <div class="row-i"><span>Устройство</span><b id="iDev"></b></div>
     <div class="row-i"><span>Связь</span><b id="iConn"></b></div>
     <div class="row-i"><span>Адрес</span><b id="iAddr"></b></div>
+    <div class="row-i"><span>Компьютер</span><b id="iPc" data-noi18n></b></div>
+    <div class="btns"><button id="iPcPick">Выбрать компьютер</button></div>
     <div class="row-i"><span>Песен на телефоне</span><b id="iSongs"></b></div>
     <div class="row-i"><span>Обновлено</span><b id="iAt"></b></div>
     <div class="row-i"><span>Язык</span><select id="uiLang" class="field lang-sel" data-noi18n></select></div>
@@ -510,6 +513,18 @@
     <p class="hint" id="iStore"></p>
     <p class="hint" id="iVer"></p>
     <div class="btns"><button class="danger" id="iForget">Отключить этот телефон</button></div>
+  </div>
+</dialog>
+
+<!-- Какой компьютер: в сети их может быть несколько (app.js: pcOpen, сервер — teampeers.js) -->
+<dialog class="sheet" id="pcDlg">
+  <div class="sheet-head"><h2>Компьютер</h2><button class="icon" id="pcX" aria-label="Закрыть">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+  <div class="sheet-body">
+    <p class="hint">К какому компьютеру подключаться: песни, пометки, «Пульт» и показ на экране пойдут с него. Вход — профилем этого компьютера.</p>
+    <div class="pc-list" id="pcList"></div>
+    <p class="hint" id="pcHint"></p>
+    <div class="btns"><button id="pcFind">Искать снова</button></div>
   </div>
 </dialog>
 
@@ -560,6 +575,7 @@
     <button class="icon" id="scX" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     <h2 id="scTitle">Сканер нот</h2>
     <button class="sc-chip sc-torch" id="scTorch" type="button" aria-pressed="false" aria-label="Вспышка" hidden><svg viewBox="0 0 24 24"><path d="M13.5 2.5 5.5 13.5h5.5l-1 8 8-11h-5.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span>Вспышка</span></button>
+    <button class="sc-chip" id="scHdr" type="button" aria-pressed="true" title="Несколько кадров с разной выдержкой — без засветов" hidden>HDR</button>
     <button class="sc-chip" id="scAuto" type="button" aria-pressed="true">Автоснимок</button>
   </div>
   <div class="sc-stage" id="scStage">
@@ -588,7 +604,8 @@
   <div class="sc-foot sc-ed" id="scFootEd" hidden>
     <div class="seg" id="scSeg"><button data-m="bw" type="button">Ч/Б</button><button data-m="gray" type="button">Серый</button><button data-m="color" type="button">Цвет</button><button data-m="orig" type="button">Оригинал</button></div>
     <label class="sc-tune" id="scTune"><span>Светлее</span><input type="range" id="scDark" min="-100" max="100" step="5" value="0" aria-label="Светлее или темнее"><span>Темнее</span></label>
-    <div class="sc-row"><button class="sc-tog" id="scGlare" type="button" aria-pressed="true">Убрать блики</button><button id="scGlare2" type="button">＋ Кадр от бликов</button></div>
+    <div class="sc-row"><button class="sc-tog" id="scGlare" type="button" aria-pressed="true">Убрать блики</button><button class="sc-tog" id="scDust" type="button" aria-pressed="true">Убрать пыль</button></div>
+    <div class="sc-row"><button id="scGlare2" type="button">＋ Кадр от бликов</button></div>
     <div class="sc-row"><button id="scRot" type="button">Повернуть</button><button id="scCorners" type="button">Углы</button><button id="scRetake" type="button">Переснять</button><button class="danger" id="scDel" type="button">Удалить</button></div>
     <div class="sc-row"><button id="scMore" type="button">＋ Ещё страница</button><button class="primary" id="scEdDone" type="button">Готово</button></div>
   </div>

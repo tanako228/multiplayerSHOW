@@ -277,7 +277,7 @@ R('sen.playlist', {
 R('sen.music', {
   cat: 'sensor', name: 'Музыка', icon: 'audio', help: 'Играет ли музыка, что и с какой громкостью.',
   outs: [{ id: 'playing', name: 'Играет', t: 'bool' }, { id: 'name', name: 'Песня', t: 'str' }, { id: 'vol', name: 'Громкость, %', t: 'num' }],
-  eval() { const s = curSong(); return { playing: !audio.paused && !!audio.src, name: s ? s.name : '', vol: Math.round(settings.musicVol * 100) }; },
+  eval() { const s = curSong(); const m = muMedia(); return { playing: !m.paused && !!m.src, name: s ? s.name : '', vol: Math.round(settings.musicVol * 100) }; },
 });
 R('sen.bible', {
   cat: 'sensor', name: 'Стих на экране', icon: 'bible', help: 'Место из Библии, показанное последним, и перевод.',
@@ -665,7 +665,7 @@ R('act.music', {
     if (w === 'file') { if (!p.file) throw new Error('Не выбран файл'); playAudioItem(p.file); }
     else if (w === 'pause') pauseMusic();
     else if (w === 'next' || w === 'prev') musicStep(w === 'next' ? 1 : -1);
-    else if (audio.paused && audio.src) { gain = 1; applyVol(); audio.play().catch(() => {}); } else if (audio.paused) musicStep(1);
+    else if (muMedia().paused) musicToggle(); // на паузе — дальше, ничего не включено — первая песня
     return 'out';
   },
   sum: (p) => (p.what === 'file' ? (p.file ? p.file.name : 'файл не выбран') : mcOptName(MC_MUSIC, p.what || 'play').toLowerCase()),

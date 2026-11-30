@@ -31,7 +31,7 @@ function findUxplay() {
   const here = path.dirname(process.execPath);
   const list = [
     path.join(__dirname, 'uxplay', 'uxplay.exe'), path.join(here, 'uxplay', 'uxplay.exe'),
-    path.join(process.env.APPDATA || '', 'church-presenter', 'uxplay', 'uxplay.exe'),
+    path.join(process.env.APPDATA || '', 'MP Show', 'uxplay', 'uxplay.exe'), path.join(process.env.APPDATA || '', 'church-presenter', 'uxplay', 'uxplay.exe'),
     path.join(pf, 'UxPlay', 'uxplay.exe'), 'C:\\msys64\\ucrt64\\bin\\uxplay.exe', 'C:\\msys64\\mingw64\\bin\\uxplay.exe',
     ...(process.env.PATH || '').split(';').filter(Boolean).map((d) => path.join(d, 'uxplay.exe')),
   ];

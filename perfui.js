@@ -105,6 +105,53 @@
     catch { Notify.show({ kind: 'error', text: 'Не удалось скопировать' }); }
   });
 
-  // При запуске: слабый компьютер или «Экономно» — сразу лёгкий вид
-  if (window.api && window.api.perfInfo) window.api.perfInfo().then((x) => setLite(x.lite)).catch(() => {});
+  /* Уведомление при запуске: программа рисует не на той видеокарте.
+     • Есть отдельная (NVIDIA / AMD RX), а рисует встроенная — «Исправить» ставит в Windows «Высокая производительность»
+       для программы (perf.js setGpuPref) и предлагает перезапуск; уже стоит, а всё равно встроенная — значит, монитор
+       подключён к разъёму материнской платы: это руками.
+     • Ускорение не работает — рисует процессор.
+     «Экономно» — встроенная выбрана нарочно, молчим. «Не напоминать» — до смены набора видеокарт (cp.gpuWarnOff). */
+  const GPU_OFF = 'cp.gpuWarnOff';
+  function gpuNotify(x) {
+    const g = (x && x.gpu) || {};
+    if (typeof Notify === 'undefined' || x.mode === 'eco') return;
+    const key = (g.wrongGpu ? 'wrong:' : g.accel ? '' : 'noaccel:') + (g.list || []).map((d) => d.name).join('|');
+    if (!g.wrongGpu && g.accel) return;
+    try { if (localStorage.getItem(GPU_OFF) === key) return; } catch { /* без памяти — напомним */ }
+    const off = { label: tr('Не напоминать'), run: () => { try { localStorage.setItem(GPU_OFF, key); } catch { /* ничего */ } } };
+    const more = { label: tr('Подробнее'), run: () => { if (typeof openSettings === 'function') openSettings('perf'); } };
+    const a = g.active, best = (g.list || []).find((d) => d.discrete);
+    if (g.wrongGpu) {
+      const fixable = g.pref !== 2 && !!window.api.perfGpuHigh;
+      Notify.show({
+        id: 'gpu-warn', kind: 'warn', sticky: true,
+        title: tr('Программа рисует на слабой видеокарте'),
+        text: tr('Сейчас рисует встроенная «{0}», а в компьютере есть «{1}».').replace('{0}', a ? a.name : '—').replace('{1}', best ? best.name : '—') + ' '
+          + tr(fixable ? 'Нажмите «Исправить» — Windows будет давать программе мощную видеокарту (после перезапуска).'
+            : 'Скорее всего, монитор или проектор подключён к разъёму материнской платы — подключите его к разъёму видеокарты.'),
+        actions: [
+          ...(fixable ? [{ label: tr('Исправить'), primary: true, run: async () => {
+            const ok = await window.api.perfGpuHigh();
+            if (!ok) { Notify.show({ kind: 'error', text: tr('Не удалось изменить настройку Windows — откройте Параметры → Дисплей → Графика') }); return; }
+            Notify.show({ id: 'gpu-warn', kind: 'ok', sticky: true, title: tr('Готово'), text: tr('Мощная видеокарта включится после перезапуска программы.'),
+              actions: [{ label: tr('Перезапустить'), primary: true, run: () => window.api.perfRestart() }, { label: tr('Позже'), run: () => {} }] });
+            return false; // островок заменён новым
+          } }] : [more]),
+          off,
+        ],
+      });
+    } else {
+      Notify.show({
+        id: 'gpu-warn', kind: 'warn', sticky: true,
+        title: tr('Видеокарта не работает'),
+        text: tr('Ускорение видеокарты выключено — всё рисует процессор, возможны рывки. Обновите драйвер видеокарты с сайта NVIDIA / AMD / Intel.'),
+        actions: [more, off],
+      });
+    }
+  }
+
+  window.perfGpuNotify = gpuNotify; // проверка уведомления без второй видеокарты: perfGpuNotify({ mode, gpu: {...} })
+
+  // При запуске: слабый компьютер или «Экономно» — сразу лёгкий вид; не та видеокарта — уведомление (после заставки)
+  if (window.api && window.api.perfInfo) window.api.perfInfo().then((x) => { setLite(x.lite); setTimeout(() => gpuNotify(x), 4000); }).catch(() => {});
 })();

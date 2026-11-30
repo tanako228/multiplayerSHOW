@@ -7,6 +7,8 @@ const dgram = require('dgram');
 const ndi = require('./ndi');
 const cast = require('./cast');
 const team = require('./teamsrv');
+const sysvol = require('./sysvol'); // громкость Windows (кнопки громкости планшета)
+const tab = require('./tabsrv'); // приложение для планшета: окно программы по сети (tab/, /tab/…)
 const voice = require('./voicesrv'); // Библия по голосу: модели Vosk и окно распознавания
 voice.early(); // свой протокол mpsvoice: — до app.ready
 const path = require('path');
@@ -62,8 +64,8 @@ for (const k of ['showOpenDialog', 'showSaveDialog', 'showMessageBox']) {
   } catch { /* не вышло — окна останутся по-русски */ }
 }
 
-// Программа называется multiplayerSHOW, но данные остаются в старой папке %APPDATA%\church-presenter
-// (библиотека, Библии, настройки) — иначе после переименования всё «пропало» бы
+// Программа называется multiplayerSHOW. Данные — в %APPDATA%\MP Show (раньше %APPDATA%\church-presenter):
+// datadir.js при первом запуске переносит старую папку, переписывает в ней пути и оставляет ссылку со старого имени
 const APP_NAME = 'multiplayerSHOW';
 const APP_ICON = path.join(__dirname, 'brand', 'icon.ico'); // значок окна и панели задач
 const SHORT_NAME = 'MP Show'; // короткое имя — заголовок окна и подпись в панели задач Windows
@@ -75,7 +77,8 @@ const APP_ID = app.isPackaged ? 'org.multiplayershow.app' : 'org.multiplayershow
 app.setName(APP_NAME);
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 // MPS_USER_DATA — другая папка данных (проверки: второй «компьютер» на этом же ПК, не трогая настоящие данные)
-app.setPath('userData', process.env.MPS_USER_DATA ? path.resolve(process.env.MPS_USER_DATA) : path.join(app.getPath('appData'), 'church-presenter'));
+const dataDir = process.env.MPS_USER_DATA ? { dir: path.resolve(process.env.MPS_USER_DATA) } : require('./datadir').resolve(process.env.MPS_APPDATA || app.getPath('appData')); // MPS_APPDATA — проверка переноса на копии
+app.setPath('userData', dataDir.dir);
 // Производительность (perf.js): ключи Chromium — до окон (какая видеокарта рисует); режим — из perf.json
 const perf = require('./perf');
 perf.early(app, app.getPath('userData'));
@@ -94,8 +97,12 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,We
 // и Chromium может его стереть — пропадали папки медиапула и другие настройки.
 // Второй запуск просто показывает уже открытое окно.
 if (!app.requestSingleInstanceLock()) app.exit(0);
+let closingHidden = false; // «Закрыть» нажато, окна скрыты, идёт последнее сохранение (app:closing)
+let relaunchAfter = false; // в это время программу запустили снова — открыть её после выхода
+let updWillInstall = () => false; // после выхода ставится обновление (задаётся в блоке обновлений)
 app.on('second-instance', () => {
   if (!control || control.isDestroyed()) return;
+  if (closingHidden) { relaunchAfter = true; return; }
   if (control.isMinimized()) control.restore();
   control.show();
   control.focus();
@@ -124,7 +131,8 @@ ipcMain.on('ls:restore', (e) => {
 // Удалённый режим: у окна, управляющего компьютером A, — «профиль» wp:<имя A> (preload.js отдаёт свои настройки в
 // свой файл и берёт снимок A, как при смене профиля). fresh — окно A вернулось после чужого управления: его
 // localStorage устарел, настройки брать из файла (туда писал управлявший компьютер)
-let wpFresh = false;
+// Папку данных только что перенесли (datadir.js): в localStorage окна старые пути — взять настройки из файла
+let wpFresh = !!dataDir.migrated;
 ipcMain.on('profile:boot', (e) => {
   profSwitching = false;
   const fresh = wpFresh;
@@ -1269,6 +1277,15 @@ function createControl() {
     confirmed = true;
     control.close();
   });
+  // «Закрыть» нажато: окна убираем сразу, а запись в репозиторий и облако (renderer.js) идёт уже без окон.
+  // Скрытое окно не притормаживаем — иначе его таймеры раз в секунду и сохранение тянется дольше
+  ipcMain.removeHandler('app:closing');
+  ipcMain.handle('app:closing', () => {
+    if (!control || control.isDestroyed()) return;
+    closingHidden = true;
+    try { control.webContents.setBackgroundThrottling(false); } catch { /* не страшно */ }
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.hide();
+  });
   control.on('closed', () => {
     control = null;
     if (guardTimer) { clearInterval(guardTimer); guardTimer = null; }
@@ -1278,6 +1295,8 @@ function createControl() {
     screenWins.clear();
     for (const w of floatWins.values()) if (!w.isDestroyed()) w.destroy();
     floatWins.clear();
+    // Пока программа дописывала данные без окон, её запустили снова — откроется после выхода (не во время установки обновления)
+    if (relaunchAfter && !updWillInstall()) app.relaunch();
     app.quit();
   });
 }
@@ -1574,10 +1593,14 @@ app.whenReady().then(() => {
   ipcMain.handle('data:open', () => shell.openPath(app.getPath('userData')));
   ipcMain.handle('data:path', () => app.getPath('userData'));
   ipcMain.handle('app:version', () => app.getVersion());
+  // Громкость Windows (кнопки громкости планшета «MP Планшет»): sysvol.js — фоновый PowerShell с Core Audio
+  ipcMain.handle('sys:volume', (_e, op, n) => (op === 'step' ? sysvol.step(n) : op === 'set' ? sysvol.set(n) : op === 'mute' ? sysvol.mute() : sysvol.get()));
+  app.on('will-quit', sysvol.stop);
   // Производительность: железо, какая видеокарта рисует, память и процессор по частям программы; режим
   ipcMain.handle('perf:info', () => perf.info(app, BrowserWindow));
   ipcMain.handle('perf:mode', (_e, m) => perf.setMode(m));
   ipcMain.handle('perf:restart', () => { app.relaunch(); app.quit(); });
+  ipcMain.handle('perf:gpuHigh', () => perf.setGpuPref()); // «Исправить» в уведомлении о видеокарте
 
   /* ---------- Обновление программы: новые версии с GitHub (Releases), только в установленной программе.
      Само ничего не качается: окно говорит, можно ли (`update:config` ← settings.updAuto).
@@ -1588,6 +1611,7 @@ app.whenReady().then(() => {
        phase: check|download|install — где ошибка, manual — проверку запросил человек, info — что нового }. ---------- */
   let upd = { state: app.isPackaged ? '' : 'dev' };
   let au = null;
+  updWillInstall = () => !!(au && au.autoInstallOnAppQuit);
   let updAuto = false;     // из настроек окна
   let updWanted = false;   // человек сам нажал «Скачать и установить»
   const updErr = (err) => String((err && err.message) || err || 'ошибка').split('\n')[0].slice(0, 300);
@@ -1712,7 +1736,7 @@ app.whenReady().then(() => {
     { id: 'bibleSet', lib: ['verseSplits'], set: ['bibleId', 'bSlots', 'vSplit', 'vMinFont', 'vMaxChars', 'vMaxParts', 'trShort', 'showTr', 'refShort', 'textFont', 'textScale', 'textColor', 'textBg'] },
     { id: 'bookmarks', ls: ['cp.bookmarks'] },
     { id: 'settings' },
-    { id: 'layout', set: ['sizes', 'asideOrder', 'prevH', 'prevScreen', 'bmOpen', 'bmDock', 'bmSizeV', 'bmSizeH', 'lyFold', 'tmFold', 'sideFold', 'contentFold', 'poolOpen', 'poolH', 'poolSrc', 'scaleBible', 'scaleScreen'], ls: ['cp.themeEditor', 'cp.zoomPts', 'cp.animPts'] },
+    { id: 'layout', set: ['sizes', 'asideOrder', 'prevH', 'prevScreen', 'bmOpen', 'bmDock', 'bmSizeV', 'bmSizeH', 'lyFold', 'tmFold', 'sideFold', 'contentFold', 'poolOpen', 'poolH', 'poolSrc', 'scaleBible', 'scaleScreen'], ls: ['cp.themeEditor', 'cp.zoomPts', 'cp.animPts', 'cp.session'] },
     { id: 'look', set: ['uiTheme', 'uiColors', 'uiGlow', 'uiGlass', 'uiRadius', 'uiAlpha', 'uiFont', 'uiCaps'], ls: ['cp.look'] },
     { id: 'keys', set: ['keys'] },
     { id: 'presets', ls: ['cp.presets'] },
@@ -1922,11 +1946,11 @@ app.whenReady().then(() => {
     if (res.canceled || !res.filePaths[0]) return null;
     for (const dir of [res.filePaths[0], path.join(res.filePaths[0], `${APP_NAME} — репозиторий`)]) {
       const m = readJson(repoFile(dir), null);
-      if (m && m.app === 'church-presenter' && m.kind === 'repo') return { ok: true, kind: 'repo', dir, date: m.date, parts: m.parts || [] };
+      if (m && /^(church-presenter|mp-show)$/.test(m.app) && m.kind === 'repo') return { ok: true, kind: 'repo', dir, date: m.date, parts: m.parts || [] };
     }
     const dir = res.filePaths[0];
     const b = readJson(path.join(dir, 'manifest.json'), null);
-    if (b && b.app === 'church-presenter' && b.kind === 'backup') return { ok: true, kind: 'backup', dir, date: b.date, parts: b.parts || [] };
+    if (b && /^(church-presenter|mp-show)$/.test(b.app) && b.kind === 'backup') return { ok: true, kind: 'backup', dir, date: b.date, parts: b.parts || [] };
     return { ok: false };
   });
 
@@ -2419,6 +2443,8 @@ app.whenReady().then(() => {
   // Токен DNS-провайдера — зашифрован Windows (safeStorage), без шифрования — только если его нет в системе
   team.setup(ipcMain, {
     dir: app.getPath('userData'), appDir: path.join(__dirname, 'app'), ips: rmIps, handler: rmHandle,
+    wpUpgrade: (req, sock, head) => wp.upgrade(req, sock, head), // планшет (tab/) по https
+    name: () => devName(), // имя в списке компьютеров на телефоне (teampeers.js), как в удалённом управлении
     libFile: () => profiles.libFile(), ver: app.getVersion(), // файл открытого профиля (общие песни приходят через libSaved)
     want: () => rmWant(), http: () => ({ running: !!rmSrv && !!rmPort, port: rmPort, err: rmErr }),
     seal: (s) => (safeStorage.isEncryptionAvailable() ? 'dp:' + safeStorage.encryptString(s).toString('base64') : 'raw:' + Buffer.from(s).toString('base64')),
@@ -2668,6 +2694,9 @@ app.whenReady().then(() => {
         },
         send: (who, m) => { if (who === 'B') wp.toPeer('lib:remote', m); else controlSend0('lib:remote', m); },
       });
+      // Окно A перед подключением сохранило всё на диск (wp:flush) — оно знает то же, что файл. Без этого правки B
+      // не доходили до окна A, пока оно само что-нибудь не сохранит (libmerge рассылает только известным окнам)
+      libShared.reset('A');
     } catch (e) { console.warn('Удалённый режим: библиотека не прочитана:', e.message); libShared = null; }
   };
   const libWho = (e) => (e && e.remote ? 'B' : 'A');
@@ -3142,8 +3171,10 @@ function wpWatchSend(ch, d) {
 
 function wpSetup() {
   const isOp = () => !!control && !control.isDestroyed() && /\/index\.html$/i.test(new URL(control.webContents.getURL() || 'file:///x').pathname);
+  tab.setup({ hostOk: (req) => team.hostOk(req), ver: app.getVersion(), name: devName, on: () => wp.hostOn() });
   wp.setup({
     name: devName,
+    originOk: (req) => tab.originOk(req), // планшет (tab/) с этого же адреса — можно из браузера
     profile: () => profiles.active(),
     ips: rmIps,
     port: () => rmPort,
@@ -3167,6 +3198,8 @@ function wpSetup() {
     peer: (on) => libSharedSet(on),
     // B сменил показ — окну A (оно продолжает с того же места и видит, что на экране)
     live: (s) => controlSend0('wp:live', s),
+    // B нажал в проигрывателе — исполняет окно A (музыка звучит в зале)
+    mu: (x) => controlSend0('wp:mu', x),
     lsRead: () => { try { return JSON.parse(fs.readFileSync(lsBackupFile(), 'utf8')); } catch { return null; } },
     lsWrite: (data) => {
       try {
@@ -3205,6 +3238,7 @@ function wpSetup() {
   ipcMain.handle('wp:find', () => wp.discover(1500)); // B: компьютеры A в сети
   ipcMain.handle('wp:show', () => wp.takeShow()); // R5: окно оператора загрузилось — что на экране (один раз)
   ipcMain.on('wp:showPut', (_e, x) => wp.showPut(x)); // R5: B — свежий снимок показа на A
+  ipcMain.on('wp:muPut', (_e, x) => wp.muPut(x)); // музыка: B — команда проигрывателю A, A — что играет (music.js)
   ipcMain.handle('wp:watchStop', () => wp.watchStop()); // R5: перестать смотреть экран A
   ipcMain.handle('wp:forget', (_e, id) => wp.hostForget(String(id || ''))); // A: забыть запомненный компьютер
   ipcMain.handle('wp:flushed', (_e, r) => { if (wpFlushWait) wpFlushWait(r); return true; });
@@ -3246,7 +3280,8 @@ const rmGrant = (t) => rmState.grants.find((g) => g.token === String(t || '')) |
 function rmIps() {
   const out = [];
   for (const list of Object.values(os.networkInterfaces())) {
-    for (const a of list || []) if (a && a.family === 'IPv4' && !a.internal) out.push(a.address);
+    // 169.254… — адаптер без сети (Windows выдал адрес сам): телефон по нему не подключится
+    for (const a of list || []) if (a && a.family === 'IPv4' && !a.internal && !/^169\.254\./.test(a.address)) out.push(a.address);
   }
   // Домашние сети (192.168…, 10…) — первыми
   return out.sort((a, b) => (/^(192\.168|10\.)/.test(b) ? 1 : 0) - (/^(192\.168|10\.)/.test(a) ? 1 : 0));
@@ -3291,6 +3326,7 @@ const rmWant = () => { if (rmState.grants.length || team.on() || wp.hostOn()) rm
 function rmView(g) {
   return {
     rev: rmRev, name: g.name, show: !!g.show, edit: !!g.edit, live: g.live || null, other: !!g.other, frozen: !!frozen,
+    draw: !!g.draw, view: g.view || null, ink: Number(g.ink) || 0, zoomMs: Number(g.zoomMs) || 1000, // режим «Рисовать»
     aspect: rmState.size.W / rmState.size.H || 16 / 9,
     slides: g.slides.map((s) => ({ id: s.id, k: s.k, label: s.label || '', text: s.text || '', v: s.v })),
   };
@@ -3312,6 +3348,7 @@ function rmHandle(req, res) {
   }
   const u = new URL(req.url, 'http://x');
   if (team.route(req, res, u)) return; // приложение группы: /app/… (teamsrv.js)
+  if (tab.route(req, res, u)) return; // приложение для планшета: /tab/… (tabsrv.js)
   if (wp.serveFile(req, res, u)) return; // файл этого компьютера для управляющего (workplace.js, wpfiles.js)
   const t = u.searchParams.get('t');
   const m = /^\/r\/([0-9a-z]+)\/?$/.exec(u.pathname);
@@ -3338,9 +3375,11 @@ function rmHandle(req, res) {
   }
   if (u.pathname === '/api/live') {
     rmMirrorUsed = Date.now();
-    rmMirrorOpen();
+    const big = u.searchParams.get('big') === '1'; // режим «Рисовать» на телефоне: картинка крупнее и чаще
+    rmMirrorOpen(big);
     let img = rmMirrorFrame;
-    if (img && !img.isEmpty() && img.getSize().width > 480) img = img.resize({ width: 480 }); // зеркало открыто крупным для пульта оператора
+    const mw = big ? 960 : 480;
+    if (img && !img.isEmpty() && img.getSize().width > mw) img = img.resize({ width: mw }); // зеркало открыто крупным для пульта оператора
     return img && !img.isEmpty() ? rmSend(res, 200, 'image/jpeg', img.toJPEG(70)) : rmSend(res, 204, 'image/jpeg', '');
   }
   if (u.pathname === '/api/cmd' && req.method === 'POST') {
@@ -3358,8 +3397,14 @@ function rmHandle(req, res) {
       }
       const okShow = g.show && ['show', 'next', 'prev', 'clear'].includes(cmd);
       const okEdit = g.edit && cmd === 'edit' && typeof msg.text === 'string';
-      if (!okShow && !okEdit) return rmJson(res, { ok: false, error: uiT('Нет доступа') });
-      if (control && !control.isDestroyed()) control.webContents.send('remote:cmd', { token: g.token, cmd, sid: String(msg.sid || ''), text: okEdit ? msg.text.slice(0, 20000) : undefined });
+      const okDraw = g.draw && ['ink', 'view'].includes(cmd); // «Рисовать»: ручка, маркер, крупный план (remote.js: rmDraw)
+      if (!okShow && !okEdit && !okDraw) return rmJson(res, { ok: false, error: uiT('Нет доступа') });
+      if (okDraw && !g.live) return rmJson(res, { ok: false, error: uiT('Сначала покажите на экране слайд своей презентации') });
+      if (control && !control.isDestroyed()) {
+        control.webContents.send('remote:cmd', okDraw
+          ? { token: g.token, cmd, op: String(msg.op || ''), shape: msg.shape && typeof msg.shape === 'object' ? msg.shape : null, v: msg.v && typeof msg.v === 'object' ? msg.v : null }
+          : { token: g.token, cmd, sid: String(msg.sid || ''), text: okEdit ? msg.text.slice(0, 20000) : undefined });
+      }
       rmJson(res, { ok: true });
     });
     return;
@@ -3670,7 +3715,7 @@ async function rmFw() {
 }
 ipcMain.handle('remote:fw', () => rmFw());
 ipcMain.handle('remote:fwFix', async () => {
-  const inner = `Remove-NetFirewallRule -DisplayName '${RM_FW}' -ErrorAction SilentlyContinue; New-NetFirewallRule -DisplayName '${RM_FW}' -Direction Inbound -Protocol TCP -LocalPort '${RM_PORT}-${RM_PORT + 20}','${team.port()}' -Action Allow -Profile Any | Out-Null`;
+  const inner = `Remove-NetFirewallRule -DisplayName '${RM_FW}' -ErrorAction SilentlyContinue; New-NetFirewallRule -DisplayName '${RM_FW}' -Direction Inbound -Protocol TCP -LocalPort '${RM_PORT}-${RM_PORT + 20}','${team.port()}' -Action Allow -Profile Any | Out-Null; New-NetFirewallRule -DisplayName '${RM_FW}' -Direction Inbound -Protocol UDP -LocalPort '8097','8099' -Action Allow -Profile Any | Out-Null`; // UDP — поиск компьютеров в сети (teampeers.js, workplace.js)
   const enc = Buffer.from(inner, 'utf16le').toString('base64');
   await rmPs(`try { Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '-NoProfile','-EncodedCommand','${enc}' } catch {}`);
   return rmFw();

@@ -245,13 +245,25 @@ const Store = (() => {
 
   /* ----- Связь с программой ----- */
 
-  // Ошибка: e.code — 'net' (нет связи), 'auth' (ключ отозван), 'off' (приостановлен), 'closed' (доступ выключен), …
+  /* Какой компьютер (29.11). Телефон открыт по адресу одного компьютера, а работать может с другим из той же сети:
+     запросы идут через первый (teampeers.js) — /pc/<sid>/api/v1/…, /pc/<sid>/ws. Адрес приложения не меняется, так что песни,
+     пометки и установленное приложение остаются. pc = null — тот, что по адресу; выбор — localStorage mps.pc { sid, name } */
+  let pc = null;
+  try { pc = JSON.parse(localStorage.getItem('mps.pc') || 'null'); } catch { pc = null; }
+  if (!pc || !/^[0-9a-f]{12}$/.test(String(pc.sid))) pc = null;
+  const base = () => (pc ? '/pc/' + pc.sid : '');
+  function setPc(p) {
+    pc = p && /^[0-9a-f]{12}$/.test(String(p.sid)) ? { sid: p.sid, name: String(p.name || '').slice(0, 60) } : null;
+    try { if (pc) localStorage.setItem('mps.pc', JSON.stringify(pc)); else localStorage.removeItem('mps.pc'); } catch { /* приватный режим — до перезапуска */ }
+  }
+
+  // Ошибка: e.code — 'net' (нет связи), 'auth' (ключ отозван), 'off' (приостановлен), 'closed' (доступ выключен), 'pc' (выбранного компьютера нет в сети), …
   async function api(p, { method = 'GET', body, timeout = 15000 } = {}) {
     const ac = new AbortController();
     const tm = setTimeout(() => ac.abort(), timeout);
     let r;
     try {
-      r = await fetch('/api/v1' + p, {
+      r = await fetch(base() + '/api/v1' + p, {
         method, cache: 'no-store', signal: ac.signal, body: body ? JSON.stringify(body) : undefined,
         headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       });
@@ -391,7 +403,9 @@ const Store = (() => {
 
   return {
     open, load, getMeta, setMeta, delMeta, getRec, putRec, delRec, allRec, allKeys, saveAuth, saveMe, forget, dropAuth, api, sync, resync, indexAll, search,
-    switchTo, serverId, knows, did, mySync, lsTouch,
+    switchTo, serverId, knows, did, mySync, lsTouch, setPc,
+    get pc() { return pc; },
+    get base() { return base(); },
     songs, norm,
     set onMy(f) { onMy = f; },
     set onMyLocal(f) { onMyLocal = f; },

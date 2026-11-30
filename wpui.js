@@ -60,6 +60,26 @@
     Eco.sync();
   }
 
+  // Адрес приложения для планшета (tabsrv.js): https группы, если есть сертификат (тогда ставится как приложение и на
+  // Android), иначе — простой адрес по Wi-Fi
+  let tabTeam = '';
+  let tabShown = '';
+  function tabLink(h) {
+    const box = $('wpTabBox');
+    if (!box) return;
+    const ip = (h.ips || [])[0];
+    const url = tabTeam || (ip && h.port ? 'http://' + ip + ':' + h.port + '/tab/' : '');
+    box.hidden = !url;
+    if (!url || url === tabShown) return;
+    tabShown = url;
+    $('wpTabUrl').textContent = url;
+    try { $('wpTabQr').innerHTML = typeof QR !== 'undefined' ? QR.svg(url) : ''; } catch { $('wpTabQr').innerHTML = ''; }
+  }
+  if (window.api.teamInfo) {
+    const teamUrl = (n) => { const u = n && n.url ? String(n.url).replace(/\/app\/$/, '/tab/') : ''; if (u !== tabTeam) { tabTeam = u; if (st) render(st); } };
+    window.api.teamInfo().then(teamUrl).catch(() => {});
+    if (window.api.onTeamInfo) window.api.onTeamInfo(teamUrl);
+  }
   const addrs = (h) => (h.port ? (h.ips.length ? h.ips : ['127.0.0.1']).map((ip) => ip + ':' + h.port) : []);
   const fmtCode = (c) => (c ? c.slice(0, 3) + ' ' + c.slice(3) : '—');
 
@@ -76,7 +96,8 @@
       const list = addrs(h);
       $('wpAddr').textContent = list.length ? list.join(', ') : 'сервер запускается…';
       $('wpCode').textContent = fmtCode(h.code);
-      $('wpHostState').textContent = h.peer ? (h.peer.lostUntil ? 'Связь с «' + h.peer.name + '» прервалась — жду переподключения до ' + tm(h.peer.lostUntil) : 'Вместе с вами управляет: «' + h.peer.name + '» (' + h.peer.ip + '). Правки обоих окон сводятся: если одно и то же изменили оба — остаётся то, что успели раньше.') : h.taking ? 'Подключаю…' : 'Никто не подключён. Код одноразовый: после входа появится новый.';
+      tabLink(h);
+      $('wpHostState').textContent = h.peer ? (h.peer.lostUntil ? 'Связь с «' + h.peer.name + '» прервалась — жду переподключения до ' + tm(h.peer.lostUntil) : (h.peer.kind === 'tablet' ? 'Вместе с вами управляет планшет: «' : 'Вместе с вами управляет: «') + h.peer.name + '» (' + h.peer.ip + '). Правки обоих окон сводятся: если одно и то же изменили оба — остаётся то, что успели раньше.') : h.taking ? 'Подключаю…' : 'Никто не подключён. Код одноразовый: после входа появится новый.';
       $('wpTakeRow').hidden = !h.peer;
       renderTrust(h);
       const ws = h.watchers || [];

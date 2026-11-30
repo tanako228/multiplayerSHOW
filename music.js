@@ -15,6 +15,24 @@ let dragSrc = null;       // { list, i, songs } — какие песни тян
 let auLoaded = false;     // слой «Аудио» занят: песня включена (играет или на паузе); «Стоп» и конец списка его освобождают
 const SONGS = 'text/x-cp-songs';
 
+/* Удалённый режим (workplace.js): музыка звучит только на компьютере A — в зале. Окно B — пульт его проигрывателя:
+   команды уходят на A (wpMuPut → wp:mu), A присылает, что играет ({ s }); своё audio окна B молчит.
+   muMedia() — то, что показывает проигрыватель: у A (и без удалённого режима) — audio, у B — снимок с A */
+let muR = null;           // B: что играет на A { list, i, loaded, paused, t, d, at, vol, mute, au }
+const muRemote = () => !!(window.wpIsClient && window.wpIsClient()) && !!window.api.wpMuPut;
+const muSend = (x) => { try { window.api.wpMuPut(x); } catch { /* не клонируется — пропускаем */ } };
+const muProxy = {
+  get src() { return muR && muR.loaded ? 'wp' : ''; },
+  get paused() { return !muR || !muR.loaded || !!muR.paused; },
+  get duration() { return muR && Number.isFinite(muR.d) ? muR.d : NaN; },
+  get currentTime() {
+    if (!muR) return 0;
+    const t = (muR.t || 0) + (this.paused ? 0 : (Date.now() - muR.at) / 1000);
+    return Number.isFinite(muR.d) ? Math.min(t, muR.d) : t;
+  },
+};
+const muMedia = () => (muRemote() ? muProxy : audio);
+
 function loadMusicLists() {
   try {
     const v = JSON.parse(localStorage.getItem('cp.musicLists') || '[]');
@@ -211,13 +229,14 @@ function songRow(song, list, i, kind) {
 let rowsKey = '';
 function updateMusicRows(force) {
   const s = curSong();
-  const key = s ? s.url + (audio.paused ? '|p' : '|') : '';
+  const pz = muMedia().paused;
+  const key = s ? s.url + (pz ? '|p' : '|') : '';
   if (!force && key === rowsKey) return;
   rowsKey = key;
   document.querySelectorAll('#musicView .row[data-url]').forEach((r) => {
     const on = !!s && r.dataset.url === s.url;
     r.classList.toggle('playing', on);
-    r.querySelector('.ic').textContent = on ? (audio.paused ? '❚❚' : '▶') : '♪';
+    r.querySelector('.ic').textContent = on ? (pz ? '❚❚' : '▶') : '♪';
   });
 }
 
@@ -327,6 +346,7 @@ $('muFilter').addEventListener('input', renderMuSongs);
 
 // Громкость = ползунок × плавность (в квадрате — на слух ровнее) × громкость слоя «Аудио»; слой скрыт — тишина
 function applyVol() {
+  if (muRemote()) { audio.volume = 0; muAuPush(); return; } // звук — на A
   const au = typeof auLayer === 'function' ? auLayer() : {};
   const lv = au.volume != null ? au.volume : 1;
   audio.volume = settings.musicMute || au.hidden ? 0 : Math.max(0, Math.min(1, settings.musicVol * gain * gain * lv));
@@ -352,6 +372,7 @@ function fadeTo(target, ms) {
 
 async function playTrack(i, list = playList || tracks) {
   if (!list || i < 0 || i >= list.length) return;
+  if (muRemote()) { muSend({ c: 'play', i, list: list.map((s) => ({ type: 'audio', name: s.name, path: s.path, url: s.url })) }); return; }
   const token = ++playToken;
   const song = list[i];
   // Сначала плавно гасим то, что играет
@@ -377,6 +398,7 @@ async function playTrack(i, list = playList || tracks) {
 }
 
 async function stopMusic() {
+  if (muRemote()) { muSend({ c: 'stop' }); return; }
   const token = ++playToken;
   if (!audio.paused && settings.fadeOut > 0) {
     await fadeTo(0, settings.fadeOut * 1000);
@@ -392,11 +414,13 @@ async function stopMusic() {
 
 // Пауза ↔ дальше (кнопка проигрывателя и слоя «Аудио»); ничего не включено — первая песня списка
 function musicToggle() {
+  if (muRemote()) { muSend({ c: 'toggle' }); return; }
   if (!audio.src || !curSong()) { musicStep(1); return; }
   if (audio.paused) { auLoaded = true; gain = 1; applyVol(); audio.play().catch(() => {}); } else pauseMusic();
 }
 
 function pauseMusic() {
+  if (muRemote()) { muSend({ c: 'pause' }); return; }
   playToken += 1;
   clearInterval(fadeTimer);
   audio.pause();
@@ -407,6 +431,7 @@ function pauseMusic() {
 
 // Предыдущая / следующая песня того списка, что играет (или очереди)
 function musicStep(d) {
+  if (muRemote()) { muSend({ c: 'step', d: d < 0 ? -1 : 1 }); return; }
   const list = playList || tracks;
   if (!list.length) { flashStatus('Нет песен: выберите песню в папке или плейлисте'); return; }
   if (d < 0 && curTrack >= 0 && audio.currentTime > 3) { audio.currentTime = 0; return; } // как в плеерах: сначала к началу песни
@@ -453,7 +478,7 @@ function playerMode() {
   const hasVideo = !!pv && pv.isConnected;
   const hasAudio = !!curSong();
   if (hasVideo && hasAudio) return 'audio';
-  if (hasVideo && (lastPlayed === 'video' || !hasAudio || audio.paused)) return 'video';
+  if (hasVideo && (lastPlayed === 'video' || !hasAudio || muMedia().paused)) return 'video';
   return hasAudio ? 'audio' : hasVideo ? 'video' : '';
 }
 
@@ -464,7 +489,20 @@ function videoCtl(cmd, value) {
   if (cmd === 'pause') pv.pause();
   if (cmd === 'seek') pv.currentTime = value;
   if (cmd === 'volume') { videoVol = settings.videoVol = value; sendVideoAudio(); } // с учётом Mute
-  else window.api.videoCtl({ cmd, value });
+  else {
+    window.api.videoCtl({ cmd, value });
+    // Удалённый режим: видео в «Предпросмотре» другого окна (A или B) — так же (на экраны его уже отправили)
+    if (window.api.wpMuPut && (muRemote() || (window.wpHasPeer && window.wpHasPeer()))) muSend({ vc: cmd, t: cmd === 'seek' ? value : pv.currentTime });
+  }
+  updateAudioUi();
+}
+// Другое окно нажало в проигрывателе видео — только своё видео в «Предпросмотре»
+function muVideo(x) {
+  if (!pv) return;
+  const t = Number(x.t);
+  if (Number.isFinite(t) && Math.abs(pv.currentTime - t) > 0.5) pv.currentTime = t;
+  if (x.vc === 'play') pv.play().catch(() => {});
+  if (x.vc === 'pause') pv.pause();
   updateAudioUi();
 }
 
@@ -491,7 +529,7 @@ function updateAudioUi() {
   updateMusicRows();
   const mode = playerMode();
   const box = $('player');
-  const m = mode === 'video' ? pv : mode === 'audio' ? audio : null;
+  const m = mode === 'video' ? pv : mode === 'audio' ? muMedia() : null;
   box.classList.toggle('video', mode === 'video');
   box.classList.toggle('audio', mode === 'audio');
   box.classList.toggle('idle', !m || m.paused);
@@ -518,10 +556,11 @@ function updateAudioUi() {
   $('player').classList.toggle('muted', !!muted);
   updateVideoPlayer();
   auSync();
+  muPush();
 }
 
 // Слой «Аудио» (layers.js): в нём — включённая песня; панель слоёв перерисовываем, только когда это меняется
-const auState = () => { const s = curSong(); return auLoaded && s && audio.src ? { label: s.name, paused: audio.paused } : null; };
+const auState = () => { const s = curSong(); const m = muMedia(); return auLoaded && s && m.src ? { label: s.name, paused: m.paused } : null; };
 let auKey = null;
 function auSync() {
   const x = auState();
@@ -571,7 +610,7 @@ $('vMute').addEventListener('click', () => {
 
 // Mute: выключить/включить звук того, что в проигрывателе (видео — на выводе, музыка — здесь); громкость не теряется
 $('muteBtn').addEventListener('click', () => {
-  if (playerMode() === 'audio') { settings.musicMute = !settings.musicMute; applyVol(); }
+  if (playerMode() === 'audio') { settings.musicMute = !settings.musicMute; applyVol(); if (muRemote()) muSend({ c: 'mute', on: settings.musicMute }); }
   else { settings.videoMute = !settings.videoMute; sendVideoAudio(); flashStatus(settings.videoMute ? 'Звук видео выключен' : 'Звук видео включён'); }
   saveSettings();
   updateAudioUi();
@@ -596,15 +635,20 @@ $('muPick').addEventListener('click', (e) => {
   showMenu({ clientX: r.left, clientY: r.bottom + 4 }, list.map((s, i) => ({ label: (list === playList && i === curTrack ? '▶ ' : '') + s.name, fn: () => playTrack(i, list) })));
 });
 $('seek').addEventListener('input', (e) => {
-  const m = playerMode() === 'video' ? pv : audio;
+  const m = playerMode() === 'video' ? pv : muMedia();
   if (!m || !Number.isFinite(m.duration)) return;
   const t = (m.duration * e.target.value) / 1000;
-  if (m === pv) videoCtl('seek', t); else audio.currentTime = t;
+  if (m === pv) videoCtl('seek', t);
+  else if (m === muProxy) { muR.t = t; muR.at = Date.now(); muSend({ c: 'seek', t }); }
+  else audio.currentTime = t;
 });
 $('volume').addEventListener('input', (e) => {
   // Двинули громкость — Mute снимается
   if (playerMode() === 'video') { settings.videoMute = false; videoCtl('volume', e.target.value / 100); }
-  else { settings.musicMute = false; settings.musicVol = e.target.value / 100; applyVol(); updateAudioUi(); }
+  else {
+    settings.musicMute = false; settings.musicVol = e.target.value / 100; applyVol(); updateAudioUi();
+    if (muRemote()) muSend({ c: 'vol', v: settings.musicVol });
+  }
 });
 $('volume').addEventListener('change', saveSettings);
 // Колесо мыши над громкостью — ±5 % (быстрее, чем ловить ручку); сохраняем, когда колесо остановилось
@@ -616,6 +660,121 @@ $('volume').addEventListener('wheel', (e) => {
   v.dispatchEvent(new Event('input', { bubbles: true }));
   clearTimeout(volWheelT); volWheelT = setTimeout(saveSettings, 400);
 }, { passive: false });
+
+/* ----- Удалённый режим: A исполняет команды окна B и сообщает ему, что играет ----- */
+
+// A: снимок проигрывателя окну B — сразу, если что-то поменялось, иначе (идёт время) не чаще раза в 1,5 с
+let muPushKey = '', muPushAt = 0, muPushList = null;
+function muPush(force) {
+  if (muRemote() || !(window.wpHasPeer && window.wpHasPeer()) || !window.api.wpMuPut) return;
+  const s = curSong();
+  const au = typeof auLayer === 'function' ? auLayer() : {};
+  const list = playList || [];
+  const lk = list.map((x) => x.url).join('\n');
+  const st = {
+    i: curTrack, loaded: !!(auLoaded && s && audio.src), paused: audio.paused, t: audio.currentTime || 0, d: audio.duration,
+    vol: settings.musicVol, mute: !!settings.musicMute, au: { hidden: !!au.hidden, volume: au.volume != null ? au.volume : 1 },
+  };
+  const key = JSON.stringify([lk.length, s && s.url, st.i, st.loaded, st.paused, st.vol, st.mute, st.au, Number.isFinite(st.d) ? Math.round(st.d) : 0]);
+  const now = Date.now();
+  if (!force && key === muPushKey && now - muPushAt < 1500) return;
+  if (force || lk !== muPushList) { st.list = list.map((x) => ({ type: 'audio', name: x.name, path: x.path, url: x.url })); muPushList = lk; }
+  muPushKey = key;
+  muPushAt = now;
+  muSend({ s: st });
+}
+
+// Список с B — тот же, что у A (очередь, плейлист, играющий), — играем по нему: «дальше» пойдёт по тому же списку
+function muListOf(L) {
+  const same = (a) => Array.isArray(a) && a.length === L.length && a.every((x, k) => x && x.url === L[k].url);
+  if (same(playList)) return playList;
+  if (same(tracks)) return tracks;
+  const ml = musicLists.find((l) => same(l.tracks));
+  return ml ? ml.tracks : L;
+}
+
+// B: громкость или тишина слоя «Аудио» поменялись здесь — на A
+let muAuKey = '';
+function muAuPush() {
+  const au = typeof auLayer === 'function' ? auLayer() : {};
+  const k = JSON.stringify([!!au.hidden, au.volume != null ? au.volume : 1]);
+  if (k === muAuKey) return;
+  muAuKey = k;
+  if (muR) muSend({ c: 'au', hidden: !!au.hidden, volume: au.volume != null ? au.volume : 1 });
+}
+
+// B: снимок с A — проигрыватель, слой «Аудио» и подсветка песен показывают его
+function muTake(st) {
+  const prev = muR;
+  muR = { ...(prev || {}), ...st, at: Date.now() };
+  const L = Array.isArray(muR.list) ? muR.list : [];
+  if (!playList || playList.length !== L.length || playList.some((x, k) => x.url !== L[k].url)) playList = L;
+  curTrack = typeof muR.i === 'number' ? muR.i : -1;
+  auLoaded = !!muR.loaded;
+  if (typeof muR.vol === 'number') settings.musicVol = muR.vol;
+  settings.musicMute = !!muR.mute;
+  if (muR.au && typeof auLayer === 'function') {
+    const au = auLayer();
+    au.hidden = !!muR.au.hidden;
+    au.volume = muR.au.volume;
+    muAuKey = JSON.stringify([au.hidden, au.volume != null ? au.volume : 1]);
+  }
+  if (muR.loaded && !muR.paused && (!prev || prev.paused || !prev.loaded)) lastPlayed = 'audio';
+  updateAudioUi();
+}
+
+function muDo(x) {
+  if (!x || typeof x !== 'object') return;
+  if (x.vc) { muVideo(x); return; }
+  if (x.s) { if (muRemote()) muTake(x.s); return; }
+  if (muRemote()) return; // команды исполняет только A
+  const num = (v, a, b) => Math.max(a, Math.min(b, Number(v) || 0));
+  switch (x.c) {
+    case 'get': break;
+    case 'play': {
+      const L = Array.isArray(x.list) ? x.list.filter((s) => s && typeof s.url === 'string').map((s) => ({ type: 'audio', name: String(s.name || ''), path: s.path, url: s.url })) : [];
+      if (L.length) playTrack(num(x.i, 0, L.length - 1), muListOf(L));
+      break;
+    }
+    case 'toggle': musicToggle(); break;
+    case 'pause': pauseMusic(); break;
+    case 'stop': stopMusic(); break;
+    case 'step': musicStep(Number(x.d) < 0 ? -1 : 1); break;
+    case 'seek': if (audio.src && Number.isFinite(audio.duration)) audio.currentTime = num(x.t, 0, audio.duration); break;
+    case 'vol': settings.musicMute = false; settings.musicVol = num(x.v, 0, 1); applyVol(); saveSettings(); break;
+    case 'mute': settings.musicMute = !!x.on; applyVol(); saveSettings(); break;
+    case 'au': {
+      if (typeof auLayer !== 'function') break;
+      const au = auLayer();
+      au.hidden = !!x.hidden;
+      au.volume = num(x.volume, 0, 1);
+      applyVol(); saveSettings();
+      if (typeof renderLayers === 'function') renderLayers();
+      break;
+    }
+    default: return;
+  }
+  updateAudioUi();
+  muPush(true);
+}
+if (window.api.onWpMu) window.api.onWpMu(muDo);
+
+// Раз в 0,5 с: B — своё audio молчит, время песни идёт, снимок спрашивается у A; A — B только что подключился
+let muPeer = false, muAskAt = 0;
+setInterval(() => {
+  if (muRemote()) {
+    if (!audio.paused) { playToken += 1; clearInterval(fadeTimer); audio.pause(); }
+    const now = Date.now();
+    // Список песен приходит не с каждым снимком — пока его нет, спросить полный
+    if ((!muR || !muR.list) && now - muAskAt > 3000) { muAskAt = now; muSend({ c: 'get' }); }
+    if (muR && muR.loaded && !muR.paused) updateAudioUi();
+    return;
+  }
+  if (muR) { muR = null; playList = null; curTrack = -1; auLoaded = false; updateAudioUi(); } // связь оборвалась или отключились
+  const peer = !!(window.wpHasPeer && window.wpHasPeer());
+  if (peer && !muPeer) muPush(true);
+  muPeer = peer;
+}, 500);
 
 applyVol();
 renderTracks();
