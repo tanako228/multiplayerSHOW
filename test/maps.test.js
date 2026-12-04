@@ -77,9 +77,9 @@ test('куда смотрит карта: панель справа сужает
 
 // ----- Нейросеть: инструкция, разбор ответа, расстановка по координатам (mapsai.js) -----
 const MapsAI = require('../mapsai.js');
-const { skillFromMd } = require('../промпты/карты-синхронизация.js');
+const { skillFromMd } = require('../prompts/maps-sync.js');
 
-test('инструкция в mapsai.js совпадает с промпты/ПРОМПТ-КАРТЫ.md', () => {
+test('инструкция в mapsai.js совпадает с prompts/PROMPT-MAPS.md', () => {
   assert.equal(MapsAI.SKILL, skillFromMd());
   assert.match(MapsAI.prompt('pt', 'Вифлеем', 'Палестина'), /ЗАПРОС: карточка места «Вифлеем» \(для карты «Палестина»\)/);
   assert.match(MapsAI.prompt('list', 'Путешествия Павла'), /places/);

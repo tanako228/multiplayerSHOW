@@ -4,7 +4,7 @@
   "version": 1,
   "preset": {
     "id": "monoOrange",
-    "name": "Тема Mono (чёрный, оранжевый, серый)",
+    "name": "Theme Mono (black, orange, gray)",
     "date": 1794096000000,
     "settings": {
       "uiTheme": "monoDeep",

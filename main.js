@@ -100,6 +100,7 @@ if (!app.requestSingleInstanceLock()) app.exit(0);
 let closingHidden = false; // «Закрыть» нажато, окна скрыты, идёт последнее сохранение (app:closing)
 let relaunchAfter = false; // в это время программу запустили снова — открыть её после выхода
 let updWillInstall = () => false; // после выхода ставится обновление (задаётся в блоке обновлений)
+let updCancel = () => {};         // не ставить скачанное обновление при выходе (перед «Удалить все данные»)
 app.on('second-instance', () => {
   if (!control || control.isDestroyed()) return;
   if (closingHidden) { relaunchAfter = true; return; }
@@ -1598,6 +1599,33 @@ app.whenReady().then(() => {
 
   ipcMain.handle('data:open', () => shell.openPath(app.getPath('userData')));
   ipcMain.handle('data:path', () => app.getPath('userData'));
+  /* «Удалить все данные программы» (wipe.js): уборщик — тот же исполняемый файл в режиме Node — ждёт выхода
+     программы и стирает папку данных, ссылку со старым именем, кэш обновлений (и на Mac — кэши/настройки в Library).
+     Программа закрывается без сохранения: всё равно всё стирается. MPS_WIPE_DRY=1 — только вернуть список (проверка) */
+  ipcMain.handle('data:wipe', () => {
+    const wipe = require('./wipe.js');
+    // проверка на копии (MPS_APPDATA / MPS_USER_DATA): настоящие %APPDATA% и %LOCALAPPDATA% не трогаем
+    const test = process.env.MPS_APPDATA || process.env.MPS_USER_DATA;
+    const appData = test ? (process.env.MPS_APPDATA || path.dirname(app.getPath('userData'))) : app.getPath('appData');
+    const o = { userData: app.getPath('userData'), appData, localAppData: test ? appData : process.env.LOCALAPPDATA,
+      home: test ? appData : os.homedir(), platform: process.platform, appId: 'org.multiplayershow.app', productName: 'multiplayerSHOW', pkgName: 'mp-show' };
+    const paths = wipe.targets(o).filter((p) => wipe.safe(p, o));
+    if (process.env.MPS_WIPE_DRY) return { ok: true, dry: true, paths };
+    try {
+      const ch = require('child_process').spawn(process.execPath, ['-e', wipe.helperCode()], {
+        detached: true, stdio: 'ignore', windowsHide: true,
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', MPS_WIPE: JSON.stringify({ pid: process.pid, paths, log: process.env.MPS_WIPE_LOG }) },
+      });
+      ch.unref();
+    } catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
+    updCancel();
+    relaunchAfter = false;
+    setTimeout(() => {
+      for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.destroy();
+      app.quit();
+    }, 150);
+    return { ok: true, paths };
+  });
   ipcMain.handle('app:version', () => app.getVersion());
   // Громкость Windows (кнопки громкости планшета «MP Планшет»): sysvol.js — фоновый PowerShell с Core Audio
   ipcMain.handle('sys:volume', (_e, op, n) => (op === 'step' ? sysvol.step(n) : op === 'set' ? sysvol.set(n) : op === 'mute' ? sysvol.mute() : sysvol.get()));
@@ -1618,6 +1646,7 @@ app.whenReady().then(() => {
   let upd = { state: app.isPackaged ? '' : 'dev' };
   let au = null;
   updWillInstall = () => !!(au && au.autoInstallOnAppQuit);
+  updCancel = () => { if (au) au.autoInstallOnAppQuit = false; };
   let updAuto = false;     // из настроек окна
   let updWanted = false;   // человек сам нажал «Скачать и установить»
   const updErr = (err) => String((err && err.message) || err || 'ошибка').split('\n')[0].slice(0, 300);

@@ -1336,7 +1336,7 @@ $('mpStReplay').addEventListener('click', mpStudioReplay);
 $('mpStOut').addEventListener('click', () => { if (mpStL && mpStL._mpC) mpShow(mpStL._mpC.tgt); });
 $('mpStClose').addEventListener('click', () => mpStudio(false));
 
-/* ----- Нейросеть: промпт (mapsai.js ← промпты/ПРОМПТ-КАРТЫ.md) и ответ — JSON в окне #mpAiDlg.
+/* ----- Нейросеть: промпт (mapsai.js ← prompts/PROMPT-MAPS.md) и ответ — JSON в окне #mpAiDlg.
    Для точки — её карточка; для карты — все места по теме карты (новые точки ставятся по координатам, если на карте
    есть две-три точки с координатами, поставленные вручную; иначе — в кучку в центре, с меткой auto) ----- */
 let mpAiFor = null; // { map, pt } — куда вставлять ответ (pt нет — список мест для карты)

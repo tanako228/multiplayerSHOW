@@ -165,6 +165,7 @@ contextBridge.exposeInMainWorld('api', {
   onCloudProgress: (cb) => on('cloud:progress', cb),
   dataOpen: () => ipcRenderer.invoke('data:open'),
   dataPath: () => ipcRenderer.invoke('data:path'),
+  dataWipe: () => ipcRenderer.invoke('data:wipe'),
   appVersion: () => ipcRenderer.invoke('app:version'),
   // Производительность (perf.js): { mode, lite, ram, cpu, gpu, parts }; режим 'auto' | 'quality' | 'eco'
   perfInfo: () => ipcRenderer.invoke('perf:info'),

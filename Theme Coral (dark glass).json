@@ -4,7 +4,7 @@
   "version": 1,
   "preset": {
     "id": "coralGlass",
-    "name": "Тема Коралл (тёмное стекло)",
+    "name": "Theme Coral (dark glass)",
     "date": 1793923200000,
     "settings": {
       "uiTheme": "graphite",

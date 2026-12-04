@@ -43,7 +43,7 @@ const isLocal = (ch) => LOCAL.has(ch) || ch.startsWith('update:') || ch.startsWi
 // Нельзя с B: смена профиля и восстановление (перезаписывают данные A и перезагружают окно), облако,
 // окна Проводника на A (их никто не видит), выбор папки репозитория
 const BLOCK = new Set(['profile:do', 'cloud:sync', 'cloud:signin', 'cloud:signout', 'cloud:client', 'cloud:pickDir',
-  'repo:restore', 'backup:restore', 'repo:pick', 'repo:open', 'data:open', 'file:reveal', 'repo:reveal']);
+  'repo:restore', 'backup:restore', 'repo:pick', 'repo:open', 'data:open', 'data:wipe', 'file:reveal', 'repo:reveal']);
 const BLOCK_MSG = 'Недоступно при управлении другим компьютером';
 // ipcMain.on, которые B передаёт на A (остальные — свои: копия настроек, язык, перетаскивание, фокус)
 const FWD_ON = new Set(['ndi:close', 'ndi:ack']);

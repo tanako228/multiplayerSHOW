@@ -39,13 +39,14 @@
     "files": [
       "**/*",
       "!dist/**",
+      "!build/**",
       "!test/**",
       "!видео/**",
       "!presets/**",
       "!.claude/**",
       "!*.md",
-      "ИНСТРУКЦИЯ-*.md",
-      "РУКОВОДСТВО.md",
+      "GUIDE-*.md",
+      "GETTING-STARTED.md",
       "!npm",
       "!*.cmd"
     ],
@@ -62,6 +63,7 @@
       "createDesktopShortcut": true,
       "shortcutName": "multiplayerSHOW",
       "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh",
       "artifactName": "multiplayerSHOW-Setup-${version}.${ext}"
     },
     "mac": {

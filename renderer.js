@@ -90,7 +90,7 @@ BINDINGS.forEach(([key, kind, id]) => {
 if (!/^(auto|custom|\d+x\d+)$/.test(String(settings.res))) settings.res = 'auto';
 
 // Заставка от выгорания OLED: настройки — в main.js (там видно, сколько не трогали мышь), «Проверить» — показать сразу
-// Заставок Windows больше нет (владелец: «только встроенные», см. ПОДРОБНО.md) — выбранная раньше 'win:…' становится часами
+// Заставок Windows больше нет (владелец: «только встроенные», см. DEVELOPER-NOTES.md) — выбранная раньше 'win:…' становится часами
 if (String(settings.ssKind || '').startsWith('win:')) { settings.ssKind = 'clock'; if ($('ssKind')) $('ssKind').value = 'clock'; }
 function sendSaver() {
   if (window.api && window.api.saverSet) window.api.saverSet({ on: settings.ssOn, min: settings.ssMin, kind: settings.ssKind });

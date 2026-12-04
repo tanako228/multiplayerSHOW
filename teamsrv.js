@@ -477,7 +477,7 @@ const check = () => runJob('check', async (say) => {
     const locOk = loc.ips.includes(ip);
     if (locOk) add(true, `DNS этой сети (${own.join(', ')}): ${host} → ${ip}`);
     else if (pubOk) add(false, `DNS этой сети (${own.join(', ')}) не отдаёт локальный адрес (${loc.ips.join(', ') || loc.err})`,
-      'Похоже, роутер блокирует ответы с адресами 192.168.x.x / 10.x.x.x (защита от DNS rebinding). Как обойти — ИНСТРУКЦИЯ-ГРУППА.md, раздел «Роутер не пускает».');
+      'Похоже, роутер блокирует ответы с адресами 192.168.x.x / 10.x.x.x (защита от DNS rebinding). Как обойти — GUIDE-TEAM-APP.md, раздел «Роутер не пускает».');
     else add(false, `DNS этой сети (${own.join(', ')}): ${loc.ips.join(', ') || loc.err}`);
   }
   if (!srvPort) add(false, 'Сервер HTTPS не работает' + (srvErr ? ': ' + srvErr : certOk() ? '' : ' — нет сертификата для этого адреса'));
