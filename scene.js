@@ -926,6 +926,13 @@ const Scene = (() => {
   setInterval(tmPaint, 250);
 
   // B — слайд Библии (bibleBoxes): какие переводы в какие окна
+  // «Ровные строки, без своих переносов» (balance 'all'): одиночные переносы внутри куплета — пробелом, текст
+  // перестраивается заново и делится на строки поровну; пустая строка (новый абзац) остаётся
+  function balText(o, t) {
+    if (o.balance !== 'all' || t == null) return t;
+    // одиночный перенос (не рядом с пустой строкой) → пробел
+    return String(t).replace(/\n+/g, (m, i, s) => (m.length === 1 && i > 0 && i + 1 < s.length ? ' ' : m)).replace(/[ \t]{2,}/g, ' ');
+  }
   function buildTextObj(o, c, B, st) {
     let value = null;
     // Таймер: своя привязка поля или поле, выбранное в таймере для этой презентации
@@ -979,8 +986,8 @@ const Scene = (() => {
           tx.append(r);
         }
       }
-    } else if (o.bind === 'content' && !isTm) main.textContent = c.text != null ? c.text : '';
-    else main.textContent = value;
+    } else if (o.bind === 'content' && !isTm) main.textContent = balText(o, c.text != null ? c.text : '');
+    else main.textContent = isTm ? value : balText(o, value);
     if (isTm) { el.dataset.tm = tmId; el.dataset.tmf = o.tmFmt || ''; el._tmText = main; }
 
     tx.style.fontFamily = family(o.font);
@@ -993,6 +1000,8 @@ const Scene = (() => {
     tx.style.lineHeight = String(num(o.lh, 1.25));
     if (num(o.ls, 0)) tx.style.letterSpacing = num(o.ls, 0) + 'em';
     tx.style.textAlign = o.align || 'center';
+    // Балансировка (редактор тем → «Балансировка»): строки примерно одной длины — без «хвоста» из одного-двух слов
+    if (o.balance) tx.style.textWrap = 'balance';
     if (cut) {
       // Вырезанный текст: буквы — дырки в подложке (маска рисуется после подгонки, cutMask), сквозь них видно то, что под слайдом
       tx.style.color = 'transparent';

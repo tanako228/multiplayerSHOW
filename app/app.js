@@ -1539,6 +1539,7 @@ function wire() {
   $('msgText').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMsg($('msgText').value); });
   // Метроном
   $('metroBtn').onclick = openMetro;
+  $('replyBtn').onclick = openReply;
   $('metroBar').onclick = openMetro;
   $('iMetro').onclick = () => { $('sheet').close(); openMetro(); };
   $('mtX').onclick = () => $('metroDlg').close();
@@ -1679,3 +1680,25 @@ function registerSW() {
   Sheets.fromLink();
   renderExt();
 })();
+
+
+/* ----- Ответ оператору (панель «Сцена» в программе, stage.js stReplies) ----- */
+const REPLIES = ['Понял', 'Повтор', 'Нужна пауза', 'Медленнее', 'Быстрее', 'Тише в мониторе', 'Громче в мониторе', 'Готовы'];
+function openReply() {
+  const d = $('replyDlg');
+  const send = async (t) => {
+    t = String(t || '').trim();
+    if (!t) return;
+    try {
+      await Store.api('/stage/reply', { method: 'POST', body: { t } });
+      d.close();
+      toast('Отправлено: ' + t);
+    } catch (e) { toast((e && e.message) || 'Не отправилось — нет связи с программой'); }
+  };
+  $('replyGrid').replaceChildren(...REPLIES.map((t) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => send(t); return b; }));
+  $('replySend').onclick = () => send($('replyOwn').value);
+  $('replyOwn').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); send($('replyOwn').value); } };
+  $('replyX').onclick = () => d.close();
+  $('replyOwn').value = '';
+  d.showModal();
+}

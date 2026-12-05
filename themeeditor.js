@@ -1991,6 +1991,9 @@ function teInspText(fs, o) {
   U.row(b, 'По ширине', U.seg(o, 'align', 'center', [['left', 'glyph:left', 'Слева'], ['center', 'glyph:center', 'По центру'], ['right', 'glyph:right', 'Справа'], ['justify', 'glyph:justify', 'По ширине']]));
   U.row(b, 'По высоте', U.seg(o, 'valign', 'middle', [['top', 'glyph:top', 'Сверху'], ['middle', 'glyph:middle', 'По центру'], ['bottom', 'glyph:bottom', 'Снизу']]));
   U.row(b, 'Межстрочный', U.range(o, 'lh', 1.25, { min: 0.7, max: 3, step: 0.05 }));
+  const bal = U.sel(o, 'balance', '', [['', 'Нет — как переносит текст'], ['lines', 'Ровные строки'], ['all', 'Ровные строки, без своих переносов']]);
+  bal.title = 'Строки примерно одной длины: без последней строки из одного-двух слов. «Без своих переносов» — переносы внутри куплета не учитываются, текст делится на строки заново (пустая строка — по-прежнему новый абзац)';
+  U.row(b, 'Балансировка', bal);
   U.row(b, 'Межбуквенный', U.range(o, 'ls', 0, { min: -10, max: 60, k: 100, step: 1, unit: 'сотые em' }));
   U.row(b, 'Поля внутри', U.range(o, 'pad', 1, { min: 0, max: 10, step: 0.1 }));
 

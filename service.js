@@ -178,9 +178,9 @@ async function svcCheck() {
   const gm = grp('Мониторы и вывод', 'output');
   const ext = displays.filter((x) => !x.here);
   if (displays.length < 2) note(gm, 'bad', 'Подключён только один монитор — выводить в зал некуда. Проверьте кабель проектора/телевизора и «Расширить» в Windows (Win+P).');
-  const md = dispFind(settings.outDisplay, settings.outDisplayKey);
+  const md = mainAssigned(); // не назначен — null: зал не включается
   if (displays.length >= 2) {
-    if (!md) note(gm, 'bad', 'Монитор зала («Основной») не найден. Выберите его: Редактор → Редактор сцен → «Основной».', { text: 'Открыть', fn: () => { d.close(); if (typeof openScreensTab === 'function') openScreensTab(); } });
+    if (!md) note(gm, 'bad', 'Монитор зала («Основной») не назначен или не найден. Выберите его: Редактор → Редактор сцен → «Основной».', { text: 'Открыть', fn: () => { d.close(); if (typeof openScreensTab === 'function') openScreensTab(); } });
     else if (md.here) note(gm, 'bad', `Для зала выбран монитор с окном программы (${escapeHtml(md.label)}). Выберите другой.`);
     else note(gm, 'ok', `Зал: <b>${escapeHtml(md.label)}</b>`);
   }

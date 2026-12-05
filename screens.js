@@ -60,9 +60,20 @@ const SC_ITEMS = {
   vcd: { name: 'Остаток видео', icon: 'video', tip: 'Сколько осталось до конца видео на экране', info: true },
   cap: { name: 'Запись и эфир', icon: 'rec', tip: 'Идёт ли запись и трансляция (отмечает оператор), NDI-выходы', info: true },
   only: { name: 'Только для сцены', icon: 'stage', tip: 'Слайд или файл, который оператор отправил только на сценические экраны', info: true },
+  // Ещё инфоблоки (05.12.2026)
+  arr: { name: 'Схема песни', icon: 'parts', tip: 'Части песни по порядку: К1 → П → К2 → П → Бридж, текущая подсвечена', info: true },
+  songinfo: { name: 'Тональность и темп', icon: 'music', tip: 'Из карточки песни: тональность, темп (BPM), размер — G · 72 BPM · 6/8', info: true },
+  itemtime: { name: 'Сколько идёт пункт', icon: 'timer', tip: 'Секундомер сам начинает с нуля, когда начинается новый пункт плейлиста (песня, проповедь)', info: true },
+  scrip: { name: 'Место Писания', icon: 'bible', tip: 'Стих, который сейчас на экране, и следующее чтение из плейлиста', info: true },
+  mics: { name: 'Микрофоны', icon: 'list', tip: 'Какой микрофон у кого: список пишет оператор в панели «Сцена»', info: true },
+  metro: { name: 'Метроном', icon: 'timer', tip: 'Мигающие точки в темпе песни (поле «Темп» в окне песни); первая доля — ярче', info: true },
+  cue: { name: 'Сигнал оператора', icon: 'message', tip: 'Крупный знак одной кнопкой: «Ещё раз припев», «Заканчиваем», «Тише», «Пауза»… — панель «Сцена»', info: true },
+  lyrics: { name: 'Текст песни целиком', icon: 'text', tip: 'Вся песня столбиком, текущий слайд подсвечен и держится посередине', info: true },
+  sheet: { name: 'Ноты', icon: 'image', tip: 'Лист нот песни (окно песни → «Ноты»); листается сам по месту в песне', info: true },
 };
 const SC_NATIVE = ['screen', 'program', 'cur', 'next', 'media', 'source', 'only']; // у них своё разрешение: обрезка и вписывание
-const SC_TEXTY = ['text', 'clock', 'curText', 'nextText', 'notes', 'opnote', 'msg', 'plist', 'count', 'chords', 'timer', 'countdown', 'vcd', 'cap', 'part', 'queue']; // у них шрифт и цвет текста
+const SC_TEXTY = ['text', 'clock', 'curText', 'nextText', 'notes', 'opnote', 'msg', 'plist', 'count', 'chords', 'timer', 'countdown', 'vcd', 'cap', 'part', 'queue',
+  'arr', 'songinfo', 'itemtime', 'scrip', 'mics', 'metro', 'cue', 'lyrics']; // у них шрифт и цвет текста
 const SC_TRANS = Scene.TRANS; // все переходы — список в scene.js
 // Виды презентаций для блока «Очередь» (stage.js stKindOf)
 const SC_QKINDS = [['song', 'Песни'], ['bible', 'Библия'], ['custom', 'Слайды'], ['deck', 'Презентации'], ['media', 'Фото и видео'], ['audio', 'Музыка']];
@@ -848,7 +859,8 @@ function scMountView() {
   if (scSel.kind === 'screen' && scScreen(scSel.id)) scH = { kind: 'screen', id: scSel.id, h: Compose.mountScreen(view, scSel.id, { preview: true }) };
   // Сцена — как она идёт на выходы: применённый макет в её размере и фоне
   else if (scCurSc()) scH = { kind: 'screen', id: scSceneSid(scCurSc()), h: Compose.mountScreen(view, scSceneSid(scCurSc()), { preview: true }) };
-  else if (scCurScene()) scH = { kind: 'scene', id: scSel.id, h: Compose.mountScene(view, scCurScene(), { preview: true, chain: [], edit: true }) };
+  // «Как в эфире» (scOpt.live): без подсказок и образцов — только настоящие данные, условия «Когда показывать» работают
+  else if (scCurScene()) scH = { kind: 'scene', id: scSel.id, h: Compose.mountScene(view, scCurScene(), { preview: true, chain: [], edit: !scOpt.live }) };
   scLayout();
 }
 function scUpdateView() {
@@ -958,12 +970,18 @@ function scDrawOverlay(snaps) {
     Object.assign(s.style, { left: p, top: p, right: p, bottom: p });
     ov.append(s);
   }
+  const dd = sc.dead || {};
+  if (dd.l || dd.t || dd.r || dd.b) {
+    const z = scDeadRect(sc);
+    const hatch = (x, y, w, h) => { if (w <= 0 || h <= 0) return; const d = scEl('div', 'dead'); Object.assign(d.style, { left: x * k + 'px', top: y * k + 'px', width: w * k + 'px', height: h * k + 'px' }); ov.append(d); };
+    hatch(0, 0, sc.w, z.t); hatch(0, z.b, sc.w, sc.h - z.b); hatch(0, z.t, z.l, z.b - z.t); hatch(z.r, z.t, sc.w - z.r, z.b - z.t);
+  }
   const ids = scSelIds();
   const single = ids.length === 1;
   for (const it of sc.items) {
     if (it.hidden) continue;
     const sel = ids.includes(it.id);
-    const b = scEl('div', 'box' + (sel ? ' sel' : '') + (it.locked ? ' locked' : ''));
+    const b = scEl('div', 'box' + (sel ? ' sel' : '') + (it.locked ? ' locked' : '') + (scInDead(sc, it) ? ' bad' : ''));
     b.style.left = it.x * k + 'px';
     b.style.top = it.y * k + 'px';
     b.style.width = it.w * k + 'px';
@@ -1335,6 +1353,13 @@ function scInfoDefaults(type, sc, fresh) {
   // Часть песни — плашка цветом части; очередь — столбик сбоку
   if (type === 'part') Object.assign(o, { pcol: 'bg', hideEmpty: true }, fresh ? { bold: true, case: 'upper', bg: '#2a3240', bgR: 12, pad: 8 } : {});
   if (type === 'queue') Object.assign(o, { past: 1, ahead: 3, curC: '#ffd84a', title: 'Очередь' }, fresh ? { size: Math.round(sc.h / 18), align: 'left', valign: 'top' } : {});
+  if (type === 'itemtime' && fresh) o.bold = true;
+  if (type === 'mics' && fresh) Object.assign(o, { align: 'left', valign: 'top', title: 'Микрофоны' });
+  if (type === 'cue') Object.assign(o, { blink: true, hideEmpty: true }, fresh ? { bold: true, case: 'upper', bgR: 16, pad: 12 } : {});
+  if (type === 'metro') Object.assign(o, { chordC: '#ffd84a' });
+  // Текст песни целиком — свой размер (не ужимать всю песню), сверху, текущий слайд — цветом
+  if (type === 'lyrics') Object.assign(o, { tfit: 'none', valign: 'top', curC: '#ffd84a', label: true }, fresh ? { size: Math.round(sc.h / 26) } : {});
+  if (type === 'arr') Object.assign(o, { short: false }, fresh ? { size: Math.round(sc.h / 22) } : {});
   return o;
 }
 // Что можно выбрать в «Содержимое → Показывать» у текстового блока: свой текст, часы и все текстовые инфоблоки
@@ -1376,11 +1401,16 @@ function scAddItem(type) {
   if (SC_ITEMS[type].info && type !== 'only') {
     w = Math.round(sc.w * 0.4);
     h = Math.round(sc.h * (['curText', 'nextText', 'notes', 'opnote', 'chords'].includes(type) ? 0.32 : 0.15));
-    Object.assign(over, { size: Math.round(sc.h / (['timer', 'countdown', 'vcd'].includes(type) ? 6 : 12)), color: '#ffffff', align: 'center', valign: 'middle', auto: true, minSize: 14 });
+    Object.assign(over, { size: Math.round(sc.h / (['timer', 'countdown', 'vcd', 'itemtime'].includes(type) ? 6 : 12)), color: '#ffffff', align: 'center', valign: 'middle', auto: true, minSize: 14 });
     Object.assign(over, scInfoDefaults(type, sc, true));
     if (type === 'msg') { w = sc.w; h = Math.round(sc.h * 0.12); }
     if (type === 'part') { w = Math.round(sc.w * 0.25); h = Math.round(sc.h * 0.1); }
     if (type === 'queue') { w = Math.round(sc.w * 0.3); h = Math.round(sc.h * 0.5); }
+    if (type === 'cue') { w = Math.round(sc.w * 0.6); h = Math.round(sc.h * 0.2); }
+    if (type === 'arr') { w = Math.round(sc.w * 0.7); h = Math.round(sc.h * 0.1); }
+    if (type === 'lyrics' || type === 'mics') { w = Math.round(sc.w * 0.3); h = Math.round(sc.h * 0.6); }
+    if (type === 'sheet') { w = Math.round(sc.w * 0.45); h = Math.round(sc.h * 0.9); }
+    if (type === 'metro' || type === 'songinfo') { w = Math.round(sc.w * 0.25); h = Math.round(sc.h * 0.12); }
   }
   if (h > sc.h * 0.9) { const k = (sc.h * 0.9) / h; h = Math.round(h * k); w = Math.round(w * k); }
   const it = scItem(type, Math.round((sc.w - w) / 2), Math.round((sc.h - h) / 2), w, h, over);
@@ -1517,8 +1547,84 @@ function scItemMenu(e, it) {
     { label: 'Вставить', key: 'Ctrl+V', disabled: !scClip, fn: scPaste },
     { label: 'Дублировать', key: 'Ctrl+D', fn: scDupSel },
     { label: many ? 'Удалить выделенные' : 'Удалить', key: 'Delete', fn: scDeleteSel },
+    '-',
+    { label: 'Сохранить как блок…', fn: () => scBlockSave() },
   ]);
 }
+
+/* ----- Проверка на длинный текст, «Мои блоки», перестройка под формат, закрытая зона ----- */
+let scLong = false;
+// Самые длинные тексты из библиотеки: слайд (текущий), второй по длине (следующий), заметка, песня целиком
+function scLongSample() {
+  const texts = [];
+  let song = null;
+  for (const it of Object.values(lib.items || {})) {
+    const sl = (it.slides || []).filter((s) => s.k === 'text' && s.text);
+    for (const s of sl) texts.push({ t: String(s.text), lb: s.label || '' });
+    if (sl.length && (!song || sl.length > song.lines.length)) song = { name: it.name, at: 0, lines: sl.map((s) => ({ t: String(s.text).trim(), lb: s.label || '' })) };
+  }
+  texts.sort((a, b) => b.t.length - a.t.length);
+  const a = texts[0] || { t: 'Длинный текст слайда для проверки: '.repeat(6), lb: 'Куплет 1' };
+  const b = texts[1] || a;
+  return {
+    cur: { text: a.t, label: a.lb }, next: { text: b.t, label: b.lb, rep: null }, notes: a.t, opnote: b.t,
+    lyrics: song, mics: 'Мик 1 — ведущий служения\nМик 2 — вокал\nМик 3 — вокал\nМик 4 — гитара\nМик 5 — проповедник',
+  };
+}
+// Мои блоки: lib.scBlocks [{ id, name, w, h (размер макета, откуда сохранили), items }]
+const scBlocks = () => (Array.isArray(lib.scBlocks) ? lib.scBlocks : (lib.scBlocks = []));
+async function scBlockSave() {
+  const sc = scCurScene();
+  const sel = scSelItems();
+  if (!sc || !sel.length) return;
+  const name = await askName('Название блока', sel.length === 1 ? sel[0].name || SC_ITEMS[sel[0].type].name : 'Блок');
+  if (!name) return;
+  scBlocks().push({ id: newId(), name, w: sc.w, h: sc.h, items: scClone(sel) });
+  saveLib();
+  flashStatus(`Блок «${name}» сохранён — «Мои блоки» над холстом`);
+  scRenderBar();
+}
+function scBlockInsert(b) {
+  const sc = scCurScene();
+  if (!sc) return;
+  const kx = sc.w / (b.w || sc.w);
+  const ky = sc.h / (b.h || sc.h);
+  const items = scClone(b.items).map((x) => scReflowItem({ ...x, id: newId() }, b.w || sc.w, b.h || sc.h, kx, ky));
+  sc.items.push(...items);
+  scSetSel(items.map((x) => x.id));
+  scSceneTouch(true);
+}
+function scBlocksMenu(e) {
+  const list = scBlocks();
+  showMenu(e, list.length ? [
+    ...list.map((b) => ({ label: b.name + (b.items.length > 1 ? ` (${b.items.length})` : ''), fn: () => scBlockInsert(b) })),
+    '-',
+    ...list.map((b) => ({ label: 'Удалить «' + b.name + '»', fn: () => { lib.scBlocks = list.filter((x) => x !== b); saveLib(); flashStatus(`Блок «${b.name}» удалён · Ctrl+Z — вернуть`); } })),
+  ] : [{ label: 'Блоков пока нет: правая кнопка по элементу → «Сохранить как блок…»', disabled: true, fn() {} }]);
+}
+// Перестроить элемент под другой размер: прилипает к ближнему краю (слева/справа/по центру, сверху/снизу/посередине),
+// размер — по меньшему из масштабов (не растягивается), во всю ширину/высоту — тянется; шрифт — по тому же масштабу
+function scReflowItem(it, W1, H1, kx, ky) {
+  const k = Math.min(kx, ky);
+  const W2 = W1 * kx;
+  const H2 = H1 * ky;
+  const w2 = it.w >= W1 * 0.9 ? it.w * kx : it.w * k;
+  const h2 = it.h >= H1 * 0.9 ? it.h * ky : it.h * k;
+  const ax = (p, s, S, S2, s2) => { const c = p + s / 2; return c < S / 3 ? p * (S2 / S) : c > (S * 2) / 3 ? S2 - (S - p - s) * (S2 / S) - s2 : (c / S) * S2 - s2 / 2; };
+  const out = { ...it, x: Math.round(ax(it.x, it.w, W1, W2, w2)), y: Math.round(ax(it.y, it.h, H1, H2, h2)), w: Math.round(w2), h: Math.round(h2) };
+  for (const f of ['size', 'minSize', 'maxSize', 'pad', 'capS', 'bgR', 'radius']) if (Number(it[f]) > 0) out[f] = Math.max(1, Math.round(it[f] * k));
+  return out;
+}
+function scReflow(l, w, h) {
+  const W1 = l.w || 1920;
+  const H1 = l.h || 1080;
+  if (!w || !h || (w === W1 && h === H1)) return;
+  l.items = l.items.map((it) => scReflowItem(it, W1, H1, w / W1, h / H1));
+  l.guides = (l.guides || []).map((g) => ({ ...g, p: Math.round(g.p * (g.d === 'v' ? w / W1 : h / H1)) }));
+}
+// Закрытая зона (l.dead, % сцены): что закрывают колонки, стойки, край сцены — туда не ставить важное
+const scDeadRect = (l) => { const d = l.dead || {}; return { l: (l.w * (d.l || 0)) / 100, t: (l.h * (d.t || 0)) / 100, r: l.w - (l.w * (d.r || 0)) / 100, b: l.h - (l.h * (d.b || 0)) / 100 }; };
+const scInDead = (l, it) => { const d = l.dead || {}; if (!(d.l || d.t || d.r || d.b) || it.hidden) return false; const z = scDeadRect(l); return it.x < z.l || it.y < z.t || it.x + it.w > z.r || it.y + it.h > z.b; };
 
 async function scPickMedia(it) {
   const r = await window.api.pickMedia({});
@@ -1667,6 +1773,14 @@ function scRenderBar() {
       tog('grid', 'grid', 'Сетка'),
       tog('safe', 'safe', 'Безопасная зона'),
     );
+    // Проверка макета: «Как в эфире» — настоящие данные вместо примеров; «Длинный текст» — самый длинный слайд из библиотеки
+    const chk = scEl('span', 'te-grp');
+    const live = scBtn('', 'show', () => { scOpt.live = !scOpt.live; scSaveOpt(); scMountView(); scRenderBar(); }, 'Как в эфире: текущий слайд, таймеры и очередь — настоящие, без примеров и подсказок; блоки с условием «Когда показывать» прячутся', 'icon-only');
+    live.setAttribute('aria-pressed', String(!!scOpt.live));
+    const lng = scBtn('', 'text', () => { scLong = !scLong; Compose.setSample(scLong ? scLongSample() : null); scRenderBar(); }, 'Проверка на длинный текст: в блоки текста слайда, следующего, заметок и песни подставляется самый длинный слайд из библиотеки — видно, не станет ли шрифт слишком мелким', 'icon-only');
+    lng.setAttribute('aria-pressed', String(scLong));
+    const blk = scBtn('Мои блоки', 'presets', (e) => scBlocksMenu(e), 'Сохранённые блоки: вставить в макет. Сохранить — правая кнопка по элементу → «Сохранить как блок…»');
+    chk.append(live, lng, blk);
     const ap = scEl('span', 'te-apply');
     const dirty = scDirty(sc);
     const rv = scBtn('Сбросить', '', () => scRevert(sc), 'Вернуть макет как на выходах');
@@ -1674,7 +1788,7 @@ function scRenderBar() {
     const ok = scBtn('Применить', 'done', () => scApply(sc), 'Отправить правки макета на выходы всех сцен с ним (Ctrl+Enter)');
     ok.disabled = !dirty;
     ap.append(rv, ok);
-    bar.append(add, scEl('span', 'te-sep'), ed, scEl('span', 'te-sep'), help, ap);
+    bar.append(add, scEl('span', 'te-sep'), ed, scEl('span', 'te-sep'), help, scEl('span', 'te-sep'), chk, ap);
   } else if (scCurSc()) {
     // Сцена: превью выхода; макет — кнопкой «Править макет»
     const c = scCurSc();
@@ -1872,11 +1986,13 @@ function scMainRows() {
   opts.push(['custom', 'Своё…']);
   const rows = [
     (() => {
-      const set = (v) => { displaySel.value = v; displaySel.dispatchEvent(new Event('change')); scRenderInsp(); };
-      return scRow('Монитор', scSelect(displays.length ? displays.map((x) => [String(x.id), x.label, x.here]) : [['', 'Мониторов нет']], String(displaySel.value || ''), set),
+      const set = (v) => { displaySel.value = v; displaySel.dispatchEvent(new Event('change')); scRenderInsp(); dispTakenWarn(v, 'main', -1); };
+      return scRow('Монитор', scSelect([['', displays.length ? 'Не назначен' : 'Мониторов нет'], ...displays.map((x) => [String(x.id), x.label, x.here])], String(displaySel.value || ''), set),
         scBtn('Схема', 'screen', () => dispPick(displaySel.value, (id) => set(String(id))), 'Выбрать монитор по расположению, как в Windows'));
     })(),
-    d && d.here ? scNote('Здесь окно программы — на этот монитор выводить нельзя. Выберите другой монитор.', true) : null,
+    !mainAssigned() ? scNote('Монитор не назначен — кнопка «Зал» на него не выводит. Выберите монитор зала.', true) : null,
+    mainAssigned() && mainAssigned().here ? scNote('Здесь окно программы — на этот монитор выводить нельзя. Выберите другой монитор.', true) : null,
+    ...(() => { const t = dispTaken(displaySel.value, 'main', -1); return t.length ? [scNote('Этот монитор уже задействован: ' + t.map((x) => x.name).join(', ') + (t.some((x) => x.on) && mainOutOn() ? '. Окна лягут друг на друга.' : '.'), true)] : []; })(),
     scRow('Вывод', scOutBtn(mainOutOn(), () => mainOutSet(!mainOutOn()))),
     ...scGroupRows(scScreen('main'), false, (v) => scScreenSet(scScreen('main'), { group: v }, true)),
     scCheck('Включать вывод при запуске', !!settings.outAutoOn, (v) => { settings.outAutoOn = v; saveSettings(); },
@@ -1959,15 +2075,16 @@ function scOutputRows(sid, name, outs, put, added) {
     card.append(head);
     if (o.kind === 'display') {
       const opts = displays.map((d) => [String(d.id), d.label + (d.hz ? ` · ${d.hz} Гц` : ''), d.here]);
-      const setD = (v) => setO({ display: Number(v), dkey: dispKey(displays.find((d) => d.id === Number(v))) });
+      const setD = (v) => { setO({ display: Number(v), dkey: dispKey(displays.find((d) => d.id === Number(v))) }); dispTakenWarn(v, sid, i); };
       card.append(scRow('Монитор', scSelect(opts.length ? opts : [['', 'Мониторов нет']], String(o.display || ''), setD),
         scBtn('Схема', 'screen', () => dispPick(o.display, setD), 'Выбрать монитор по расположению, как в Windows')));
       // Сам выход выключен (галочка, сцена или экран выключены) — он никому не мешает, не предупреждаем
       const sc = sid.startsWith('scene:') ? lib.scenes.find((x) => scSceneSid(x) === sid) : null;
       const z = sc ? null : scScreen(sid);
       const on = !o.off && (sc ? !!sc.on : sid === 'main' ? mainOutOn() : !!(z && z.enabled));
-      const busy = on ? scDisplayBusy(Number(o.display), sid, i) : [];
-      if (busy.length) card.append(scNote('Этот монитор уже занят: ' + busy.join(', ') + '. Окна лягут друг на друга.', true));
+      // Монитор назначен ещё кому-то (даже выключенному) — предупредить; оба включены — окна лягут друг на друга
+      const taken = dispTaken(o.display, sid, i);
+      if (taken.length) card.append(scNote('Этот монитор уже задействован: ' + taken.map((x) => x.name).join(', ') + (on && taken.some((x) => x.on) ? '. Окна лягут друг на друга.' : '.'), true));
       if ((displays.find((d) => d.id === Number(o.display)) || {}).here) card.append(scNote('Здесь окно программы — на этот монитор выводить нельзя, выход не откроется. Выберите другой монитор.', true));
       if (!displays.some((d) => d.id === Number(o.display))) card.append(scNote('Монитор не подключён — выход откроется, когда он появится.', true));
       card.append(scNote('SDI (Blackmagic DeckLink и т. п.) — выберите карту здесь, если в Windows она видна как монитор (Desktop Video → «Использовать как монитор»).'));
@@ -1988,15 +2105,6 @@ function scOutputRows(sid, name, outs, put, added) {
     if (added) added();
   }, 'Добавить выход: монитор (HDMI, SDI), окно или NDI')));
   return rows;
-}
-
-// Кто ещё выводит на этот монитор (кроме выхода i у sid). Считаются только включённые: экран — enabled, сцена — on, выход — не off
-function scDisplayBusy(display, sid, i) {
-  const busy = [];
-  if (outputOpen && display === Number(displaySel.value)) busy.push('«Основной» (зал)');
-  for (const z of lib.screens) (z.outputs || []).forEach((y, j) => { if (z.enabled && !y.off && y.kind === 'display' && Number(y.display) === display && !(z.id === sid && j === i)) busy.push(`«${z.name}»`); });
-  for (const sc of lib.scenes) (sc.outputs || []).forEach((y, j) => { if (sc.on && !y.off && y.kind === 'display' && Number(y.display) === display && !(scSceneSid(sc) === sid && j === i)) busy.push(`сцена «${sc.name}»`); });
-  return busy;
 }
 
 // Прозрачный фон экрана / альфа-канал сцены (s.alpha): фона темы, шаблонов и сцены нет — остаются текст, фигуры, фото и видео.
@@ -2084,6 +2192,19 @@ function scSceneInsp(sc) {
       scNote('Макеты (что и где на экране) настраиваются в «Пресетах сцен» слева. Один макет можно поставить в несколько сцен; если его размер другой — он впишется.'),
       scCheck('Менять макет по слайдам', !!sc.follow, (v) => { if (!v) delete scAuto[sc.id]; set({ follow: v }, true); },
         'Слайд или презентация с выбранным макетом (правая кнопка в ленте → «Макет сцены…») включает его на выходах этой сцены'),
+      // По виду пункта и в ожидании (stage.js stKindAuto): песня, Библия, слайды, фото и видео, ничего не показано
+      (() => {
+        const bk = sc.byKind || {};
+        const opts = [['', 'Не менять'], ...scPresets().map((p) => [p.id, p.name || 'Макет'])];
+        const pick = (k) => scSelect(opts, bk[k] && scLay(bk[k]) ? bk[k] : '', (v) => { sc.byKind = { ...bk, [k]: v || undefined }; saveLib(); stKindReset(sc.id); scRenderInsp(); });
+        const d = scEl('details', 'sc-bykind');
+        d.open = !!(Object.values(bk).some(Boolean) || sc.idle);
+        d.append(scEl('summary', '', 'Макет по виду пункта и в ожидании'),
+          scRow('Песня', pick('song')), scRow('Библия', pick('bible')), scRow('Слайды', pick('slides')), scRow('Фото, видео', pick('media')),
+          scRow('Ожидание', scSelect(opts, sc.idle && scLay(sc.idle) ? sc.idle : '', (v) => { sc.idle = v || undefined; saveLib(); stKindReset(sc.id); scRenderInsp(); })),
+          scNote('Начался пункт другого вида — сцена сама берёт его макет (своё у слайда или презентации — «Макет сцены…» — главнее). «Ожидание» — когда на экране ничего нет: между пунктами монитор показывает часы, очередь, «Ждём», а не старый текст. Выбор вручную в панели «Сцена» держится до следующей смены.'));
+        return d;
+      })(),
       sc.follow || now !== (sc.layout || '') ? scRow('Сейчас', scLayoutPick(sc)) : null,
       now !== (sc.layout || '') ? scNote(`На выходах сейчас макет «${(scLay(now) || {}).name}» (по слайду, панели «Сцена» или макросу). Вернуть свой — выберите «Свой».`) : null,
     ].filter(Boolean)),
@@ -2107,7 +2228,9 @@ function scLayoutInsp(l) {
     scTitle('presets', l.name, scDirty(l) ? 'есть правки' : 'макет'),
     scSec('Макет', [
       scRow('Название', scText(l.name, (v) => { if (v) { l.name = v; saveLib(); scRenderLists(); scRenderBar(); } })),
-      ...scSizeRows(l, (p, re) => set(p, re)),
+      ...scSizeRows(l, (p, re) => { if (scOpt.reflow !== false) scReflow(l, p.w != null ? p.w : l.w, p.h != null ? p.h : l.h); set(p, re); }),
+      scCheck('При смене формата перестраивать элементы', scOpt.reflow !== false, (v) => { scOpt.reflow = v; scSaveOpt(); },
+        'Элементы прилипают к своему краю (слева, справа, по центру), размер и шрифт меняются по меньшему масштабу — а не просто сжимаются. Например, 16:9 → 9:16 для вертикального монитора у пульта'),
       scRow('Фон', scSelect([['', 'Нет — фон сцены'], ['color', 'Свой цвет']], l.bg ? 'color' : '', (v) => set({ bg: v ? '#000000' : undefined }, true)),
         l.bg ? scColor(l.bg, (v) => set({ bg: v })) : null),
       ...scTransRows(l.trans, (v, re) => set({ trans: v }, re)),
@@ -2115,6 +2238,18 @@ function scLayoutInsp(l) {
       scNote('Какие слои программы видны в блоках «Программа» этого макета (если у блока не выбраны свои).'),
       scNote('Элементы — кнопками над холстом или перетащите файл из Проводника. На выходы — после «Применить» (Ctrl+Enter).'),
     ].filter(Boolean)),
+    (() => {
+      // Закрытая зона: монитор на полу — низ закрывают колонки и стойки
+      const d = l.dead || {};
+      const dS = (k, v) => { l.dead = { ...d, [k]: Math.max(0, Math.min(45, v)) || undefined }; scSceneTouch(true); };
+      const bad = l.items.filter((it) => scInDead(l, it));
+      return scSec('Закрытая зона', [
+        scNote('Часть экрана, которую закрывают колонки, стойки, край сцены. На холсте — штриховкой; элементы в ней — в красной рамке. На выход не влияет.'),
+        scRow('Снизу, сверху', scNum(d.b || 0, (v) => dS('b', v), { min: 0, max: 45 }), scNum(d.t || 0, (v) => dS('t', v), { min: 0, max: 45 }), scEl('span', 'te-sub', '%')),
+        scRow('Слева, справа', scNum(d.l || 0, (v) => dS('l', v), { min: 0, max: 45 }), scNum(d.r || 0, (v) => dS('r', v), { min: 0, max: 45 }), scEl('span', 'te-sub', '%')),
+        bad.length ? scNote('В закрытой зоне: ' + bad.map((x) => `«${x.name || SC_ITEMS[x.type].name}»`).join(', '), true) : null,
+      ], !!(d.b || d.t || d.l || d.r));
+    })(),
     scSec('Где стоит', [
       users.length ? scNote('В сценах: ' + users.map((x) => `«${x.name}»`).join(', ') + '.') : scNote('Пока ни в одной сцене. Поставить — правая кнопка по макету слева или «Макет» в свойствах сцены.'),
       ...users.map((x) => scRow('', scBtn(`Сцена «${x.name}»`, 'scene', () => scPick({ kind: 'scene', id: x.id }), 'Открыть свойства сцены'))),
@@ -2144,6 +2279,7 @@ function scTextRows(it, set) {
     scRow('Регистр', scSelect([['', 'Как написано'], ['upper', 'ВСЕ ЗАГЛАВНЫЕ'], ['lower', 'все строчные'], ['title', 'Каждое Слово С Заглавной']], it.case || '', (v) => set({ case: v }))),
     scRow('Межстрочный', scRange(it.lineH || 1.2, 0.7, 2.5, 0.05, (v) => set({ lineH: v }), '', 1.2), scEl('span', 'te-sub', 'буквы'), scNum(it.spacing || 0, (v) => set({ spacing: v }), { min: -20, max: 100 })),
     scRow('Поля внутри', scNum(it.pad || 0, (v) => set({ pad: Math.max(0, v) }), { min: 0, max: 400 }), scEl('span', 'te-sub', 'px')),
+    scCheck('Ровные строки (балансировка)', !!it.balance, (v) => set({ balance: v }), 'Строки примерно одной длины — без последней строки из одного-двух слов'),
   ];
 }
 
@@ -2197,6 +2333,16 @@ function scTextLookSecs(it, set) {
   return secs;
 }
 
+// «Следующий слайд» в конце песни: пусто или «Далее: название следующей песни»
+function scEndRows(it, set) {
+  const out = [scCheck('Не показывать начало следующей песни', !!it.endBlank, (v) => set({ endBlank: v }, true), 'Песня закончилась (на экране её последний слайд) — здесь пусто, а не первый слайд следующей песни или пункта плейлиста')];
+  if (it.endBlank) {
+    out.push(scCheck('Вместо пустоты — название следующей песни', !!it.endName, (v) => set({ endName: v }, true), 'Группа видит, что играть дальше, но текст новой песни раньше времени не появляется'));
+    if (it.endName) out.push(scRow('Перед названием', scText(it.endPre != null ? it.endPre : 'Далее: ', (v) => set({ endPre: v }), 'Далее: ')));
+  }
+  return out;
+}
+
 // Настройки инфоблоков сценического экрана
 function scInfoRows(it, set) {
   const out = [];
@@ -2206,11 +2352,18 @@ function scInfoRows(it, set) {
     scRow('Подпись', scText(it.prefix, (v) => set({ prefix: v }), 'например: До начала')),
     scRow('Предупредить за', scNum(it.warn != null ? it.warn : 60, (v) => set({ warn: Math.max(0, v) }), { min: 0, max: 36000 }), scEl('span', 'te-sub', 'с'), scColor(it.warnC || '#f5a524', (v) => set({ warnC: v }))),
     scRow('Время вышло', scColor(it.overC || '#ff4d4f', (v) => set({ overC: v })), over ? scCheck('Считать дальше (−0:12)', it.over !== false, (v) => set({ over: v })) : null),
+    scCheck('Красить весь блок, а не цифры', !!it.colorAll, (v) => set({ colorAll: v }), 'Предупреждение и «время вышло» — цветом подложки всего блока: видно издалека, даже боковым зрением'),
+    scCheck('Мигать, когда время вышло', !!it.overBlink, (v) => set({ overBlink: v })),
   ];
   switch (it.type) {
     case 'curText': case 'nextText':
       out.push(scCheck('Подпись части сверху (Куплет 1, Припев)', !!it.label, (v) => set({ label: v })));
-      if (it.type === 'nextText') out.push(scCheck('Не показывать начало следующей песни', !!it.endBlank, (v) => set({ endBlank: v }), 'Песня закончилась (на экране её последний слайд) — здесь пусто, а не первый слайд следующей песни или пункта плейлиста'));
+      if (it.type === 'nextText') {
+        out.push(...scEndRows(it, set));
+        out.push(scRow('Строк', scSelect([['0', 'Весь слайд'], ['1', 'Только первая строка'], ['2', 'Первые 2 строки'], ['3', 'Первые 3 строки']], String(it.lines || 0), (v) => set({ lines: Number(v) || undefined })),
+          ));
+        out.push(scCheck('Повтор коротко: «Припев (повтор)»', !!it.reps, (v) => set({ reps: v }), 'Если следующий слайд — тот же текст, что уже был в этой песне (второй припев), здесь только его название'));
+      }
       out.push(scNote(it.type === 'curText' ? 'Текст слайда, который сейчас на экране: песня, стих (со ссылкой), свой слайд.' : 'Текст следующего слайда плейлиста.'));
       break;
     case 'notes': out.push(scNote('Заметка к слайду: правой кнопкой по слайду в ленте → «Заметка к слайду…». Зрители её не видят.')); break;
@@ -2259,7 +2412,7 @@ function scInfoRows(it, set) {
     case 'chords':
       out.push(scRow('Цвет аккордов', scColor(it.chordC || '#ffd84a', (v) => set({ chordC: v }))));
       out.push(scCheck('И следующий слайд (бледнее)', !!it.nextToo, (v) => set({ nextToo: v }, true)));
-      if (it.nextToo) out.push(scCheck('Не показывать начало следующей песни', !!it.endBlank, (v) => set({ endBlank: v }), 'Песня закончилась (на экране её последний слайд) — здесь пусто, а не первый слайд следующей песни или пункта плейлиста'));
+      if (it.nextToo) out.push(scCheck('Не показывать начало следующей песни', !!it.endBlank, (v) => set({ endBlank: v }), 'Песня закончилась — аккордов следующей песни нет'));
       out.push(scNote('Аккорды — в окне песни, поле «Аккорды для сцены»: [Am]Слава [G]Богу или аккорды строкой над словами. Из ChordPro подставляются сами.'));
       break;
     case 'timer': {
@@ -2272,12 +2425,82 @@ function scInfoRows(it, set) {
       break;
     }
     case 'countdown': {
+      // До своего времени или до «Конца служения» — его задают один раз в панели «Сцена», для всех макетов
+      out.push(scRow('До чего', scSelect([['', 'Своё время'], ['svc', 'Конец служения (панель «Сцена»)']], it.src === 'svc' ? 'svc' : '', (v) => set({ src: v || undefined }, true))));
+      if (it.src === 'svc') {
+        const e = scEl('input');
+        e.type = 'time';
+        e.value = /^\d{1,2}:\d{2}$/.test(lib.stEnd || '') ? String(lib.stEnd).padStart(5, '0') : '';
+        e.addEventListener('change', () => { lib.stEnd = e.value || ''; saveLib(); if (typeof stSend === 'function') stSend(); });
+        out.push(scRow('Конец служения', e));
+        out.push(...time(true));
+        break;
+      }
       const inp = scEl('input');
       inp.type = 'time';
       inp.value = /^\d{1,2}:\d{2}$/.test(it.to || '') ? String(it.to).padStart(5, '0') : '10:00';
       inp.addEventListener('change', () => inp.value && set({ to: inp.value }));
       out.push(scRow('До времени', inp));
       out.push(...time(true));
+      break;
+    }
+    case 'arr':
+      out.push(scCheck('Коротко: К1 · П · К2 · Б', !!it.short, (v) => set({ short: v })));
+      out.push(scCheck('Цвет части — подложкой', it.pcol !== false, (v) => set({ pcol: v })));
+      out.push(scCheck('Стрелки между частями', !!it.arrows, (v) => set({ arrows: v })));
+      out.push(scNote('Части — подписи слайдов песни ([Куплет 1], [Припев]) по порядку показа. Прошедшие — бледнее, текущая — в рамке.'));
+      break;
+    case 'songinfo':
+      out.push(scRow('Показывать', scCheck('тональность', !it.noKey, (v) => set({ noKey: !v })), scCheck('темп', !it.noTempo, (v) => set({ noTempo: !v })), scCheck('размер', !it.noTime, (v) => set({ noTime: !v }))));
+      out.push(scRow('Подпись', scText(it.prefix, (v) => set({ prefix: v }), 'например: Тон')));
+      out.push(scNote('Тональность, темп и размер — в окне песни (поля над текстом) или строками «key: G», «tempo: 72», «time: 6/8».'));
+      break;
+    case 'itemtime':
+      out.push(scRow('Вид', scSelect([['auto', '05:00 или 1:05:00'], ['ms', 'мм:сс (65:00)'], ['hms', 'чч:мм:сс']], it.fmt || 'auto', (v) => set({ fmt: v }))));
+      out.push(scRow('Подпись', scText(it.prefix, (v) => set({ prefix: v }), 'например: Идёт')));
+      out.push(scCheck('Название пункта сверху', !!it.name2, (v) => set({ name2: v })));
+      out.push(scRow('Предупредить через', scNum(it.limit || 0, (v) => set({ limit: Math.max(0, v) }, true), { min: 0, max: 600 }), scEl('span', 'te-sub', 'мин (0 — не надо)')));
+      if (it.limit > 0) {
+        out.push(scRow('Скоро конец', scColor(it.warnC || '#f5a524', (v) => set({ warnC: v })), scNum(it.warn != null ? it.warn : 60, (v) => set({ warn: Math.max(0, v) }), { min: 0, max: 3600 }), scEl('span', 'te-sub', 'с до')));
+        out.push(scRow('Время вышло', scColor(it.overC || '#ff4d4f', (v) => set({ overC: v }))));
+        out.push(scCheck('Красить весь блок, а не цифры', !!it.colorAll, (v) => set({ colorAll: v })));
+        out.push(scCheck('Мигать, когда время вышло', !!it.overBlink, (v) => set({ overBlink: v })));
+      }
+      out.push(scNote('Начинает с нуля сам, когда показан первый слайд нового пункта плейлиста — нажимать ничего не нужно.'));
+      break;
+    case 'scrip':
+      out.push(scRow('Показывать', scSelect([['both', 'Сейчас и далее'], ['cur', 'Только что сейчас'], ['next', 'Только следующее чтение']], it.show || 'both', (v) => set({ show: v }))));
+      out.push(scNote('«Сейчас» — место стиха на экране; «Далее» — следующий пункт Библии в плейлисте.'));
+      break;
+    case 'mics': {
+      out.push(scRow('Заголовок', scText(it.title, (v) => set({ title: v }), 'например: Микрофоны')));
+      const ta = scEl('textarea');
+      ta.rows = 4;
+      ta.value = lib.stMics || '';
+      ta.placeholder = 'Мик 1 — ведущий\nМик 2 — Анна';
+      ta.addEventListener('input', () => { lib.stMics = ta.value; saveLib(); if (typeof stSend === 'function') stSend(); });
+      out.push(scRow('Список', ta));
+      out.push(scNote('Список общий для всех макетов; менять во время служения — панель «Сцена» под предпросмотром.'));
+      break;
+    }
+    case 'metro':
+      out.push(scRow('Цвет первой доли', scColor(it.chordC || '#ffd84a', (v) => set({ chordC: v }))));
+      out.push(scCheck('Подпись «72 BPM»', it.showBpm !== false, (v) => set({ showBpm: v })));
+      out.push(scNote('Темп и размер — из окна песни (поля «Темп», «Размер»). Нет темпа — блок пустой. Такт отсчитывается от начала песни.'));
+      break;
+    case 'cue':
+      out.push(scCheck('Подложка цветом сигнала', it.cueBg !== false, (v) => set({ cueBg: v })));
+      out.push(scCheck('Мигать, когда приходит новый', it.blink !== false, (v) => set({ blink: v })));
+      out.push(scNote('Сигнал посылает оператор: панель «Сцена» → «Сигнал». Можно отправить всем сценам или одной.'));
+      break;
+    case 'lyrics':
+      out.push(scRow('Текущий слайд', scColor(it.curC || '#ffd84a', (v) => set({ curC: v }))));
+      out.push(scCheck('Подписи частей (Куплет 1, Припев)', !!it.label, (v) => set({ label: v })));
+      out.push(scNote('Вся песня столбиком; текущий слайд — ярко и посередине блока. Размер шрифта не уменьшается — длинная песня прокручивается сама.'));
+      break;
+    case 'sheet': {
+      out.push(scRow('Лист', scSelect([['0', 'Сам — по месту в песне'], ...[1, 2, 3, 4, 5, 6].map((n) => [String(n), 'Всегда лист ' + n])], String(it.page || 0), (v) => set({ page: Number(v) || undefined }))));
+      out.push(scNote('Ноты — в окне песни, раздел «Ноты» (фото, PDF, или со сканера в приложении группы). Без нот блок пустой.'));
       break;
     }
     case 'vcd':
@@ -2359,7 +2582,7 @@ function scItemInsp(it, sc) {
     c.push(scNote(it.type === 'cur' ? 'Слайд из слоя «Презентации», который сейчас на экране.' : 'Следующий слайд рабочего плейлиста (после того, что на экране).'));
     c.push(scCheck('Только текст — крупно, размер подбирается сам', !!it.plain, (v) => set(v ? { plain: true, size: it.size || 72, color: it.color || '#ffffff', auto: true, minSize: it.minSize || 14 } : { plain: false }, true),
       'Без фона и оформления темы: длинный текст уменьшается, чтобы влезть'));
-    if (it.type === 'next') c.push(scCheck('Не показывать начало следующей песни', !!it.endBlank, (v) => set({ endBlank: v }), 'Песня закончилась (на экране её последний слайд) — здесь пусто, а не первый слайд следующей песни или пункта плейлиста'));
+    if (it.type === 'next') c.push(...scEndRows(it, set));
     if (it.type === 'cur' && !it.plain) c.push(scCheck('Рисунок поверх слайда', it.ink !== false, (v) => set({ ink: v }), 'Когда здесь тот же слайд, на котором рисуют'));
   } else if (it.type === 'only') {
     c.push(scNote('Оператор отправляет сюда слайд правой кнопкой в ленте → «Только на сцену». Зрители этого не видят. Убрать — кнопка «Сцена» под предпросмотром.'));
@@ -2413,9 +2636,38 @@ function scItemInsp(it, sc) {
       scRow('', scBtn('Без обрезки', '', () => set({ crop: {} }, true))),
     ], !!(cr.l || cr.r || cr.t || cr.b)));
   }
+  out.push(scBehaveSec(it, set));
   out.push(...scLookSecs(it, set));
   out.push(scFxSec(it, (re) => scSceneTouch(re)));
   return out;
+}
+
+// «Поведение» — у любого элемента: когда показывать, подсветка на последнем слайде песни, подпись над блоком;
+// у инфоблоков ещё вспышка при смене и плавная смена текста (compose.js: nodeState, paintStage)
+const SC_WHEN = [['', 'Всегда'], ['song', 'Только когда идёт песня'], ['bible', 'Только когда идёт Библия'], ['slides', 'Только слайды и презентации'], ['media', 'Только фото и видео'],
+  ['shown', 'Когда что-то показано'], ['empty', 'Когда ничего не показано'], ['timer', 'Когда идёт таймер'], ['notes', 'Когда есть заметка к слайду'],
+  ['msg', 'Когда есть сообщение или сигнал'], ['last', 'Только на последнем слайде песни'], ['notlast', 'Кроме последнего слайда песни']];
+function scBehaveSec(it, set) {
+  const h = it.lastHi || {};
+  const hS = (k, v, re) => { scSub(it, 'lastHi', k, v); scSceneTouch(re); };
+  const info = SC_ITEMS[it.type] && SC_ITEMS[it.type].info && SC_TEXTY.includes(it.type);
+  return scSec('Поведение', [
+    scRow('Когда показывать', scSelect(SC_WHEN, it.when || '', (v) => set({ when: v || undefined }, true))),
+    it.when ? scNote('В редакторе блок с невыполненным условием виден бледно; на выходе его нет.') : null,
+    scRow('', scCheck('Подсветка на последнем слайде песни', !!h.on, (v) => hS('on', v, true), 'Сигнал группе «заканчиваем»: рамка, заливка или мигание, пока на экране последний слайд песни')),
+    ...(h.on ? [
+      scRow('Как', scSelect([['border', 'Рамка'], ['fill', 'Заливка'], ['blink', 'Мигание']], h.mode || 'border', (v) => hS('mode', v)), scColor(h.c || '#ff4d4f', (v) => hS('c', v))),
+      (h.mode || 'border') !== 'fill' ? scRow('Толщина', scRange(h.w != null ? h.w : 8, 1, 60, 1, (v) => hS('w', v), ' px', 8)) : null,
+    ] : []),
+    scRow('Подпись сверху', scText(it.cap, (v) => set({ cap: v || undefined }, true), 'например: СЕЙЧАС, ДАЛЕЕ, АККОРДЫ')),
+    ...(it.cap ? [scRow('Цвет, размер', scColor(it.capC || '#ffffff', (v) => set({ capC: v })), scNum(it.capS || 28, (v) => set({ capS: Math.max(8, v) }), { min: 8, max: 300 }), scEl('span', 'te-sub', 'px'))] : []),
+    ...(info ? [
+      scRow('', scCheck('Мигнуть при смене', !!it.flash, (v) => set({ flash: v }, true), 'Короткая вспышка блока, когда его значение поменялось: новая часть, новый пункт, новый текст')),
+      it.flash ? scRow('Цвет вспышки', scColor(it.flashC || '#ffffff', (v) => set({ flashC: v }))) : null,
+      scRow('', scCheck('Плавная смена текста', !!it.fade, (v) => set({ fade: v }, true), 'Новый текст проявляется, а не появляется сразу — меньше отвлекает')),
+      it.fade ? scRow('Длительность', scRange(it.fadeMs || 350, 100, 2000, 50, (v) => set({ fadeMs: v }), ' мс', 350)) : null,
+    ] : []),
+  ], !!(it.when || h.on || it.cap || it.flash || it.fade));
 }
 
 // Вид элемента — как в редакторе тем: прозрачность и наложение, маска, рамка, тень, внешнее свечение, мягкие края,

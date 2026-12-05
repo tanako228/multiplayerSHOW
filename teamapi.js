@@ -532,6 +532,8 @@ function handle(req, res, u) {
   }
   // Аккорды песни с телефона — только с правом «Может править аккорды»; пишет окно оператора (o.chords), отменяется Ctrl+Z
   if (p === '/songs/chords' && req.method === 'POST') { putChords(req, res, d, person); return; }
+  // Ответ со сцены оператору («Понял», «Повтор», «Нужна пауза») — любой участник группы; окно оператора покажет его (stage.js)
+  if (p === '/stage/reply' && req.method === 'POST') { putReply(req, res, d, person); return; }
   // Ноты: лист-картинка (право смотреть песни) и добавить/убрать лист (то же право, что аккорды)
   if (p.startsWith('/sheets/') && req.method === 'GET') {
     if (!can(person, 'songs')) return send(req, res, 403, { error: 'perm', text: 'Нет права смотреть песни' });
@@ -677,6 +679,18 @@ async function putSheets(req, res, d, person) {
     send(req, res, 200, { ok: true, ...(r || {}) });
   } catch (e) { send(req, res, 503, { error: 'off', text: (e && e.message) || 'Окно программы не ответило' }); } finally { shBusy.delete(d.id); }
 }
+async function putReply(req, res, d, person) {
+  let b;
+  try { b = await readBody(req, 4 * 1024); } catch { return send(req, res, 400, { error: 'body', text: 'Не получилось прочитать запрос' }); }
+  const t = clean(b.t, 80);
+  if (!t) return send(req, res, 400, { error: 'body', text: 'Пустой ответ' });
+  if (Date.now() - (d.rpAt || 0) < 1500) return send(req, res, 429, { error: 'rate', text: 'Подождите секунду' });
+  d.rpAt = Date.now();
+  if (typeof o.reply === 'function') o.reply({ who: person.name || d.name || 'Телефон', t });
+  log('reply', { name: person.name, t });
+  return send(req, res, 200, { ok: true });
+}
+
 async function putChords(req, res, d, person) {
   if (!can(person, 'chords')) return send(req, res, 403, { error: 'perm', text: 'Править аккорды разрешает оператор в окне «Группа»' });
   let b;

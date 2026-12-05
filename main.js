@@ -1771,7 +1771,7 @@ app.whenReady().then(() => {
     { id: 'files' },
     { id: 'themes', lib: ['themes', 'themesLive', 'themeFor', 'tplFor', 'extThemes'] },
     { id: 'macros', lib: ['macros', 'fileMacros'] },
-    { id: 'screens', lib: ['screens', 'scenes', 'scenePresets', 'timers'], ls: ['cp.sceneEditor'] },
+    { id: 'screens', lib: ['screens', 'scenes', 'scenePresets', 'timers', 'scBlocks', 'stMics', 'stEnd'], ls: ['cp.sceneEditor'] },
     { id: 'bibles' },
     { id: 'bibleSet', lib: ['verseSplits'], set: ['bibleId', 'bSlots', 'vSplit', 'vMinFont', 'vMaxChars', 'vMaxParts', 'trShort', 'showTr', 'refShort', 'textFont', 'textScale', 'textColor', 'textBg'] },
     { id: 'bookmarks', ls: ['cp.bookmarks'] },
@@ -2501,6 +2501,8 @@ app.whenReady().then(() => {
     notify: (i) => { if (control && !control.isDestroyed()) control.webContents.send('team:info', i); },
     // Телефон с правом «листать» нажал «Дальше» / слайд — окну оператора (team.js: onTeamCmd)
     cmd: (c) => { if (control && !control.isDestroyed()) control.webContents.send('team:cmd', c); },
+    // Ответ со сцены («Понял», «Повтор»…) — окну оператора (stage.js: onTeamReply)
+    reply: (r) => { if (control && !control.isDestroyed()) control.webContents.send('team:reply', r); },
     // Телефон с правом «править аккорды» прислал аккорды песни — окну оператора; ответ придёт через team:chordsDone
     chords: (c) => new Promise((ok, no) => {
       if (!control || control.isDestroyed()) return no(new Error('Окно программы закрыто'));

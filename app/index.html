@@ -101,6 +101,9 @@
     <button class="icon" id="penBtn" aria-label="Пенал: пометки и заметка" aria-pressed="false" title="Пенал" hidden>
       <svg viewBox="0 0 24 24"><path d="M7.2 11.5 15.6 3.1a1.6 1.6 0 0 1 2.3 0l.4.4a1.6 1.6 0 0 1 0 2.3l-5.7 5.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M3 11.5h18v5.3a3.7 3.7 0 0 1-3.7 3.7H6.7A3.7 3.7 0 0 1 3 16.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 15.5h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
     </button>
+    <button class="icon" id="replyBtn" aria-label="Ответить оператору" title="Ответить оператору: «Понял», «Повтор», «Нужна пауза»…">
+      <svg viewBox="0 0 24 24"><path d="M4 5.5h16v10H9.5L5 19.5v-4H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 10.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
     <button class="icon" id="metroBtn" aria-label="Метроном" title="Метроном">
       <svg viewBox="0 0 24 24"><path d="M9.2 3.5h5.6L19 20.5H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 16 16.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7.5 16h9" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
     </button>
@@ -394,6 +397,15 @@
 </dialog>
 
 <!-- Открыт файл с аккордами и нотами: на какую песню наложить -->
+<!-- Ответ со сцены оператору (панель «Сцена» в программе) -->
+<dialog class="sheet" id="replyDlg">
+  <div class="sheet-head"><h2>Ответить оператору</h2><button class="icon" id="replyX" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+  <div class="sheet-body">
+    <div class="reply-grid" id="replyGrid"></div>
+    <div class="btns"><input class="field" id="replyOwn" maxlength="80" placeholder="Свой ответ" enterkeyhint="send" autocomplete="off"><button class="primary" id="replySend">Отправить</button></div>
+    <p class="hint">Оператор увидит ответ в программе: точка на кнопке «Сцена» и всплывающее сообщение.</p>
+  </div>
+</dialog>
 <dialog class="sheet" id="imDlg">
   <div class="sheet-head"><h2>Аккорды и ноты из файла</h2><button class="icon" id="imX" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
   <div class="sheet-body">

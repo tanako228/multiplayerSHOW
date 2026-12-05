@@ -11,7 +11,8 @@
    - панель «Сцена» под предпросмотром (#stBtn) и ноды макросов. */
 
 let stRun = {};                    // id таймера → { run, base (мс до пуска), at (когда пустили) }
-let stMsg = { text: '', at: 0 };   // сообщение для сцены
+let stMsg = { text: '', at: 0, to: '' }; // сообщение для сцены (to — id сцены: только ей; '' — всем)
+let stCue = { text: '', c: '', at: 0, to: '' }; // сигнал оператора (блок «Сигнал оператора»)
 let stOnly = null;                 // { content, label } — только для сценических экранов
 let stCap = { rec: 0, live: 0 };   // когда начали запись / эфир (0 — нет)
 let stVideo = null;                // видео на экране: { t, d, playing, at }
@@ -43,6 +44,16 @@ function stTextOf(c) {
   return '';
 }
 
+// Следующий слайд повторяет то, что в этой песне уже было (второй припев): его подпись (или '') — иначе null
+function stRepOf(item, slide) {
+  if (!item || !slide || slide.k !== 'text') return null;
+  const t = String(slide.text || '').trim();
+  if (!t) return null;
+  const k = item.slides.indexOf(slide);
+  const was = item.slides.slice(0, Math.max(0, k)).find((s) => s.k === 'text' && String(s.text || '').trim() === t);
+  return was ? String(slide.label || was.label || '').replace(/\s*\(\d+\)$/, '') : null;
+}
+
 function stCollect() {
   const pres = layerDefs().filter((l) => l.kind === 'pres').map((l) => layerOn[l.id]).filter(Boolean).pop();
   const cur = pres ? { ...pres.content, sound: false } : null;
@@ -66,7 +77,8 @@ function stCollect() {
   const t0 = { run: false, base: 0, at: 0 };
   const st = {
     cur: cur ? { text: stTextOf(cur), label: shown && shown.slide.k !== 'audio' ? shown.slide.label || '' : '' } : null,
-    next: next ? { text: stTextOf(next), label: nextSlide.label || '' } : null,
+    next: next ? { text: stTextOf(next), label: nextSlide.label || '', rep: stRepOf(nextItem, nextSlide) } : null,
+    nextName: nextEnd && nextItem ? nextItem.name || '' : '', // «Далее: …» вместо пустоты (endName)
     nextEnd, // блоки «Следующий слайд» с галочкой «Пусто после последнего слайда» (endBlank) — пустые
     notes: (shown && shown.slide.notes) || '',
     opnote: (shown && shown.item.note) || '',
@@ -84,8 +96,79 @@ function stCollect() {
     cap: { rec: stCap.rec, live: stCap.live, ndi: (typeof scOpenOuts !== 'undefined' ? scOpenOuts : []).filter((o) => o.kind === 'ndi').length },
     part: stPart(shown),
     queue: stQueue(),
+    // Новые инфоблоки (05.12.2026): вид пункта, последний слайд, схема песни, тональность, сколько идёт пункт, Писание,
+    // микрофоны, метроном, сигнал оператора, текст песни целиком, ноты, конец служения
+    // '' — на экране ничего нет (ни в «Презентациях», ни в «Медиа»); фото или видео в слое «Медиа» — media
+    kind: cur ? (shown ? stKindOf(shown.item) : 'other') : layerDefs().some((l) => l.kind === 'media' && layerOn[l.id]) ? 'media' : '',
+    last: !!(cur && shown && shown.slide.k !== 'audio' && nextEnd), // на экране последний слайд песни (презентации)
+    arr: stArrOf(shown),
+    song: shown && shown.item.song ? { key: shown.item.song.key || '', tempo: shown.item.song.tempo || 0, time: shown.item.song.time || '' } : null,
+    itemAt: stItemTick(shown),
+    itemName: shown ? shown.item.name || '' : '',
+    scrip: stScripOf(cur, shown, entries, ki),
+    mics: String(lib.stMics || ''),
+    metro: shown && shown.item.song && shown.item.song.tempo ? { bpm: shown.item.song.tempo, beats: stBeats(shown.item.song.time), t0: stItemAt } : null,
+    cue: stCue.text ? { ...stCue } : null,
+    lyrics: stLyricsOf(shown),
+    sheet: stSheetOf(shown),
+    svcEnd: lib.stEnd || '',
   };
   return { cur, next, only: stOnly ? stOnly.content : null, st };
+}
+
+// Схема песни: части по порядку (К1 → П → К2 → П), какая идёт; цвет — по типу части
+function stArrOf(shown) {
+  if (!shown || !shown.item.song) return null;
+  const { parts, at } = stPartsOf(shown.item);
+  if (!parts.length) return null;
+  const col = (l) => (l && typeof partColor === 'function' ? partColor(l) : '') || '';
+  return { parts: parts.map((p) => ({ l: p.label, c: col(p.label) })), at: at[shown.index] != null ? at[shown.index] : -1 };
+}
+// Когда начался пункт, который сейчас идёт (блок «Сколько идёт пункт», фаза метронома)
+let stItemKey = '';
+let stItemAt = 0;
+function stItemTick(shown) {
+  const k = shown && plShown ? plShown.view + '|' + plShown.key : '';
+  if (k !== stItemKey) { stItemKey = k; stItemAt = k ? Date.now() : 0; }
+  return stItemAt;
+}
+// Размер «6/8» → 6 долей; нет — 4
+function stBeats(time) {
+  const m = String(time || '').match(/^\s*(\d{1,2})\s*\/\s*\d{1,2}/);
+  const n = m ? Number(m[1]) : 4;
+  return n >= 1 && n <= 16 ? n : 4;
+}
+// Место Писания: что на экране (если это стих) и следующее чтение в плейлисте
+function stScripOf(cur, shown, entries, ki) {
+  const isB = (item) => item && stKindOf(item) === 'bible';
+  const now = cur && cur.ref ? String(cur.ref) : shown && isB(shown.item) ? shown.item.name || '' : '';
+  let next = '';
+  for (let j = Math.max(0, ki + 1); j < entries.length; j++) if (isB(entries[j].item)) { next = entries[j].item.name || ''; break; }
+  return now || next ? { cur: now, next } : null;
+}
+// Текст песни целиком: слайды по порядку, какой на экране (до 80 слайдов)
+function stLyricsOf(shown) {
+  if (!shown || shown.slide.k !== 'text') return null;
+  const sl = shown.item.slides.filter((s) => s.k === 'text').slice(0, 80);
+  return { name: shown.item.name || '', at: sl.indexOf(shown.slide), lines: sl.map((s) => ({ t: String(s.text || '').trim(), lb: s.label || '' })) };
+}
+// Ноты песни (song.sheets — листы-картинки): ссылки и какой лист сейчас (по месту в песне)
+function stSheetOf(shown) {
+  const sh = shown && shown.item.song && Array.isArray(shown.item.song.sheets) ? shown.item.song.sheets : [];
+  if (!sh.length || !window.api.fileUrl) return null;
+  const urls = sh.map((x) => window.api.fileUrl(x.file));
+  return { urls, page: Math.min(urls.length - 1, Math.floor((shown.index / Math.max(1, shown.total)) * urls.length)) };
+}
+
+/* ----- Сигнал оператора и ответы со сцены ----- */
+// Сигнал: крупный знак на сцене (блок «Сигнал оператора»): { text, c (цвет), at, to (id сцены — только ей) }
+const ST_CUES = [['Ещё раз припев', '#3b82f6'], ['Заканчиваем', '#e5484d'], ['Тише', '#8b5cf6'], ['Громче', '#f59e0b'], ['Пауза', '#64748b'], ['Ждём', '#14b8a6'], ['Медленнее', '#0ea5e9'], ['Быстрее', '#f97316']];
+function stSetCue(text, c, to) {
+  const t = String(text || '').trim();
+  stCue = { text: t, c: c || '', at: t ? Date.now() : 0, to: t ? to || '' : '' };
+  stSend();
+  stPanelRefresh();
+  flashStatus(t ? 'Сигнал на сцене: ' + t : 'Сигнал со сцены убран');
 }
 
 /* ----- Часть песни (блок «Часть песни») ----- */
@@ -150,9 +233,41 @@ function stQueue() {
   };
 }
 
+// Макет сцены по виду пункта (sc.byKind: song, bible, slides, media) и в ожидании (sc.idle — на экране ничего нет).
+// Меняется только при смене вида — выбор вручную (панель «Сцена», макрос) держится до следующей смены.
+// Свой макет у слайда или презентации (slide.stage / item.stage в сценах «по слайду») — главнее
+let stKindState = {}; // id сцены → вид, при котором ставили макет
+const stKindReset = (id) => { delete stKindState[id]; stSend(); };
+function stKindAuto(st) {
+  const shown = typeof mcShown === 'function' ? mcShown() : null;
+  const own = shown && ((shown.slide && shown.slide.stage) || shown.item.stage);
+  const map = { song: 'song', bible: 'bible', custom: 'slides', deck: 'slides', media: 'media' };
+  let changed = false;
+  for (const sc of lib.scenes || []) {
+    const bk = sc.byKind || {};
+    const idle = sc.idle && scLay(sc.idle) ? sc.idle : '';
+    if (!idle && !Object.values(bk).some(Boolean)) { delete stKindState[sc.id]; continue; }
+    const state = st.kind ? map[st.kind] || 'other' : 'empty';
+    if (stKindState[sc.id] === state) continue;
+    stKindState[sc.id] = state;
+    if (sc.follow && own && scLay(own)) continue;
+    let want = state === 'empty' ? idle : bk[state] || '';
+    if (want && !scLay(want)) want = '';
+    const target = want && want !== sc.layout ? want : undefined;
+    if (scAuto[sc.id] === target) continue;
+    if (target) { scAuto[sc.id] = target; if (!scLive[target]) scLive[target] = scClone(scLay(target)); } else delete scAuto[sc.id];
+    changed = true;
+  }
+  if (!changed) return;
+  scSend();
+  if (scTabOn) { scRenderLists(); scRenderBar(); }
+  stPanelRefresh();
+}
+
 function stSend() {
   if (!lib || !lib.screens) return;
   const info = stCollect();
+  stKindAuto(info.st);
   const j = JSON.stringify(info);
   if (j === stLast) return;
   stLast = j;
@@ -314,9 +429,9 @@ function stTimerMenu(e, t) {
 
 /* ----- Сообщение, «только для сцены», запись ----- */
 
-function stSetMsg(text) {
+function stSetMsg(text, to) {
   const t = String(text || '').trim();
-  stMsg = { text: t, at: t ? Date.now() : 0 };
+  stMsg = { text: t, at: t ? Date.now() : 0, to: t ? to || '' : '' };
   stSend();
   stPanelRefresh();
   flashStatus(t ? 'Сообщение на сцене: ' + t : 'Сообщение со сцены убрано');
@@ -412,6 +527,8 @@ function stNoteClose() {
 
 let stPop = null;
 let stDraft = ''; // недописанное сообщение
+let stTo = '';    // кому сообщение и сигнал: '' — всем сценам, иначе id сцены
+let stReplies = []; // ответы со сцены с телефонов группы: [{ who, t, at }]
 const stEl = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 function stB(text, fn, title, cls) {
   const b = stEl('button', cls || '', text);
@@ -423,7 +540,8 @@ function stB(text, fn, title, cls) {
 function stBtnPaint() {
   const b = $('stBtn');
   if (!b) return;
-  const live = !!stMsg.text || !!stOnly || Object.values(stRun).some((r) => r.run) || !!(stCap.rec || stCap.live);
+  const live = !!stMsg.text || !!stCue.text || !!stOnly || Object.values(stRun).some((r) => r.run) || !!(stCap.rec || stCap.live);
+  b.classList.toggle('st-reply-new', stReplies.some((r) => !r.seen));
   b.classList.toggle('st-live', live);
   b.title = live ? 'Сценический экран: ' + [stMsg.text && 'сообщение', stOnly && '«только для сцены»', Object.values(stRun).some((r) => r.run) && 'идёт таймер', (stCap.rec || stCap.live) && 'запись/эфир'].filter(Boolean).join(', ') : 'Сценический экран: макеты, сообщение, таймеры';
 }
@@ -462,6 +580,7 @@ function stPanelPlace() {
 
 function stPanelRender() {
   const el = stPop.el;
+  if (stReplies.some((r) => !r.seen)) { stReplies.forEach((r) => { r.seen = true; }); stBtnPaint(); } // панель открыта — ответы прочитаны
   const focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.f : '';
   el.replaceChildren();
   const head = stEl('div', 'st-head');
@@ -499,6 +618,39 @@ function stPanelRender() {
   }
   const stages = outs;
 
+  // Кому: всем сценам или одной (монитор барабанщика) — для сообщения и сигнала
+  const toSel = () => {
+    const s = document.createElement('select');
+    s.title = 'Кому: всем сценам или только одной (например, монитору барабанщика)';
+    s.append(Object.assign(stEl('option', '', 'Всем сценам'), { value: '' }));
+    for (const sc of lib.scenes) s.append(Object.assign(stEl('option', '', 'Только: ' + sc.name), { value: sc.id }));
+    s.value = lib.scenes.some((x) => x.id === stTo) ? stTo : '';
+    s.addEventListener('change', () => { stTo = s.value; });
+    return s;
+  };
+
+  // Сигнал — крупный знак одной кнопкой
+  const cu = sec('Сигнал', 'Крупный знак на сцене (блок «Сигнал оператора» в макете). Повторный щелчок — убрать.');
+  const cg = stEl('div', 'st-cues');
+  for (const [t, c] of ST_CUES) {
+    const b = stB(t, () => (stCue.text === t ? stSetCue('') : stSetCue(t, c, stTo)), stCue.text === t ? 'Убрать сигнал' : 'Показать на сцене', stCue.text === t ? 'on' : '');
+    b.style.setProperty('--cue', c);
+    cg.append(b);
+  }
+  cu.append(cg);
+  const cr2 = stEl('div', 'st-row');
+  cr2.append(toSel(), stB('Свой…', async () => { const t = await askName('Сигнал на сцену', ''); if (t) stSetCue(t, '#3b82f6', stTo); }, 'Свой текст сигнала'));
+  if (stCue.text) cr2.append(stB('Убрать', () => stSetCue(''), 'Убрать сигнал со сцены'));
+  cu.append(cr2);
+  if (stages.length && !scPresets().some((l) => (l.items || []).some((it) => it.type === 'cue'))) cu.append(stEl('div', 'st-note warn', 'В макетах нет блока «Сигнал оператора» — сигнал некуда показать.'));
+
+  // Ответы со сцены (телефоны группы → «Сцена: ответить»)
+  if (stReplies.length) {
+    const rp = sec('Ответы со сцены');
+    for (const r of stReplies.slice(-5).reverse()) rp.append(stEl('div', 'st-row st-reply', `${new Date(r.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} · ${r.who}: ${r.t}`));
+    rp.append(stB('Очистить', () => { stReplies = []; stBtnPaint(); stPanelRender(); }));
+  }
+
   // Сообщение
   const ms = sec('Сообщение на сцену');
   const ta = stEl('textarea');
@@ -507,10 +659,10 @@ function stPanelRender() {
   ta.placeholder = 'Например: «Ещё один припев» — Ctrl+Enter';
   ta.value = stDraft;
   ta.addEventListener('input', () => { stDraft = ta.value; });
-  ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); ev.stopPropagation(); stSetMsg(ta.value); } else ev.stopPropagation(); });
+  ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); ev.stopPropagation(); stSetMsg(ta.value, stTo); } else ev.stopPropagation(); });
   ms.append(ta);
   const mr = stEl('div', 'st-row');
-  mr.append(stB('Показать', () => stSetMsg(ta.value), 'Ctrl+Enter', 'primary'), stB('Убрать', () => stSetMsg(''), 'Убрать сообщение со сцены'));
+  mr.append(stB('Показать', () => stSetMsg(ta.value, stTo), 'Ctrl+Enter', 'primary'), stB('Убрать', () => stSetMsg(''), 'Убрать сообщение со сцены'), toSel());
   if (stMsg.text) mr.append(stEl('span', 'st-now', '● ' + stMsg.text));
   ms.append(mr);
   if (stages.length && !scPresets().some((l) => (l.items || []).some((it) => it.type === 'msg'))) ms.append(stEl('div', 'st-note warn', 'В макетах нет блока «Сообщение» — сообщение некуда показать.'));
@@ -533,6 +685,27 @@ function stPanelRender() {
     tm.append(row);
   }
   tm.append(stB('＋ Таймер', () => stNewTimer({ dur: 300 }), 'Обратный отсчёт на 5 минут; время — щелчком по цифрам, секундомер — в «⋯»'));
+
+  // Конец служения — для блоков «Отсчёт до времени» с «До чего: конец служения» во всех макетах
+  const se = sec('Конец служения', 'Блок «Отсчёт до времени» → «До чего: Конец служения» показывает, сколько осталось');
+  const ser = stEl('div', 'st-row');
+  const sin = document.createElement('input');
+  sin.type = 'time';
+  sin.value = /^\d{1,2}:\d{2}$/.test(lib.stEnd || '') ? String(lib.stEnd).padStart(5, '0') : '';
+  sin.addEventListener('change', () => { lib.stEnd = sin.value || ''; saveLib(); stSend(); });
+  ser.append(sin, stB('Нет', () => { lib.stEnd = ''; saveLib(); stSend(); stPanelRender(); }, 'Не задано'));
+  se.append(ser);
+
+  // Микрофоны — список для блока «Микрофоны» (общий для всех макетов)
+  const mc = sec('Микрофоны', 'Блок «Микрофоны» в макете показывает этот список');
+  const mta = stEl('textarea');
+  mta.rows = 2;
+  mta.dataset.f = 'mics';
+  mta.placeholder = 'Мик 1 — ведущий\nМик 2 — Анна';
+  mta.value = lib.stMics || '';
+  mta.addEventListener('input', () => { lib.stMics = mta.value; saveLib(); stSend(); });
+  mta.addEventListener('keydown', (ev) => ev.stopPropagation());
+  mc.append(mta);
 
   // Только для сцены
   const on = sec('Только для сцены');
@@ -852,3 +1025,14 @@ if (typeof Macros === 'object') {
     sum: (p) => mcOptName(timerOpts, p.timer || '') || 'не выбран',
   });
 }
+
+
+/* ----- Ответы со сцены: телефоны группы («Ответить оператору») ----- */
+if (window.api.onTeamReply) window.api.onTeamReply((r) => {
+  if (!r || !r.t) return;
+  stReplies.push({ who: String(r.who || 'Телефон'), t: String(r.t), at: Date.now(), seen: !!stPop });
+  if (stReplies.length > 30) stReplies = stReplies.slice(-30);
+  Notify.show({ kind: 'info', text: `Со сцены — ${r.who}: ${r.t}`, src: 'stage' });
+  stBtnPaint();
+  if (stPop) stPanelRender();
+});

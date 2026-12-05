@@ -1169,9 +1169,10 @@
     .set-group .field.upd-acts { flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
     .upd-notes { white-space: pre-line; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.5; padding: 10px 12px; max-height: 46vh; overflow: auto;
       background: var(--field); border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); }
-    #isles { position: fixed; inset: var(--isle-top, 8px) auto auto 50%; transform: translateX(-50%); margin: 0; padding: 0; border: 0; background: none; overflow: visible;
-      width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; align-items: center; color: var(--text); pointer-events: none; z-index: 2000; }
-    .isle-slot { width: 100%; display: grid; justify-items: center; grid-template-rows: 0fr; transition: grid-template-rows .38s cubic-bezier(.3, 1.1, .4, 1), margin .38s; }
+    /* Центр по оси окна: left/right 0 + margin auto (без translate — в верхнем слое popover он сбивался) */
+    #isles { position: fixed; inset: var(--isle-top, 8px) 0 auto 0; transform: none; margin: 0 auto; padding: 0; border: 0; background: none; overflow: visible;
+      width: min(760px, calc(100vw - 32px)); max-width: none; display: flex; flex-direction: column; align-items: center; color: var(--text); pointer-events: none; z-index: 2000; }
+    .isle-slot { width: 100%; display: grid; justify-items: center; grid-template-columns: minmax(0, 1fr); grid-template-rows: 0fr; transition: grid-template-rows .38s cubic-bezier(.3, 1.1, .4, 1), margin .38s; }
     .isle-slot.in { grid-template-rows: 1fr; margin-bottom: 8px; }
     .isle-slot > .isle { min-height: 0; }
     .isle { --k: var(--live); position: relative; box-sizing: border-box; width: max-content; max-width: 100%; min-width: min(280px, 100%); display: flex; align-items: flex-start; gap: 12px; padding: 12px 10px 12px 14px; overflow: hidden; pointer-events: auto;
@@ -1180,7 +1181,7 @@
       transition: opacity .3s, transform .42s cubic-bezier(.2, 1.25, .35, 1), filter .3s; }
     .isle-slot.in > .isle { opacity: 1; transform: none; filter: none; }
     .isle-slot.out > .isle { opacity: 0; transform: translateY(-14px) scale(.7, .5); filter: blur(4px); transition-duration: .3s; transition-timing-function: ease-in; }
-    .isle:has(.isle-acts:not([hidden])), .isle:not(.one) { width: 100%; }
+    .isle:has(.isle-acts:not([hidden])), .isle:not(.one) { width: min(460px, 100%); }
     .isle.one { align-items: center; padding-block: 8px; border-radius: calc(999px * var(--rk, 1)); }
     .isle.k-ok { --k: var(--ok, #3fb950); }
     .isle.k-warn { --k: var(--note, #d9a441); }
@@ -1236,7 +1237,7 @@
     body.resizing, body.resizing * { cursor: ew-resize !important; user-select: none !important; }
 
     /* ----- Карты (maps.js): панели — как у макросов (.mc-side/.mc-props), предпросмотр справа остаётся ----- */
-    body.maps-mode main { padding: 0; overflow: hidden; }
+    body.maps-mode main { padding: 0; overflow: clip; } /* clip: не прокрутить даже фокусом — иначе края редактора срезались */
     #mapsView { height: 100%; display: flex; min-height: 0; --sg: 0px; } /* панели вплотную: разделитель не наезжает на них */
     #mapsView[hidden] { display: none; }
     #mapsView button { padding: 4px 9px; font-size: 12px; }
@@ -1381,7 +1382,7 @@
 
     /* ----- Макросы (macros.js): слева макросы и ноды, по центру холст, справа свойства и журнал ----- */
     body.mc-mode aside, body.mc-mode .workspace > .splitter[data-split=aside] { display: none; }
-    body.mc-mode main { padding: 0; overflow: hidden; }
+    body.mc-mode main { padding: 0; overflow: clip; } /* clip: не прокрутить даже фокусом — иначе края редактора срезались */
     #macrosView { height: 100%; display: flex; min-height: 0; --c-trigger: #e5484d; --c-sensor: #12a594; --c-action: #3e8bff; --c-logic: #f5a524; --c-value: #8e4ec6; }
     #macrosView[hidden] { display: none; }
     #macrosView button { padding: 4px 9px; font-size: 12px; }
@@ -1826,9 +1827,9 @@
     .danger-btn:not(:disabled) { color: var(--warn); }
     .danger-btn:not(:disabled):hover { border-color: var(--warn); }
     .out-screens-head { max-width: none; margin-bottom: 8px; }
-    #screensView { height: 100%; display: flex; min-height: 0; overflow: hidden; background: var(--ink); }
+    #screensView { height: 100%; display: flex; min-height: 0; overflow: clip; background: var(--ink); }
     body.sc-mode aside, body.sc-mode .workspace > .splitter[data-split=aside] { display: none; }
-    body.sc-mode main { padding: 0; overflow: hidden; }
+    body.sc-mode main { padding: 0; overflow: clip; } /* clip: не прокрутить даже фокусом — иначе края редактора срезались */
     #scPresets { max-height: 22%; }
     /* «Редактор ▾» слева сверху в каждом редакторе: темы / сцены / макросы */
     .ed-pick { display: flex; align-items: center; gap: 6px; margin: 8px 8px 2px; padding: 5px 9px !important; font-weight: 600; font-size: 13px !important; border-color: var(--line); background: var(--field); text-align: left; }
@@ -1839,7 +1840,7 @@
     #audioView { height: 100%; display: flex; min-height: 0; overflow: hidden; background: var(--ink); }
     #audioView[hidden] { display: none; }
     body.ae-mode aside, body.ae-mode .workspace > .splitter[data-split=aside] { display: none; }
-    body.ae-mode main { padding: 0; overflow: hidden; }
+    body.ae-mode main { padding: 0; overflow: clip; } /* clip: не прокрутить даже фокусом — иначе края редактора срезались */
     #audioView button { padding: 4px 9px; font-size: 12px; }
     #audioView button.icon-only { padding: 3px 4px; }
     #audioView button.icon-only .mp-icon { width: 20px; height: 20px; }
@@ -1907,6 +1908,15 @@
     .st-sec { display: flex; flex-direction: column; gap: 5px; border-top: 1px solid var(--line); padding-top: 7px; }
     .st-sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
     .st-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    /* Сигналы оператора: кнопки с цветной полоской слева; включённый — залит своим цветом */
+    .st-cues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+    .st-cues button { padding: 5px 8px; font-size: 12px; text-align: left; border-left: 4px solid var(--cue, var(--live)); }
+    .st-cues button.on { background: var(--cue, var(--live)); color: #fff; border-color: var(--cue, var(--live)); }
+    .st-row select { min-width: 0; max-width: 170px; font-size: 12px; padding: 4px 6px; }
+    .st-reply { color: var(--text); }
+    /* Новый ответ со сцены — точка на кнопке «Сцена» */
+    #stBtn.st-reply-new { position: relative; }
+    #stBtn.st-reply-new::after { content: ""; position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: #ff4d4f; box-shadow: 0 0 6px #ff4d4f; }
     .st-row select { flex: 1; min-width: 0; padding: 3px 6px; font-size: 12px; }
     .st-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .st-name small { color: var(--live); }
@@ -1961,8 +1971,8 @@
     .sc-file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #viewBar .vb-mod.sc-none { display: none; }
     body.te-mode aside, body.te-mode .workspace > .splitter[data-split=aside] { display: none; }
-    body.te-mode main { padding: 0; overflow: hidden; }
-    #themesView { height: 100%; display: flex; min-height: 0; }
+    body.te-mode main { padding: 0; overflow: clip; } /* clip: не прокрутить даже фокусом — иначе края редактора срезались */
+    #themesView { height: 100%; display: flex; min-height: 0; overflow: clip; } /* панели не вылезают за окно */
     #themesView[hidden] { display: none; }
     #themesView button { padding: 4px 9px; font-size: 12px; }
     #themesView button.icon-only { padding: 3px 4px; }
@@ -2065,6 +2075,9 @@
     .te-ov .guide.v { width: 7px; margin-left: -3px; top: 0; bottom: 0; cursor: ew-resize; background: linear-gradient(to right, transparent 3px, #3fc8ff 3px, #3fc8ff 4px, transparent 4px); }
     .te-ov .guide.h { height: 7px; margin-top: -3px; left: 0; right: 0; cursor: ns-resize; background: linear-gradient(to bottom, transparent 3px, #3fc8ff 3px, #3fc8ff 4px, transparent 4px); }
     .te-ov .safe { position: absolute; border: 1px dashed rgba(120, 220, 255, .55); pointer-events: none; }
+    /* Закрытая зона макета сцены (screens.js l.dead) и элементы в ней */
+    #scOv .dead { position: absolute; pointer-events: none; background: repeating-linear-gradient(45deg, rgba(255, 77, 79, .28) 0 8px, rgba(255, 77, 79, .08) 8px 16px); }
+    #scOv .box.bad { outline: 2px solid #ff4d4f; outline-offset: 1px; }
     .te-ov .grid { position: absolute; inset: 0; pointer-events: none; opacity: .3; }
     .te-ov .sc-stretch { position: absolute; left: calc(50% - 30px); bottom: -9px; width: 60px; height: 10px; border-radius: calc(5px * var(--rk, 1)); background: var(--live); border: 2px solid #fff; cursor: ns-resize; z-index: 4; opacity: .85; }
     .te-ov .sc-stretch:hover { opacity: 1; }

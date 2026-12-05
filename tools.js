@@ -2973,3 +2973,6 @@ setInterval(() => { if (settings.updAuto && Date.now() - updAutoAt >= UPD_EVERY)
   new MutationObserver(later).observe(bar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
   fit();
 })();
+// Рабочее поле (main) прокручивается только вниз: если что-то в нём шире (редакторы, узкое окно), Chromium мог сдвинуть его
+// вбок при фокусе или прокрутке к элементу — и левый край интерфейса пропадал. Сдвиг вбок сразу отменяем
+document.querySelectorAll('main, #screensView, #themesView').forEach((m) => m.addEventListener('scroll', () => { if (m.scrollLeft) m.scrollLeft = 0; }, { passive: true }));

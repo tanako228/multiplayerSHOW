@@ -255,6 +255,7 @@ contextBridge.exposeInMainWorld('api', {
   teamDo: (a) => ipcRenderer.invoke('team:do', a), // люди и устройства: { act, id, … } (teamapi.js: act)
   teamLive: (l) => ipcRenderer.invoke('team:live', l), // что на экране — телефонам группы
   onTeamCmd: (cb) => on('team:cmd', cb), // телефон листает: { cmd: next|prev|show|clear, item, sid, pl, eid, who }
+  onTeamReply: (cb) => on('team:reply', cb), // ответ со сцены с телефона: { who, t }
   onTeamChords: (cb) => on('team:chords', cb), // аккорды песни с телефона: { id, chords, key?, who, rid }
   onTeamSheets: (cb) => on('team:sheets', cb), // ноты песни с телефона: { id, add: [листы], del: имя файла, who, rid }
   onTeamSong: (cb) => on('team:song', cb), // песня с планшета: { id ('' — новая), lib, name, text, arrangements, arr, key, tempo, time, who, rid }

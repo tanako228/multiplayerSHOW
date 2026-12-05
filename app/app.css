@@ -215,6 +215,11 @@ body.has-bar.has-ctl .toast { bottom: calc(142px + env(safe-area-inset-bottom));
 /* Окна */
 dialog { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 0; }
 dialog::backdrop { background: rgba(0, 0, 0, .6); }
+/* Ответ оператору: крупные кнопки в две колонки */
+.reply-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.reply-grid button { padding: 14px 10px; font-size: 16px; }
+#replyDlg .btns { display: flex; gap: 8px; }
+#replyDlg .btns .field { flex: 1; min-width: 0; }
 .sheet { width: min(560px, 100vw); max-height: 88vh; margin: auto auto 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
 .sheet-head { display: flex; align-items: center; padding: 6px 6px 0 18px; }
 .sheet-head h2 { flex: 1; margin: 0; font-size: 18px; }

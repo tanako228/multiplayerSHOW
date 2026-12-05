@@ -343,7 +343,11 @@ let outputOpen = false;
 const clampSize = (n, d) => Math.max(320, Math.min(16384, Math.round(n) || d));
 
 // Монитор «Основного» (его настоящее разрешение — pw × ph, в пикселях)
-const mainDisplay = () => displays.find((x) => x.id === Number(displaySel.value)) || displays[0];
+const mainDisplay = () => mainAssigned() || displays[0];
+// Монитор, назначенный «Основному» (залу). Не назначен — null: вывод зала не включается (решение владельца, 05.12)
+const mainAssigned = () => displays.find((x) => x.id === Number(displaySel.value)) || null;
+const NOMON_MSG = 'Зал: монитор не назначен — вывод не включается. Назначьте: Редактор сцен → «Основной» → «Монитор»';
+const nomonWarn = () => Notify.show({ kind: 'warn', id: 'nomon', text: NOMON_MSG }); // flashStatus такое не показывает
 // Больше, чем умеет монитор, не ставим
 function displayMax(d) { return d ? { W: d.pw || d.bw, H: d.ph || d.bh } : { W: 7680, H: 4320 }; }
 function outputSize() {
@@ -703,6 +707,30 @@ function dispFix() {
   if (typeof scSend === 'function') scSend();
 }
 
+// Кто назначен на монитор (включён он или нет), кроме выхода i у sid ('main' и i = -1 — монитор «Основного»):
+// [{ name, on }]. Для предупреждения «этот монитор уже задействован» при назначении
+function dispTaken(display, sid, i) {
+  const out = [];
+  if (typeof lib === 'undefined' || !lib || !Array.isArray(lib.screens)) return out;
+  display = Number(display);
+  if (!display) return out;
+  if (!(sid === 'main' && i === -1) && Number(displaySel.value) === display) out.push({ name: '«Основной» (зал)', on: outputOpen });
+  for (const z of lib.screens) (z.outputs || []).forEach((y, j) => {
+    if (y.kind === 'display' && Number(y.display) === display && !(z.id === sid && j === i)) out.push({ name: `«${z.name}»`, on: !!z.enabled && !y.off });
+  });
+  for (const sc of lib.scenes || []) (sc.outputs || []).forEach((y, j) => {
+    if (y.kind === 'display' && Number(y.display) === display && !('scene:' + sc.id === sid && j === i)) out.push({ name: `сцена «${sc.name}»`, on: !!sc.on && !y.off });
+  });
+  return out;
+}
+// Назначили монитор, а он уже задействован другим выходом — предупредить
+function dispTakenWarn(display, sid, i) {
+  const t = dispTaken(display, sid, i);
+  if (!t.length) return;
+  const d = displays.find((x) => x.id === Number(display));
+  Notify.show({ kind: 'warn', title: 'Этот экран уже задействован', text: `${d ? d.label + ': ' : ''}${t.map((x) => x.name).join(', ')}. Если оба включены — окна лягут друг на друга.` });
+}
+
 // Выбор монитора по схеме, как в Windows (Параметры → Дисплей): прямоугольники на своих местах, щелчок — выбрать.
 // cur — id выбранного сейчас, pick(id) — что делать с выбором. «Показать номера» — номер крупно на каждом мониторе
 function dispPick(cur, pick) {
@@ -731,11 +759,11 @@ function dispPick(cur, pick) {
     b.className = 'disp-box' + (d.id === Number(cur) ? ' on' : '');
     Object.assign(b.style, { left: ((d.bx || 0) - x0) * k + 'px', top: ((d.by || 0) - y0) * k + 'px', width: d.bw * k + 'px', height: d.bh * k + 'px' });
     // Кто уже выводит на этот монитор
-    const busy = typeof scDisplayBusy === 'function' && lib ? scDisplayBusy(d.id, '', -1) : [];
+    const busy = dispTaken(d.id, '', -2).map((x) => x.name + (x.on ? '' : ' (выкл.)'));
     const n = document.createElement('b');
     n.textContent = d.n || '';
     const t = document.createElement('span');
-    t.textContent = [d.name, `${d.pw}×${d.ph}`, d.here ? 'здесь программа — выводить нельзя' : '', busy.length ? 'занят: ' + busy.join(', ') : ''].filter(Boolean).join('\n');
+    t.textContent = [d.name, `${d.pw}×${d.ph}`, d.here ? 'здесь программа — выводить нельзя' : '', busy.length ? 'назначен: ' + busy.join(', ') : ''].filter(Boolean).join('\n');
     b.append(n, t);
     b.title = d.label;
     if (d.here) b.disabled = true; // монитор программы не выбирается
@@ -749,10 +777,13 @@ function dispPick(cur, pick) {
 function fillDisplays(list) {
   displays = list;
   const keep = Number(displaySel.value) || Number(settings.outDisplay);
-  displaySel.replaceChildren(...list.map((d) => Object.assign(document.createElement('option'), { value: d.id, textContent: d.label })));
-  const stillThere = dispFind(keep || -1, settings.outDisplayKey);
-  const external = list.find((d) => !d.here && !d.primary) || list.find((d) => !d.here); // не монитор программы
-  displaySel.value = (stillThere || external || list[0]).id;
+  displaySel.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Не назначен' }),
+    ...list.map((d) => Object.assign(document.createElement('option'), { value: d.id, textContent: d.label })));
+  // Монитор зала сам не подбирается: не назначен — вывод зала не включается (раньше брался любой второй монитор
+  // и зал выходил на монитор сцены). Свой монитор пропал, а «на замену» нашёлся занятый другим выходом — тоже не берём
+  let stillThere = keep || settings.outDisplayKey ? dispFind(keep || -1, settings.outDisplayKey) : null;
+  if (stillThere && stillThere.id !== keep && !dispSure(stillThere, settings.outDisplayKey) && dispTaken(stillThere.id, 'main', -1).length) stillThere = null;
+  displaySel.value = stillThere ? String(stillThere.id) : '';
   // Нашёлся свой монитор — запомнить его новый id и место (выбранный «на замену» не запоминаем: вернётся свой — встанет он)
   if (stillThere && dispSure(stillThere, settings.outDisplayKey) && (settings.outDisplay !== stillThere.id || settings.outDisplayKey !== dispKey(stillThere))) {
     settings.outDisplay = stillThere.id;
@@ -788,6 +819,7 @@ const HERE_MSG = 'На этом мониторе окно программы —
 const dispHere = (id) => !!(displays.find((d) => d.id === Number(id)) || {}).here;
 const toggleOutput = () => {
   if (outputOpen) window.api.closeOutput();
+  else if (!mainAssigned()) nomonWarn();
   else if (dispHere(displaySel.value)) flashStatus(HERE_MSG);
   else window.api.openOutput(Number(displaySel.value));
 };
@@ -796,7 +828,7 @@ displaySel.addEventListener('change', () => {
   settings.outDisplay = Number(displaySel.value); // монитор «Основного» запоминается
   settings.outDisplayKey = dispKey(displays.find((d) => d.id === settings.outDisplay)); // и его имя — если Windows сменит id
   saveSettings();
-  if (outputOpen) window.api.openOutput(Number(displaySel.value));
+  if (outputOpen) { if (mainAssigned()) window.api.openOutput(Number(displaySel.value)); else window.api.closeOutput(); }
   sendOutputSettings();
   layoutPreview();
 });
@@ -814,7 +846,8 @@ function outGroupMembers(g) {
   const list = [];
   for (const s of L.screens) {
     if (outGroupOf(s, false) !== g) continue;
-    if (s.id === 'main') list.push({ name: s.name || 'Основной', on: mainOutOn(), set: (v) => mainOutSet(v, true), src: s });
+    if (s.id === 'main') list.push({ name: s.name || 'Основной', on: mainOutOn(), set: (v) => mainOutSet(v, true), src: s,
+      can: !!(mainAssigned() && !mainAssigned().here) || (s.outputs || []).length > 0 }); // can: есть куда выводить
     else if ((s.outputs || []).length) list.push({ name: s.name || 'Экран', on: !!s.enabled, set: (v) => { s.enabled = v; }, src: s });
   }
   for (const sc of L.scenes || []) {
@@ -826,20 +859,25 @@ function outGroupMembers(g) {
 function mainOutOn() { const m = lib && lib.screens && lib.screens.find((s) => s.id === 'main'); return outputOpen || !!(m && m.enabled && (m.outputs || []).length); }
 function mainOutSet(on, quiet) {
   const m = lib && lib.screens && lib.screens.find((s) => s.id === 'main');
-  if (on && !outputOpen && displays.length) { if (dispHere(displaySel.value)) flashStatus(HERE_MSG); else window.api.openOutput(Number(displaySel.value)); }
+  if (on && !outputOpen && displays.length) {
+    if (!mainAssigned()) { if (!(m && (m.outputs || []).length)) nomonWarn(); } // доп. выходы «Основного» включатся сами
+    else if (dispHere(displaySel.value)) flashStatus(HERE_MSG);
+    else window.api.openOutput(Number(displaySel.value));
+  }
   if (!on && outputOpen) window.api.closeOutput();
-  if (m) m.enabled = on;
+  if (m) m.enabled = !!on && !!(mainAssigned() || (m.outputs || []).length); // некуда выводить — не включается
   if (!quiet) { saveLib(); if (typeof scSend === 'function') scSend(); if (typeof scOutputChanged === 'function') scOutputChanged(); }
 }
 function outGroupSet(g, on) {
   const list = outGroupMembers(g);
   if (!list.length) return;
   list.forEach((x) => x.set(on));
-  saveLib();
+  // Ни одного назначенного монитора (у «Основного» не выбран, у остальных выходов нет) — ничего не включилось
+  const none = on && !list.some((x) => x.can !== false);
   if (typeof scSend === 'function') scSend();
   if (typeof scOutputChanged === 'function') scOutputChanged();
   if (typeof stPanelRefresh === 'function') stPanelRefresh();
-  flashStatus(`${OUT_GROUPS[g]}: вывод ${on ? 'включён' : 'выключен'}`);
+  if (none) nomonWarn(); else flashStatus(`${OUT_GROUPS[g]}: вывод ${on ? 'включён' : 'выключен'}`);
 }
 function outGroupsSync() {
   for (const [g, id] of [['hall', 'outToggle'], ['stage', 'stageToggle']]) {
@@ -870,7 +908,7 @@ function outInfoLines(x) {
   let W, H;
   if (!x.scene && s.id === 'main') {
     ({ W, H } = outputSize());
-    out.push(`${outputOpen ? '' : '○ '}Монитор зала — ${dispLabel(displaySel.value)}`);
+    out.push(mainAssigned() || outputOpen ? `${outputOpen ? '' : '○ '}Монитор зала — ${dispLabel(displaySel.value)}` : '○ Монитор зала — не назначен');
   } else ({ w: W, h: H } = Compose.screenSize(x.scene ? 'scene:' + s.id : s.id));
   if (x.scene) { W = Number(s.w) || W; H = Number(s.h) || H; }
   for (const o of s.outputs || []) {

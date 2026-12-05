@@ -49,6 +49,39 @@ const Compose = (() => {
     .cmp-row > .cmp-sep { opacity: .4; }
     @keyframes cmpBlink { 0%, 100% { opacity: 1; } 50% { opacity: .12; } }
     .cmp-blink { animation: cmpBlink .6s ease-in-out 5; }
+    /* «Далее: название песни» поверх пустого «Следующего слайда» */
+    .cmp-nextname { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 40px;
+      color: #fff; font: 700 110px "Segoe UI", sans-serif; text-wrap: balance; }
+    /* Подпись над блоком (it.cap) — снаружи рамки, не обрезается */
+    .cmp-cap { position: absolute; left: 0; right: 0; bottom: 100%; padding-bottom: .2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-weight: 700; text-transform: uppercase; letter-spacing: .05em; pointer-events: none; }
+    /* Подсветка на последнем слайде песни (it.lastHi) — рамка поверх блока */
+    .cmp-hi { position: absolute; inset: 0; pointer-events: none; border-radius: inherit; }
+    .cmp-whenoff { opacity: .35; }
+    /* Вспышка при смене (it.flash), мигание — время вышло (it.overBlink) */
+    @keyframes cmpFlash { 0% { box-shadow: inset 0 0 0 9999px var(--fc, rgba(255,255,255,.55)); } 100% { box-shadow: inset 0 0 0 9999px transparent; } }
+    .cmp-flash { animation: cmpFlash .7s ease-out 1; }
+    .cmp-overblink { animation: cmpBlink 1s ease-in-out infinite; }
+    /* Плавная смена текста (it.fade) */
+    .cmp-in.cmp-fadein { animation: cmpFadeIn var(--fd, .35s) ease-out 1; }
+    @keyframes cmpFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    /* Метроном: точки долей, первая — акцент */
+    .cmp-metro { display: flex; gap: .35em; align-items: center; justify-content: center; }
+    .cmp-metro > i { width: .8em; height: .8em; border-radius: 50%; background: currentColor; opacity: .18; display: block; }
+    .cmp-metro > i.on { opacity: 1; }
+    .cmp-metro > i.acc.on { background: var(--mc, #ffd84a); box-shadow: 0 0 .5em var(--mc, #ffd84a); }
+    /* Текст песни целиком: слайды, текущий подсвечен */
+    .cmp-lyr { display: flex; flex-direction: column; gap: .5em; }
+    .cmp-lyr > div { opacity: .4; }
+    .cmp-lyr > div.now { opacity: 1; }
+    .cmp-lyr > div.lb { font-size: .55em; font-weight: 700; text-transform: uppercase; opacity: .5; margin-bottom: -.4em; }
+    /* Ноты: лист во весь блок */
+    .cmp-sheet { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
+    /* Схема песни */
+    .cmp-arr { display: flex; flex-wrap: wrap; gap: .3em .4em; justify-content: inherit; align-items: center; }
+    .cmp-arr > span { padding: .1em .45em; border-radius: .3em; opacity: .45; border: .08em solid transparent; }
+    .cmp-arr > span.done { opacity: .25; }
+    .cmp-arr > span.now { opacity: 1; font-weight: 700; border-color: currentColor; }
   `;
   document.head.append(css);
 
@@ -235,12 +268,16 @@ const Compose = (() => {
     for (const x of infos) if (ch[x.which]) paintInfo(x, false);
     if (ch.cur) inkRefresh();
     for (const n of stageNodes) paintStage(n);
+    for (const n of allNodes) nodeState(n);
     Scene.setTimers(P.info.st.timers); // таймеры в текстовых полях тем (scene.js)
   }
   function paintInfo(x, instant) {
     // endBlank: на экране последний слайд песни (презентации) — в блоке «Следующий слайд» пусто, а не начало следующей песни
-    const c = x.endBlank && P.info.st.nextEnd ? null : P.info[x.which];
+    const end = x.endBlank && P.info.st.nextEnd;
+    const c = end ? null : P.info[x.which];
     if (x.ph) x.ph.style.display = c ? 'none' : '';
+    // «Далее: название следующей песни» вместо пустоты (endName)
+    if (x.nm) { const nm = end && P.info.st.nextName ? (x.nmPre != null ? x.nmPre : L('Далее: ')) + P.info.st.nextName : ''; x.nm.textContent = nm; x.nm.style.display = nm ? '' : 'none'; }
     if (!c) { Scene.clear(x.el, instant ? NONE : { type: 'fade', ms: 200 }); return; }
     Scene.show(x.el, { ...c, sound: false }, instant ? NONE : { type: 'fade', ms: 200 });
   }
@@ -458,7 +495,7 @@ const Compose = (() => {
       case 'program': return 'program|' + JSON.stringify(it.layers || null) + '|' + !!it.sound + '|' + (it.ink !== false) + mainSz;
       case 'media': return 'media|' + it.url + '|' + (it.loop !== false) + '|' + !!it.sound;
       case 'source': return 'source|' + (it.src ? it.src.type + ':' + it.src.id : '');
-      case 'cur': case 'next': return it.type + '|' + !!it.plain + '|' + (it.ink !== false) + '|' + !!it.endBlank + mainSz;
+      case 'cur': case 'next': return it.type + '|' + !!it.plain + '|' + (it.ink !== false) + '|' + !!it.endBlank + '|' + !!it.endName + '|' + (it.endPre || '') + mainSz;
       case 'only': return 'only' + mainSz;
       default: return it.type;
     }
@@ -468,8 +505,52 @@ const Compose = (() => {
 
   const MEDIA_IMG = /\.(jpe?g|png|gif|webp|bmp|svg)(\?|#|$)/i;
 
+  // Все элементы макетов: «Когда показывать» (when) и подсветка на последнем слайде (lastHi) зависят от того, что идёт
+  const allNodes = new Set();
+  // when: всегда | song | bible | slides | media | shown | empty | timer | notes | msg | last | notlast
+  function whenOk(w, st) {
+    if (!w) return true;
+    const k = st.kind || '';
+    switch (w) {
+      case 'song': return k === 'song';
+      case 'bible': return k === 'bible';
+      case 'slides': return k === 'custom' || k === 'deck';
+      case 'media': return k === 'media';
+      case 'shown': return !!k;
+      case 'empty': return !k;
+      case 'timer': return Object.values(st.timers || {}).some((t) => t.run);
+      case 'notes': return !!(st.notes && String(st.notes).trim());
+      case 'msg': return !!((st.msg && st.msg.text) || (st.cue && st.cue.text));
+      case 'last': return !!st.last;
+      case 'notlast': return !st.last;
+      default: return true;
+    }
+  }
+  function nodeState(n) {
+    const it = n._it;
+    if (!it) return;
+    const st = P.info.st || {};
+    // В редакторе макета блок с невыполненным условием виден бледно — его можно править
+    const ok = whenOk(it.when, st);
+    n.style.display = it.hidden || (!ok && !n._edit) ? 'none' : '';
+    n.classList.toggle('cmp-whenoff', !ok && n._edit);
+    // Подсветка на последнем слайде песни: рамка, заливка или мигание — у любого элемента
+    const h = it.lastHi;
+    const on = !!(h && h.on && st.last);
+    if (h && h.on && !n._hi) { n._hi = make('div', 'cmp-hi'); n._clip.append(n._hi); }
+    if (n._hi) {
+      const c = h && h.c ? h.c : '#ff4d4f';
+      const mode = (h && h.mode) || 'border';
+      n._hi.style.display = on ? '' : 'none';
+      n._hi.style.boxShadow = mode === 'fill' ? `inset 0 0 0 9999px ${rgbaOf(c, 0.35)}` : `inset 0 0 0 ${Math.max(1, num(h && h.w, 8))}px ${c}`;
+      n._hi.classList.toggle('cmp-overblink', on && mode === 'blink');
+      if (mode === 'blink') n._hi.style.boxShadow = `inset 0 0 0 ${Math.max(1, num(h.w, 8))}px ${c}, inset 0 0 0 9999px ${rgbaOf(c, 0.2)}`;
+    }
+  }
+
   function buildNode(it, sh, s) {
     const n = make('div', 'cmp-it');
+    allNodes.add(n);
     n.dataset.id = it.id;
     const clip = make('div', 'cmp-clip');
     const c = make('div', 'cmp-c');
@@ -483,6 +564,7 @@ const Compose = (() => {
     const sound = !sh.opts.preview && !!it.sound && sh.opts.sound !== false;
     const type = typeOf(it);
     n._edit = !!sh.opts.edit; // в редакторе макета пустые блоки показывают подсказку
+    n._sid = [...chain].reverse().find((x) => String(x).startsWith('scene:')) || ''; // сцена, где стоит блок (сообщение «только ей»)
     if (type === 'screen') {
       const sz = screenSize(it.ref);
       n._W = sz.w; n._H = sz.h;
@@ -497,6 +579,7 @@ const Compose = (() => {
       if (type === 'program') n._prog = progMount(el, { layers: it.layers || s.layers, sound, ink: it.ink !== false, alpha: sh.opts.alpha }); // свои слои блока или слои сцены
       else {
         n._info = { el, which: type, ink: type === 'cur' && it.ink !== false, endBlank: type === 'next' && !!it.endBlank };
+        if (type === 'next' && it.endBlank && it.endName) { n._info.nm = make('div', 'cmp-nextname'); n._info.nmPre = it.endPre; c.append(n._info.nm); }
         if (type === 'only' && n._edit) { n._info.ph = make('div', 'cmp-miss'); n._info.ph.textContent = L('Только для сцены: то, что оператор отправит сюда'); c.append(n._info.ph); }
         infos.add(n._info);
         paintInfo(n._info, true);
@@ -556,6 +639,7 @@ const Compose = (() => {
     if (n._video) { n._video.pause(); n._video.removeAttribute('src'); n._video.load(); }
     clocks.delete(n);
     stageNodes.delete(n);
+    allNodes.delete(n);
     if (n._txt) txtSizer.unobserve(n._txt);
     n.remove();
   }
@@ -570,7 +654,16 @@ const Compose = (() => {
     n.style.top = num(it.y, 0) + 'px';
     n.style.width = w + 'px';
     n.style.height = h + 'px';
-    n.style.display = it.hidden ? 'none' : '';
+    nodeState(n); // скрыт, «Когда показывать», подсветка на последнем слайде
+    // Подпись над блоком (cap) — снаружи рамки: «СЕЙЧАС», «ДАЛЕЕ», «АККОРДЫ»
+    if (it.cap) {
+      if (!n._cap) { n._cap = make('div', 'cmp-cap'); n.append(n._cap); }
+      n._cap.textContent = it.cap;
+      n._cap.style.color = it.capC || '#ffffff';
+      n._cap.style.fontSize = Math.max(8, num(it.capS, 28)) + 'px';
+      n._cap.style.fontFamily = Scene.family(it.font || 'segoe');
+      n._cap.style.textAlign = it.align || 'left';
+    } else if (n._cap) { n._cap.remove(); n._cap = null; }
     const tf = [];
     if (num(it.rot, 0)) tf.push(`rotate(${num(it.rot, 0)}deg)`);
     if (it.flipX || it.flipY) tf.push(`scale(${it.flipX ? -1 : 1}, ${it.flipY ? -1 : 1})`);
@@ -694,6 +787,7 @@ const Compose = (() => {
     t.style.textTransform = CASES[it.case] || '';
     t.style.lineHeight = num(it.lineH, 0) ? String(num(it.lineH, 0)) : '';
     t.style.letterSpacing = num(it.spacing, 0) ? num(it.spacing, 0) + 'px' : '';
+    t.style.textWrap = it.balance ? 'balance' : ''; // ровные строки
     // Подложка — на весь блок (под текстом), со своей непрозрачностью и скруглением
     const c = n._c;
     c.style.background = it.bg ? rgbaOf(it.bg, op01(it.bgO, 100)) : '';
@@ -796,8 +890,9 @@ const Compose = (() => {
   }
 
   /* ----- Инфоблоки: текст слайда, заметки, сообщение, плейлист, счётчик, аккорды, таймеры, видео, запись ----- */
-  const STAGE = new Set(['curText', 'nextText', 'notes', 'opnote', 'msg', 'plist', 'count', 'chords', 'timer', 'countdown', 'vcd', 'cap', 'part', 'queue']);
-  const TICK = new Set(['timer', 'countdown', 'vcd', 'cap']); // меняются каждую секунду
+  const STAGE = new Set(['curText', 'nextText', 'notes', 'opnote', 'msg', 'plist', 'count', 'chords', 'timer', 'countdown', 'vcd', 'cap', 'part', 'queue',
+    'arr', 'songinfo', 'itemtime', 'scrip', 'mics', 'metro', 'cue', 'lyrics', 'sheet']);
+  const TICK = new Set(['timer', 'countdown', 'vcd', 'cap', 'itemtime']); // меняются каждую секунду
   const stageNodes = new Set();
 
   // Время: auto — «05:00» или «1:05:00», hms — «00:05:00», ms — «65:00»; вниз — с округлением вверх (0:00 ровно в конце)
@@ -834,18 +929,82 @@ const Compose = (() => {
   }
 
   // Что показать в блоке: { text } | { lines: [{ t, cls }] } | { chords, next }; label — подпись сверху; empty — нет данных
-  function stageValue(type, it, st, edit, now) {
+  // Сокращение части: «Куплет 1» → «К1», «Припев» → «П», «Бридж» → «Б»
+  const partShort = (l) => String(l || '').split(/\s+/).map((w) => (/^\d+$/.test(w) ? w : w.charAt(0).toUpperCase())).join('');
+  // sid — экран-сцена, где стоит блок ('scene:id'): сообщение и сигнал «только этой сцене» (to) остальные не показывают
+  function stageValue(type, it, st, edit, now, sid) {
     const ph = (t) => (edit ? { text: L(t), ph: true, empty: true } : { text: '', empty: true });
     const pre = it.prefix ? it.prefix + ' ' : '';
+    const mine = (x) => !!x && (!x.to || !sid || sid === 'scene:' + x.to);
     switch (type) {
+      case 'arr': {
+        const a = st.arr;
+        if (!a || !a.parts || !a.parts.length) return edit ? { arr: { parts: [{ l: 'Куплет 1' }, { l: 'Припев' }, { l: 'Куплет 2' }, { l: 'Припев' }, { l: 'Бридж' }], at: 1 }, ph: true } : { text: '', empty: true };
+        return { arr: a };
+      }
+      case 'songinfo': {
+        const s = st.song;
+        const bits = s ? [it.noKey ? '' : s.key, it.noTempo || !s.tempo ? '' : s.tempo + ' BPM', it.noTime ? '' : s.time].filter(Boolean) : [];
+        if (!bits.length) return ph(pre + 'G · 72 BPM · 4/4');
+        return { text: pre + bits.join(' · ') };
+      }
+      case 'itemtime': {
+        if (!st.itemAt) return ph(pre + '00:00');
+        const el = now - st.itemAt;
+        const lim = num(it.limit, 0) * 60000; // «Предупредить через», мин: дольше — цвет предупреждения, вышло — цвет «время вышло»
+        const color = lim > 0 ? (el >= lim ? it.overC || '#ff4d4f' : el >= lim - num(it.warn, 60) * 1000 ? it.warnC || '#f5a524' : '') : '';
+        return { text: pre + fmtMs(el, it.fmt, true), color, label: it.name2 ? st.itemName : '', over: lim > 0 && el >= lim };
+      }
+      case 'scrip': {
+        const s = st.scrip;
+        if (!s) return ph('Ин 3:16 · Далее: Рим 8:28');
+        const show = it.show || 'both';
+        const lines = [];
+        if (show !== 'next' && s.cur) lines.push({ t: (show === 'both' ? L('Сейчас: ') : '') + s.cur });
+        if (show !== 'cur' && s.next) lines.push({ t: (show === 'both' ? L('Далее: ') : '') + s.next, cls: show === 'both' ? 'dim' : '' });
+        return lines.length ? { lines } : ph('Ин 3:16 · Далее: Рим 8:28');
+      }
+      case 'mics': return st.mics && st.mics.trim() ? { label: it.title || '', text: st.mics.trim() } : ph('Мик 1 — ведущий\nМик 2 — вокал');
+      case 'metro': {
+        const m = st.metro;
+        if (!m) return edit ? { metro: { bpm: 72, beats: 4, t0: 0 }, ph: true } : { text: '', empty: true };
+        return { metro: m };
+      }
+      case 'cue': {
+        const c = mine(st.cue) ? st.cue : null;
+        if (!c) return ph('Сигнал оператора');
+        return { text: c.text, bg: it.cueBg !== false ? c.c || '' : undefined, at: c.at };
+      }
+      case 'lyrics': {
+        const y = st.lyrics;
+        if (!y || !y.lines.length) return ph('Текст песни целиком');
+        return { lyr: y };
+      }
+      case 'sheet': {
+        const s = st.sheet;
+        if (!s || !s.urls.length) return ph('Ноты песни');
+        const pg = it.page > 0 ? Math.min(s.urls.length, it.page) - 1 : s.page;
+        return { img: s.urls[Math.max(0, pg)] };
+      }
       case 'curText': case 'nextText': {
-        const s = type === 'nextText' && it.endBlank && st.nextEnd ? null : st[type === 'curText' ? 'cur' : 'next'];
-        if (!s || !s.text) return ph(type === 'curText' ? 'Текст текущего слайда' : 'Текст следующего слайда');
-        return { label: it.label && s.label ? s.label : '', text: s.text };
+        const nx = type === 'nextText';
+        // Песня закончилась: пусто или «Далее: название следующей песни» (endName)
+        if (nx && it.endBlank && st.nextEnd) {
+          if (it.endName && st.nextName) return { text: (it.endPre != null ? it.endPre : L('Далее: ')) + st.nextName };
+          return ph('Текст следующего слайда');
+        }
+        const s = st[nx ? 'next' : 'cur'];
+        if (!s || !s.text) return ph(nx ? 'Текст следующего слайда' : 'Текст текущего слайда');
+        // Повтор (второй припев) — коротко: «Припев (повтор)»
+        if (nx && it.reps && s.rep != null) return { text: (s.rep || L('Тот же текст')) + ' ' + L('(повтор)'), dim: true };
+        let text = s.text;
+        // Только первые N строк следующего — подсказка, с чего он начинается
+        if (nx && num(it.lines, 0) > 0) { const ls = text.split('\n'); if (ls.length > it.lines) text = ls.slice(0, it.lines).join('\n') + ' …'; }
+        return { label: it.label && s.label ? s.label : '', text };
       }
       case 'notes': return st.notes ? { text: st.notes } : ph('Заметки к слайду');
       case 'opnote': return st.opnote ? { text: st.opnote } : ph('Заметка оператора');
-      case 'msg': return st.msg && st.msg.text ? { text: st.msg.text } : ph('Сообщение для сцены');
+      case 'msg': return mine(st.msg) && st.msg.text ? { text: st.msg.text } : ph('Сообщение для сцены');
       case 'plist': {
         const show = it.show || 'both';
         const lines = [];
@@ -864,19 +1023,19 @@ const Compose = (() => {
         if (!t) return ph(pre + (it.ref ? 'Таймер удалён' : 'Таймер не выбран'));
         const ms = timerMs(t, now);
         const over = t.mode !== 'up' && ms < 0 && it.over === false ? 0 : ms;
-        return { text: pre + fmtMs(over, it.fmt, t.mode === 'up'), color: t.mode === 'up' ? '' : timeColor(it, ms), dim: !t.run };
+        return { text: pre + fmtMs(over, it.fmt, t.mode === 'up'), color: t.mode === 'up' ? '' : timeColor(it, ms), dim: !t.run, over: t.mode !== 'up' && ms <= 0 };
       }
       case 'countdown': {
-        const ms = untilMs(it.to, now);
+        const ms = untilMs(it.src === 'svc' ? st.svcEnd : it.to, now); // svc — «Конец служения» из панели «Сцена» (общий для всех макетов)
         if (ms == null) return ph(pre + 'Время не задано');
-        return { text: pre + fmtMs(ms < 0 && it.over === false ? 0 : ms, it.fmt), color: timeColor(it, ms) };
+        return { text: pre + fmtMs(ms < 0 && it.over === false ? 0 : ms, it.fmt), color: timeColor(it, ms), over: ms <= 0 };
       }
       case 'vcd': {
         const v = st.video;
         if (!v || !(v.d > 0)) return ph(pre + 'Видео 00:00');
         const t = Math.min(v.d, num(v.t, 0) + (v.playing ? (now - num(v.at, now)) / 1000 : 0));
         const left = (v.d - t) * 1000;
-        return { text: pre + (it.show === 'elapsed' ? fmtMs(t * 1000, it.fmt, true) : fmtMs(left, it.fmt)), color: timeColor(it, left), dim: !v.playing };
+        return { text: pre + (it.show === 'elapsed' ? fmtMs(t * 1000, it.fmt, true) : fmtMs(left, it.fmt)), color: timeColor(it, left), dim: !v.playing, over: left <= 0 };
       }
       case 'cap': {
         const c = st.cap || {};
@@ -955,16 +1114,69 @@ const Compose = (() => {
     const it = n._it;
     if (!it || !n._in) return;
     const now = Date.now();
-    const v = stageValue(n._type, it, P.info.st || {}, n._edit, now);
+    // «Проверка на длинный текст» (редактор макета): P.sample подменяет данные только у блоков редактора
+    const st0 = P.info.st || {};
+    const v = stageValue(n._type, it, n._edit && P.sample ? { ...st0, ...P.sample } : st0, n._edit, now, n._sid);
+    // «Цвет всего блока» у таймеров: предупреждение красит подложку, а не цифры
+    if (it.colorAll && TICK.has(n._type) && n._type !== 'cap') { v.bg = v.color || ''; v.color = ''; }
     const key = JSON.stringify(v);
     if (!force && key === n._key) return;
     const relen = force || !n._key || key.length !== n._key.length || !TICK.has(n._type); // у часов длина та же — размер не подбираем каждую секунду
+    const changed = !!n._key && !v.ph && !TICK.has(n._type) && key !== n._key; // сменилось содержимое (не тиканье часов)
     n._key = key;
     const box = n._in;
     box.replaceChildren();
     box.className = 'cmp-in' + (v.ph ? ' cmp-ph' : '') + (v.dim ? ' cmp-dim' : '');
     box.style.color = v.color || '';
+    // Плавная смена текста; вспышка блока при смене; мигание, когда время вышло
+    if (it.fade && changed && !force) { box.style.setProperty('--fd', Math.max(0.1, num(it.fadeMs, 350) / 1000) + 's'); box.classList.add('cmp-fadein'); }
+    if (it.flash && changed && !force) { n._c.style.setProperty('--fc', rgbaOf(it.flashC || '#ffffff', 0.55)); n._c.classList.remove('cmp-flash'); void n._c.offsetWidth; n._c.classList.add('cmp-flash'); }
+    n._txt.classList.toggle('cmp-overblink', !!(it.overBlink && v.over));
     if (v.label) box.append(Object.assign(make('div', 'cmp-lbl'), { textContent: v.label }));
+    // Ноты: картинка листа во весь блок
+    if (n._img || v.img) {
+      if (v.img) {
+        if (!n._img) { n._img = make('img', 'cmp-sheet'); n._c.append(n._img); }
+        if (n._img.getAttribute('src') !== v.img) n._img.src = v.img;
+        n._img.style.display = '';
+      } else if (n._img) n._img.style.display = 'none';
+    }
+    n._metro = v.metro || null;
+    if (v.metro) {
+      // Метроном: точки долей (первая — акцент); загораются по такту — metroTick
+      const m = make('div', 'cmp-metro');
+      m.style.setProperty('--mc', it.chordC || '#ffd84a');
+      for (let i = 0; i < Math.min(16, v.metro.beats || 4); i++) m.append(make('i', i === 0 ? 'acc' : ''));
+      box.append(m);
+      if (it.showBpm !== false) box.append(Object.assign(make('div', 'cmp-lbl'), { textContent: v.metro.bpm + ' BPM' }));
+      metroTick(n);
+      metroStart();
+    } else if (v.arr) {
+      // Схема песни: части по порядку, текущая — в рамке; цвет части — подложкой (pcol)
+      const r = make('div', 'cmp-arr');
+      v.arr.parts.forEach((p, i) => {
+        const s = make('span', i === v.arr.at ? 'now' : i < v.arr.at ? 'done' : '');
+        s.textContent = it.short ? partShort(p.l) : p.l;
+        if (it.pcol !== false && p.c) { s.style.background = rgbaOf(p.c, i === v.arr.at ? 1 : 0.6); s.style.color = '#fff'; }
+        if (i && it.arrows) r.append(Object.assign(make('span', 'cmp-sep'), { textContent: '→' }));
+        r.append(s);
+      });
+      r.style.justifyContent = ALIGN[it.align] || 'center';
+      box.append(r);
+    } else if (v.lyr) {
+      // Текст песни целиком: слайды столбиком, текущий ярко; держим его в середине блока
+      const L2 = make('div', 'cmp-lyr');
+      let cur = null;
+      v.lyr.lines.forEach((l, i) => {
+        if (it.label && l.lb && (!i || v.lyr.lines[i - 1].lb !== l.lb)) L2.append(Object.assign(make('div', 'lb'), { textContent: l.lb }));
+        const d = make('div', i === v.lyr.at ? 'now' : '');
+        d.textContent = l.t;
+        if (i === v.lyr.at) { cur = d; if (it.curC) d.style.color = it.curC; }
+        L2.append(d);
+      });
+      box.append(L2);
+      if (cur) requestAnimationFrame(() => { if (!cur.isConnected) return; const t = n._txt; t.scrollTop = Math.max(0, cur.offsetTop - (t.clientHeight - cur.offsetHeight) / 2); });
+    }
     // Строки: cls — классы через пробел (dim, done strike, now…), c — свой цвет; row — полоской в одну строку (через «→»)
     const line = (l) => { const d = make('div', l.cls ? l.cls.split(' ').map((c) => 'cmp-' + c).join(' ') : ''); d.textContent = l.t; if (l.c) d.style.color = l.c; return d; };
     if (v.lines && v.row) {
@@ -987,9 +1199,9 @@ const Compose = (() => {
     }
     // Пустой блок: подложку не показывать (по галочке), в редакторе — подсказка
     n.style.visibility = v.empty && it.hideEmpty && !n._edit ? 'hidden' : '';
-    // Новое сообщение — мигнуть
-    if (n._type === 'msg') {
-      const at = P.info.st.msg ? P.info.st.msg.at : 0;
+    // Новое сообщение или сигнал — мигнуть
+    if (n._type === 'msg' || n._type === 'cue') {
+      const at = n._type === 'cue' ? v.at || 0 : P.info.st.msg ? P.info.st.msg.at : 0;
       if (at && at !== n._msgAt && it.blink !== false) { n._txt.classList.remove('cmp-blink'); void n._txt.offsetWidth; n._txt.classList.add('cmp-blink'); }
       n._msgAt = at;
     }
@@ -1032,6 +1244,33 @@ const Compose = (() => {
   }
   setInterval(() => { for (const n of stageNodes) if (TICK.has(n._type)) paintStage(n); }, 250);
 
+  // Образец для редактора макета (длинный текст): null — убрать
+  function setSample(s) {
+    P.sample = s || null;
+    for (const n of stageNodes) if (n._edit) paintStage(n, true);
+  }
+
+  // Метроном: какая доля сейчас (по времени начала пункта t0 — во всех окнах одинаково); горит первые 45 % доли
+  function metroTick(n) {
+    const m = n._metro;
+    const dots = n._in && n._in.querySelector('.cmp-metro');
+    if (!m || !dots) return;
+    const per = 60000 / Math.max(20, num(m.bpm, 72));
+    const t = Date.now() - num(m.t0, 0);
+    const beat = Math.floor(t / per);
+    const on = t - beat * per < per * 0.45;
+    const k = ((beat % dots.children.length) + dots.children.length) % dots.children.length;
+    for (let i = 0; i < dots.children.length; i++) dots.children[i].classList.toggle('on', on && i === k);
+  }
+  // Цикл идёт, только пока на экране есть метроном (без постоянной анимации — правило проекта)
+  let metroRaf = 0;
+  function metroLoop() {
+    let any = false;
+    for (const n of stageNodes) if (n._metro && n.isConnected) { any = true; metroTick(n); }
+    metroRaf = any ? requestAnimationFrame(metroLoop) : 0;
+  }
+  const metroStart = () => { if (!metroRaf) metroRaf = requestAnimationFrame(metroLoop); };
+
   /* ----- Часы ----- */
   const clocks = new Set();
   const pad2 = (v) => String(v).padStart(2, '0');
@@ -1050,7 +1289,7 @@ const Compose = (() => {
   }
 
   return {
-    progShow, progClear, progLayers, progInk, progView, progVideo, progInfo,
+    progShow, progClear, progLayers, progInk, progView, progVideo, progInfo, setSample,
     setConfig, mountScreen, unmountScreen, updateScreen, mountScene, updateScene, unmountScene, fitScene, fitBox,
     screenSize, screenDef, fxFilter, refit, BLENDS, lookFor,
     get config() { return C; },

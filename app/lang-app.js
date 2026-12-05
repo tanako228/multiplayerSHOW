@@ -1002,7 +1002,19 @@ I18n.add({
 "Темп — от 30 до 300 ударов в минуту":["Tempo — from 30 to 300 beats per minute","Tempo — 30 kuni 300 lööki minutis"],
 "Планшет ({0})":["Tablet ({0})","Tahvel ({0})"],
 "{0}: открыт «{1}»":["{0}: opened “{1}”","{0}: avati „{1}“"],
-"{0}: текст слайда в «{1}» изменён (Ctrl+Z — вернуть)":["{0}: slide text in “{1}” changed (Ctrl+Z — undo)","{0}: slaidi tekst „{1}“-s muudetud (Ctrl+Z — võta tagasi)"]
+"{0}: текст слайда в «{1}» изменён (Ctrl+Z — вернуть)":["{0}: slide text in “{1}” changed (Ctrl+Z — undo)","{0}: slaidi tekst „{1}“-s muudetud (Ctrl+Z — võta tagasi)"],
+"Понял":["Got it","Sain aru"],
+"Повтор":["Repeat","Kordus"],
+"Нужна пауза":["Need a pause","Vaja pausi"],
+"Тише в мониторе":["Quieter in the monitor","Monitoris vaiksemalt"],
+"Громче в мониторе":["Louder in the monitor","Monitoris valjemalt"],
+"Готовы":["Ready","Valmis"],
+"Отправлено: {0}":["Sent: {0}","Saadetud: {0}"],
+"Не отправилось — нет связи с программой":["Not sent — no connection to the program","Ei saadetud — ühendus programmiga puudub"],
+"Ответить оператору":["Reply to the operator","Vasta operaatorile"],
+"Ответить оператору: «Понял», «Повтор», «Нужна пауза»…":["Reply to the operator: “Got it”, “Repeat”, “Need a pause”…","Vasta operaatorile: „Sain aru”, „Kordus”, „Vaja pausi”…"],
+"Свой ответ":["Your own reply","Oma vastus"],
+"Оператор увидит ответ в программе: точка на кнопке «Сцена» и всплывающее сообщение.":["The operator will see the reply in the program: a dot on the “Stage” button and a pop-up message.","Operaator näeb vastust programmis: täpp nupul „Lava” ja hüpikteade."]
 });
 
 try {
