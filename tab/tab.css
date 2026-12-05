@@ -9,6 +9,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-text-size-adjust: 100%; }
 html, body { overflow: hidden; overscroll-behavior: none; }
+/* Пальцами страницу не приближать (двойное касание тоже) — только масштаб программы кнопкой «Планшет» */
+html { touch-action: pan-x pan-y; }
 body.live { background: #000; }
 
 #login { position: fixed; inset: 0; overflow: auto; display: flex; align-items: center; justify-content: center;
@@ -37,7 +39,9 @@ button:disabled { opacity: .55; }
 /* Окно программы: рамка шире/уже экрана, сжата/растянута до него (масштаб — tab.js: fit) */
 .ui-frame { position: fixed; left: 0; top: 0; border: 0; transform-origin: 0 0; background: var(--ink); display: block; }
 .ui-frame[hidden] { display: none; }
-#edWrap { position: fixed; inset: 0; z-index: 5; background: rgba(0, 0, 0, .5); }
+/* Обёртка: рамка не может растянуть страницу ни на долю пикселя (иначе Chrome отдаляет её и окно прыгает) */
+#uiWrap { position: fixed; inset: 0; overflow: hidden; contain: strict; }
+#edWrap { position: fixed; inset: 0; z-index: 5; background: rgba(0, 0, 0, .5); overflow: hidden; contain: strict; }
 #edWrap[hidden] { display: none; }
 #lostBar { position: fixed; z-index: 10; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 9px;
   background: var(--panel); border: 1px solid color-mix(in srgb, var(--warn) 60%, var(--line)); border-radius: 999px; padding: 8px 16px; font-size: 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .4); pointer-events: none; }

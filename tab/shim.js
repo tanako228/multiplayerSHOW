@@ -191,6 +191,12 @@
     e.preventDefault(); // фокус и выделение остаются в поле, click всё равно придёт
   }, true);
 
+  /* ----- Двумя пальцами страница не приближается: только масштаб программы (кнопка «Планшет»). Safari на iPad
+     не слушает user-scalable=no и touch-action — держим жесты здесь. Свои жесты программы (pointer-события, напр.
+     карта) это не трогает ----- */
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false, capture: true });
+
   /* ----- Касания: двойное касание — двойной щелчок (если браузер сам его не дал) ----- */
   let touchAt = 0;
   document.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') touchAt = Date.now(); }, true);

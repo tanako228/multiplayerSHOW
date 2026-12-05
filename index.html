@@ -24,7 +24,11 @@
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); }
-    body { display: flex; flex-direction: column; font-size: 14px; }
+    /* Окно целиком никогда не прокручивается: если что-то шире окна (строка вкладок, панели редактора), Chromium
+       сдвигал весь интерфейс при фокусе/прокрутке к элементу — края срезались со всех сторон. clip у body не даёт
+       прокрутить ни мышью, ни программно (у html — hidden, чтобы overflow body не уходил окну) */
+    html { overflow: hidden; }
+    body { display: flex; flex-direction: column; font-size: 14px; overflow: clip; }
 
     .spacer { flex: 1; }
     label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
@@ -431,6 +435,14 @@
     .view-title span:empty { display: none; }
     .view-title[hidden] { display: none; }
     @media (max-width: 1180px) { .view-title { display: none; } } /* узкое окно — вкладки важнее названия */
+    /* Не помещается строка (узкое окно, крупный масштаб интерфейса, широкая тема) — tools.js tabsFit:
+       tight — у кнопок справа только значки; tighter — и у вкладок только значки (название — в подсказке) */
+    .tabs.tight { display: flex; }
+    .tabs.tight .view-title { display: none; }
+    .tabs.tight .tabs-side.end { margin-left: auto; }
+    .tabs.tight .tabs-side.end .tab-btn:not(.icon-only) { font-size: 0; gap: 0; padding-left: 7px; padding-right: 7px; }
+    .tabs.tighter .tabs-side:not(.end) .tab { font-size: 0; gap: 0; padding-left: 9px; padding-right: 9px; }
+    .tabs.tight .tabs-side { min-width: 0; }
     #svcFeed { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0; padding-right: 4px; }
     .svc-empty { color: var(--muted); border: 2px dashed var(--line); border-radius: calc(10px * var(--rk, 1)); padding: 30px; text-align: center; line-height: 1.5; }
 
@@ -2623,6 +2635,128 @@
       radial-gradient(50% 60% at 0% 0%, color-mix(in srgb, var(--f) 60%, transparent), transparent 70%), radial-gradient(45% 60% at 100% 0%, rgba(38, 140, 120, .5), transparent 70%), var(--a); }
     .ui-th-pv[data-deco=spectral] i:nth-child(1) { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .25); }
     .ui-th-pv[data-deco=spectral] i:nth-child(3) { border-radius: 999px; background: linear-gradient(135deg, #ffb070, var(--e)); box-shadow: 0 0 10px var(--e); }
+    /* ----- Тема «Коралл» (deco: 'coral'): по макету «Themes» владельца (04.12.2026) — графитовое стекло, неоновая подсветка
+       цветом акцента (по умолчанию коралл; цвет меняют кружки «Цвет подсветки»), светящиеся «таблетки», ползунки и ролики,
+       на фоне — лёгкая дымка с параллаксом (#uiHaze, tools.js uiHaze). Всё через var(--live): другой цвет подсветки — та же тема ----- */
+    html[data-ui-deco=coral] { --live-ink: #fff !important;
+      --co-glow: color-mix(in srgb, var(--live) 70%, transparent); --co-soft: color-mix(in srgb, var(--live) 20%, transparent);
+      --co-pale: color-mix(in srgb, var(--live) 38%, #fff); --co-edge: color-mix(in srgb, var(--live) 55%, transparent);
+      --gl-bar: var(--live); }
+    html[data-ui-deco=coral] {
+      background: radial-gradient(70% 45% at 50% -8%, color-mix(in srgb, var(--ink) 55%, #b8c4d8 22%), transparent 70%),
+        linear-gradient(180deg, color-mix(in srgb, var(--ink) 82%, #fff 10%), var(--ink) 45%, color-mix(in srgb, var(--ink) 80%, #000)) fixed; }
+    html[data-ui-deco=coral] body { background: transparent; }
+    /* Дымка с параллаксом (04.12.2026, переделана ради скорости — на хорошем ПК тема подвисала). Клубы нарисованы ОДИН раз
+       на двух маленьких холстах (tools.js hazePaint, ~1/4 экрана) и растянуты на весь экран — размытым клубам это не вредит.
+       НЕ делать их CSS-градиентами: Chromium заново рисовал градиентные слои (по 4 Мп) при каждом сдвиге — видеокарта 30–40 %;
+       готовый холст видеокарта только двигает. Двигаются только от мыши (hazeMove пишет transform каждому холсту по data-d),
+       постоянной анимации нет. Лёгкий вид и «меньше движения» — без сдвига. */
+    #uiHaze { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; contain: strict; }
+    #uiHaze .hz { position: absolute; left: -4%; top: -4%; width: 108%; height: 108%; will-change: transform; transition: transform .9s cubic-bezier(.16, .84, .24, 1); }
+    html.perf-lite #uiHaze .hz { transition: none; transform: none !important; will-change: auto; }
+    @media (prefers-reduced-motion: reduce) { #uiHaze .hz { transition: none; transform: none !important; } }
+    /* Стекло: панели и окна — графит со светлым верхним краем и глубокой тенью */
+    html[data-ui-deco=coral] :is(aside, .tabs, .svc-side, .ly-box, .bm-box, .mu-pane, #bookNav, .te-side, .te-insp, .mc-side, .mc-props, .ae-side, .sc-side, #viewBar) {
+      border-color: rgba(255, 255, 255, .08); background-image: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, 0) 40%); }
+    html[data-ui-deco=coral] :is(.svc-side, .ly-box, .bm-box, .mu-pane, #bookNav) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 10px 18px -14px rgba(0, 0, 0, .9); }
+    html[data-ui-deco=coral] :is(dialog, .ctx-menu, .note-pop, .ly-pop, #srcPop, .st-pop, .ui-pop, #quick) {
+      border: 1px solid rgba(255, 255, 255, .12); background-image: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0) 35%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 30px 70px -20px rgba(0, 0, 0, .75); }
+    html[data-ui-deco=coral] :is(.dlg-head, .dlg-foot) { border-color: rgba(255, 255, 255, .07); }
+    /* Заголовки — плотные, белые, с лёгким сиянием («Themes») */
+    html[data-ui-deco=coral] .dlg-head h2 { font-weight: 700; font-size: 17px; text-shadow: 0 0 18px rgba(255, 255, 255, .35); }
+    html[data-ui-deco=coral] .set-group > h2 { color: #fff; text-shadow: 0 0 14px rgba(255, 255, 255, .25); }
+    /* Кнопки: стекло с тонкой кромкой; наведение — кромка цвета подсветки. :where — прозрачные по классу кнопки остаются прозрачными */
+    :where(html[data-ui-deco=coral]) :where(button, select):not(.tab):not(.primary) {
+      background-image: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .015)); border-color: rgba(255, 255, 255, .12);
+      transition: border-color .15s, box-shadow .15s, background-color .15s, color .15s; }
+    :where(html[data-ui-deco=coral]) :where(button, select):not(.tab):not(.primary):not(:disabled):hover { border-color: var(--co-edge); }
+    html.ui-glass[data-ui-deco=coral] :is(button, select):not(.tab):not(.primary):not(.svc-row):not(.svc-sub):not(.svc-fold):not(.ly-fold):not(.set-nav *):not(.ctx-menu *):not(.cpk *):not(.gl > *) {
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 2px 6px -2px rgba(0, 0, 0, .5); }
+    html.ui-glass[data-ui-deco=coral] :is(button, select):not(.tab):not(.primary):not(.svc-row):not(.svc-sub):not(.svc-fold):not(.ly-fold):not(.set-nav *):not(.ctx-menu *):not(.cpk *):not(.gl > *):not(:disabled):hover {
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 0 14px -4px var(--co-glow); }
+    html[data-ui-deco=coral] select { border-radius: calc(9px * var(--rk, 1)); }
+    /* Главная кнопка («New design»): залита подсветкой, светится */
+    html[data-ui-deco=coral] button.primary:not(.on) { background: linear-gradient(180deg, color-mix(in srgb, var(--live) 78%, #fff), var(--live) 55%); border-color: color-mix(in srgb, var(--live) 50%, #fff);
+      color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .25); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 16px -2px var(--co-glow), 0 6px 18px -8px var(--live); }
+    html[data-ui-deco=coral] button.primary:not(.on):not(:disabled):hover { filter: brightness(1.08); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 0 24px 0 var(--co-glow), 0 8px 22px -8px var(--live); }
+    html[data-ui-deco=coral] button.primary.on { color: var(--co-pale); border-color: var(--co-edge); background: var(--co-soft); }
+    /* Поля ввода: утоплены, при фокусе — кромка и свечение подсветки */
+    html.ui-glass[data-ui-deco=coral] :is(input[type=text], input[type=number], textarea) { border-color: rgba(255, 255, 255, .1); background-color: rgba(0, 0, 0, .2); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4); }
+    html.ui-glass[data-ui-deco=coral] :is(select, input[type=text], input[type=number], textarea):focus { outline: none; border-color: var(--live); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4), 0 0 0 3px var(--co-soft), 0 0 16px -4px var(--co-glow); }
+    html[data-ui-deco=coral] :is(button, select, input, .tile, .tab):focus-visible { outline: 1px solid var(--co-pale); outline-offset: 2px; }
+    /* Выбранное в списках и разделы настроек («Themes»): прозрачная подсветка, светящаяся кромка */
+    html[data-ui-deco=coral] :is(.svc-row.cur, .svc-sub.open), html[data-ui-deco=coral] .set-nav.gl .gl-sel, html[data-ui-deco=coral] .set-nav:not(.gl) button[aria-current=true] {
+      background: linear-gradient(180deg, color-mix(in srgb, var(--live) 32%, transparent), color-mix(in srgb, var(--live) 18%, transparent)); color: #fff; text-shadow: none;
+      box-shadow: inset 0 0 0 1px var(--co-edge), inset 0 1px 0 rgba(255, 255, 255, .18), 0 0 18px -4px var(--co-glow); }
+    html[data-ui-deco=coral] .set-nav button[aria-current=true] { color: #fff; }
+    html[data-ui-deco=coral] .svc-sub.live { color: var(--co-pale); }
+    html[data-ui-deco=coral] :is(.svc-row, .svc-sub):not(.cur):not(.open):not(.marked):hover { background: rgba(255, 255, 255, .06); }
+    html[data-ui-deco=coral] .set-nav.gl .gl-hov, html[data-ui-deco=coral] .ctx-menu.gl .gl-hov { background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+    html[data-ui-deco=coral] .ctx-menu.gl .gl-hov { background: var(--co-soft); box-shadow: inset 0 0 0 1px var(--co-edge); }
+    /* Переключатели «один из нескольких» («Auto / Light / Dark»): тёмная «таблетка», выбранное — светлая светящаяся пилюля */
+    html[data-ui-deco=coral] :is(.view-toggle, .dock-pos, .tool-group).gl { border-radius: 999px; background: rgba(0, 0, 0, .22); border-color: rgba(255, 255, 255, .1); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4); }
+    html[data-ui-deco=coral] :is(.view-toggle, .dock-pos, .tool-group).gl .gl-pill { border-radius: 999px; }
+    html[data-ui-deco=coral] :is(.view-toggle, .dock-pos, .tool-group).gl .gl-sel { background: linear-gradient(180deg, color-mix(in srgb, var(--live) 30%, #fff), var(--co-pale));
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 0 14px -2px var(--co-glow); }
+    html[data-ui-deco=coral] :is(.view-toggle, .dock-pos, .tool-group).gl > :is([aria-pressed=true], [aria-selected=true]) { color: #2b1a17; }
+    html[data-ui-deco=coral] .te-seg.gl .gl-sel { background: var(--live); box-shadow: 0 0 12px -2px var(--co-glow); }
+    /* Вкладки наверху: черта подсветки со свечением */
+    html[data-ui-deco=coral] .tabs-side.gl .gl-sel::after { height: 3px; box-shadow: 0 0 10px var(--co-glow), 0 -3px 14px -3px var(--co-glow); }
+    html[data-ui-deco=coral] .tab[aria-selected=true] { color: #fff; text-shadow: 0 0 12px rgba(255, 255, 255, .3); }
+    /* Лента и слайды: карточки проектов — стекло; показанный — кромка и свечение подсветки, выбранный — светлая кромка */
+    html[data-ui-deco=coral] .svc-item:not(.marked) .svc-ihead { background: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .02)); border-color: rgba(255, 255, 255, .08); }
+    html[data-ui-deco=coral] .svc-item.live-item:not(.marked) .svc-ihead { border-left-color: var(--live); }
+    html[data-ui-deco=coral] .svc-item.live-item .svc-ihead .iname { color: var(--co-pale); }
+    html[data-ui-deco=coral] .sl { border-color: rgba(255, 255, 255, .08); box-shadow: 0 4px 8px -5px rgba(0, 0, 0, .9); transition: border-color .15s; }
+    html[data-ui-deco=coral] .sl:hover:not(.live) { border-color: rgba(255, 255, 255, .24); }
+    html[data-ui-deco=coral] .sl.sel:not(.live) { border-color: rgba(255, 255, 255, .55); }
+    html[data-ui-deco=coral] :is(.tile.live, .sl.live) { border-color: var(--live); box-shadow: 0 0 0 1px var(--live), 0 0 14px -2px var(--co-glow); }
+    html[data-ui-deco=coral] .sl.live .cap { background: linear-gradient(180deg, color-mix(in srgb, var(--live) 80%, #fff), var(--live)); }
+    /* Ползунки («Density», «Corner radius»): дорожка подсветки со свечением до значения, ручка — светящаяся жемчужина */
+    html[data-ui-deco=coral] input[type=range]:not(.cpk *) { -webkit-appearance: none; appearance: none; height: 20px; background: transparent; filter: none; }
+    html[data-ui-deco=coral] input[type=range]:not(.cpk *)::-webkit-slider-runnable-track { height: 4px; border-radius: 999px;
+      background: linear-gradient(90deg, color-mix(in srgb, var(--live) 75%, transparent), var(--live) var(--pct, 0%), rgba(255, 255, 255, .14) var(--pct, 0%)); }
+    html[data-ui-deco=coral] input[type=range]:not(.cpk *)::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; margin-top: -5.5px; border: 0; border-radius: 50%;
+      background: radial-gradient(circle at 50% 40%, #fff 0 38%, var(--co-pale) 40%); box-shadow: 0 0 0 3px var(--co-soft), 0 0 12px var(--live); }
+    html[data-ui-deco=coral] input[type=range]:not(.cpk *):hover::-webkit-slider-thumb { box-shadow: 0 0 0 5px var(--co-soft), 0 0 16px var(--live); }
+    html[data-ui-deco=coral] input[type=range]:not(.cpk *):disabled { opacity: .35; }
+    html[data-ui-deco=coral] :is(#seek, #vSeek)::-webkit-slider-runnable-track { height: 5px; }
+    html[data-ui-deco=coral] :is(#player, #vplayer).muted :is(#volume, #vVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), rgba(255, 255, 255, .12) var(--pct, 0%)); }
+    /* Проигрыватель: «играть» — светящийся круг подсветки, остальные — значки */
+    html[data-ui-deco=coral] :is(#playPause, #vPlay) { width: 36px; height: 36px; border-radius: 50%; border-color: color-mix(in srgb, var(--live) 50%, #fff);
+      background: linear-gradient(180deg, color-mix(in srgb, var(--live) 75%, #fff), var(--live)); color: #fff; font-size: 13px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 20px -2px var(--co-glow); }
+    html[data-ui-deco=coral] :is(#muPrev, #muNext, #stop, #vStop) { background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; color: var(--muted); }
+    html[data-ui-deco=coral] :is(#muPrev, #muNext, #stop, #vStop):hover { background: none; color: #fff; }
+    html[data-ui-deco=coral] .pl-btns { align-items: center; }
+    /* Ролики («Smooth animations»): выключен — тёмный утопленный, включён — подсветка со свечением и белым кружком */
+    html[data-ui-deco=coral] input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 34px; height: 18px; margin: 0 2px; vertical-align: middle; border-radius: 999px; cursor: pointer;
+      background: #3a3f48; border: 1px solid rgba(255, 255, 255, .08); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .55); filter: none; transition: background-color .2s, box-shadow .2s; }
+    html[data-ui-deco=coral] input[type=checkbox]::before { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #8d939d; box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
+    html[data-ui-deco=coral] input[type=checkbox]:checked { background: linear-gradient(180deg, color-mix(in srgb, var(--live) 80%, #fff), var(--live)); border-color: color-mix(in srgb, var(--live) 50%, #fff);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 0 14px -2px var(--co-glow); }
+    html[data-ui-deco=coral] input[type=checkbox]:checked::before { left: 18px; background: #fff; }
+    html[data-ui-deco=coral] input[type=checkbox]:indeterminate::before { left: 10px; }
+    html[data-ui-deco=coral] input[type=checkbox]:disabled { opacity: .4; cursor: default; }
+    /* Крутилка: дуга подсветки, ручка — графитовое стекло */
+    html[data-ui-deco=coral] .ui-knob .kn-arc { background: conic-gradient(from -136deg, color-mix(in srgb, var(--live) 60%, transparent), var(--live) calc(var(--pct, 0%) * .75), transparent 0); filter: none; }
+    html[data-ui-deco=coral] .ui-knob .kn-cap { background: linear-gradient(180deg, #4a515c, #23272e); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 4px 10px rgba(0, 0, 0, .55); }
+    html[data-ui-deco=coral] ::-webkit-scrollbar-thumb { border-radius: 999px; background-color: rgba(255, 255, 255, .16); }
+    .ui-th-pv[data-deco=coral] { background: radial-gradient(60% 60% at 15% 100%, color-mix(in srgb, var(--e) 35%, transparent), transparent 70%), linear-gradient(180deg, #3b4350, var(--a)); }
+    .ui-th-pv[data-deco=coral] i:nth-child(1) { border-radius: 4px; background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--e) 50%, transparent); }
+    .ui-th-pv[data-deco=coral] i:nth-child(3) { border-radius: 999px; background: var(--e); box-shadow: 0 0 10px var(--e); }
+    /* «Цвет подсветки» (Настройки → Оформление, tools.js renderUiAccents): светящиеся кружки, выбранный — с кольцом и подписью */
+    .ui-accents { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px 11px; align-items: flex-start; padding: 4px 2px 16px; }
+    .ui-accents .ua { position: relative; display: block; padding: 0; width: 26px; height: 26px; min-width: 0; background: none !important; background-image: none !important; border: 0 !important; box-shadow: none !important; }
+    .ui-accents .ua i { display: block; margin: 1px; width: 24px; height: 24px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--c) 45%, #fff), var(--c) 55%, color-mix(in srgb, var(--c) 70%, #000));
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, .45), 0 0 0 2px color-mix(in srgb, var(--c) 35%, transparent), 0 0 12px color-mix(in srgb, var(--c) 70%, transparent); transition: transform .15s, box-shadow .15s; }
+    .ui-accents .ua:hover i { transform: scale(1.1); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .45), 0 0 0 2px color-mix(in srgb, var(--c) 50%, transparent), 0 0 18px var(--c); }
+    .ui-accents .ua[aria-pressed=true] i { transform: scale(1.18); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .5), 0 0 0 2px var(--panel), 0 0 0 4px #fff, 0 0 20px var(--c); }
+    .ui-accents .ua.theme i { background: conic-gradient(from 0deg, #ff6b5b, #facc15, #22c55e, #22d3ee, #3b82f6, #8b5cf6, #ff6b5b); box-shadow: inset 0 0 0 5px var(--panel), 0 0 0 1px var(--line); }
+    .ui-accents .ua.theme[aria-pressed=true] i { box-shadow: inset 0 0 0 5px var(--panel), 0 0 0 2px var(--panel), 0 0 0 4px #fff; }
+    .ui-accents .ua small { position: absolute; left: 50%; top: calc(100% + 5px); transform: translateX(-50%); white-space: nowrap; font-size: 11px; line-height: 1; color: var(--text); pointer-events: none; }
+    .ui-accents .ua:not([aria-pressed=true]) small { display: none; }
     /* Шрифт программы (settings.uiFont): только системные шрифты Windows */
     html[data-ui-font=tech], html[data-ui-font=narrow] { font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; }
     html[data-ui-font=narrow] { font-stretch: 87.5%; }
@@ -2676,7 +2810,7 @@
     .mo-tip-tail { width: 10px; height: 10px; border-radius: 2px; overflow: visible; z-index: 2147482999; }
     .mo-tip-lab { position: absolute; left: 9px; top: 5px; font-family: inherit; font-size: 12px; line-height: 1.35; font-weight: 500; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
     /* «Ролики»: кружок едет и вытягивается (переменные ставит motion.js только на время движения) */
-    html:is([data-ui-deco=aura], [data-ui-deco=amber], [data-ui-deco=sunset], [data-ui-deco=spectral]) input[type=checkbox]::before { translate: var(--sw-dx, 0px) 0; padding-right: var(--sw-g, 0px); border-radius: 999px; }
+    html:is([data-ui-deco=aura], [data-ui-deco=amber], [data-ui-deco=sunset], [data-ui-deco=spectral], [data-ui-deco=coral]) input[type=checkbox]::before { translate: var(--sw-dx, 0px) 0; padding-right: var(--sw-g, 0px); border-radius: 999px; }
     /* Ползунки: ручка под мышью подрастает, при перетаскивании — ещё больше и с ореолом (пружинная кривая) */
     input[type=range]:not(.cpk *)::-webkit-slider-thumb { transition: transform .28s cubic-bezier(.3, 1.6, .5, 1), box-shadow .2s; }
     input[type=range]:not(.cpk *):not(:disabled):hover::-webkit-slider-thumb { transform: scale(1.15); }
@@ -3538,6 +3672,7 @@
           </div>
           <div class="set-group">
             <h2>Свои цвета поверх темы</h2>
+            <div class="field"><span>Цвет подсветки</span><div id="uiAccents" class="ui-accents" role="group" aria-label="Цвет подсветки"></div></div>
             <div id="uiColors"></div>
             <div class="btns-row"><button id="uiReset">Вернуть цвета темы</button></div>
           </div>

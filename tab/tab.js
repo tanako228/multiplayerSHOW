@@ -327,6 +327,7 @@
     editorOpen, editorClose,
     upload,
     setScale, previewScale, getScale: () => scale(), autoScale: (anim) => setScale(null, anim), disconnect,
+    reload,
     volKey, volKeyUp,
     // Регулятор громкости компьютера (ui-tab.js)
     sysVol, sysStep: (d) => sysStep(d), sysSet: (v) => sysSet(v), sysLast: () => sv.last, sysErr: () => sv.err,
@@ -342,6 +343,7 @@
     if (!edEl) {
       edEl = document.createElement('iframe');
       edEl.className = 'ui-frame';
+      edEl.setAttribute('scrolling', 'no'); // iPad: рамка не растягивается под содержимое
       edEl.title = t('Картинка');
       edEl.src = '/tab/ui/editor.html?v=' + encodeURIComponent(S.ver || '');
       edWrap.appendChild(edEl);
@@ -409,16 +411,24 @@
   // программы прыгало между двумя размерами несколько раз в секунду (видео владельца 29.11)
   const viewW = () => document.documentElement.clientWidth || window.innerWidth;
   const viewH = () => document.documentElement.clientHeight || window.innerHeight;
-  function fitSoon() { if (!fitRaf) fitRaf = requestAnimationFrame(() => { fitRaf = 0; fit(); }); }
-  function fit() {
+  function fitSoon() { if (!fitRaf) fitRaf = requestAnimationFrame(() => { fitRaf = 0; fit(false); }); }
+  const fitHist = [];
+  // force — подгонка не от события resize (вход, масштаб, поворот, окно «Картинка»): её страховка от качелей не держит
+  function fit(force = true) {
     const s = scale();
     const vw = viewW();
     const vh = viewH();
-    // Ровно по экрану (до сотых): с округлением вниз снизу и справа оставалась полоска фона. Вылезти за экран
-    // доле пикселя не страшно: размер берём по clientWidth, а приближать/отдалять страницу браузеру запрещено
-    const w = Math.round(vw / s * 100) / 100, h = Math.round(vh / s * 100) / 100;
+    // По экрану до сотых, но ВНИЗ: с Math.round 1280 / 1,1 = 1163,64 → ×1,1 = 1280,004 — рамка вылезала на долю
+    // пикселя, Chrome отдалял страницу, ширина менялась, fit снова — окно прыгало на 110% (видео владельца 04.12).
+    // Полоска от округления вниз — меньше 0,02 px, её не видно; рамка ещё и в обёртке с overflow: hidden (tab.css)
+    const w = Math.floor(vw / s * 100) / 100, h = Math.floor(vh / s * 100) / 100;
     const key = w + 'x' + h + '@' + s + (edEl ? 'e' : '');
     if (key !== fitKey) {
+      // Страховка от качелей: размер вернулся к позапрошлому меньше чем за 1,5 с без поворота и смены масштаба — не трогать
+      const now = Date.now();
+      if (!force && fitHist.length >= 2 && fitHist[fitHist.length - 2].key === key && now - fitHist[fitHist.length - 2].at < 1500) return;
+      fitHist.push({ key, at: now });
+      if (fitHist.length > 4) fitHist.shift();
       fitKey = key;
       for (const el of [frameEl, edEl]) {
         if (!el) continue;
@@ -431,6 +441,16 @@
     if (f && f.ready && f.win.TabUi) try { f.win.TabUi.sync(); } catch { /* перезагружается */ }
   }
   window.addEventListener('resize', fitSoon);
+
+  /* ----- Приближение пальцами запрещено: только масштаб программы (кнопка «Планшет»). Safari на iPad не слушает
+     user-scalable=no — держим жесты сами (то же в окне программы — shim.js) ----- */
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false, capture: true });
+  // Перезагрузка (жест вниз от верхней строки — ui-tab.js): тем же сеансом, без нового входа и загрузки данных
+  function reload() {
+    if (S.on && S.sid) store.set('sess:' + location.host, { sid: S.sid, fkey: S.fkey, upDir: S.upDir, name: S.hostName, id: S.id, profile: S.profile, at: Date.now() });
+    location.reload();
+  }
 
   /* ----- Громкость компьютера (Windows) с планшета -----
      main.js: sys:volume → sysvol.js. Регулятор — кнопка с динамиком в верхней строке окна программы (ui-tab.js):
@@ -501,7 +521,8 @@
   document.addEventListener('keydown', volKey, true);
   document.addEventListener('keyup', volKeyUp, true);
   window.addEventListener('blur', holdStop);
-  window.addEventListener('orientationchange', () => setTimeout(fit, 300));
+  // Поворот: размер экрана браузер отдаёт не сразу — подогнать дважды
+  window.addEventListener('orientationchange', () => { fitHist.length = 0; for (const ms of [150, 450, 900]) setTimeout(() => { fitKey = ''; fit(); }, ms); });
 
   /* ----- Кнопка «Планшет» в верхней строке окна программы: масштаб, весь экран, отключиться ----- */
   function addControls(w) {

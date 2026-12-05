@@ -62,7 +62,7 @@
           <b id="tabPct" data-noi18n>100%</b>
         </div>
       </div>
-      <p class="hint" id="tabHint">«Авто» подгоняет окно программы по ширине экрана планшета. Пальцем: долгое нажатие — как правая кнопка мыши.</p>
+      <p class="hint" id="tabHint">«Авто» подгоняет окно программы по ширине экрана планшета. Пальцем: долгое нажатие — как правая кнопка мыши. Потянуть от верхней строки вниз — перезагрузить окно.</p>
     </div>
     <div class="dlg-foot">
       <button id="tabAuto">Авто</button>
@@ -184,5 +184,69 @@
     try { if (typeof profFlush === 'function') await profFlush(); } catch { /* связь могла пропасть */ }
     H.disconnect();
   });
+  /* ----- Перезагрузка, как в браузере: пальцем от верхней строки вниз и отпустить (tab.js: reload — тем же сеансом).
+     Только от верхней строки: ниже вниз тянут слайды, списки, ползунки. Порог — в точках экрана, не окна (масштаб) ----- */
+  const PULL = 110; // столько протянуть, чтобы сработало
+  const ptr = document.createElement('div');
+  ptr.id = 'tabPull';
+  ptr.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+    + '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
+  ptr.hidden = true;
+  document.body.appendChild(ptr);
+  const topBar = () => document.querySelector('body > .tabs') || document.querySelector('.tabs');
+  let pull = null; // { x, y, on, ready }
+  document.addEventListener('touchstart', (e) => {
+    pull = null;
+    if (e.touches.length !== 1 || pops.some(([, x]) => !x.hidden)) return;
+    const t = e.touches[0];
+    const bar = topBar();
+    const bottom = bar ? bar.getBoundingClientRect().bottom : 48;
+    if (t.clientY > bottom + 4) return;
+    pull = { x: t.clientX, y: t.clientY, on: false, ready: false };
+  }, { passive: true, capture: true });
+  function pullShow(d) {
+    const s = H.getScale();
+    const px = d * s; // точки экрана
+    const k = Math.min(1, px / PULL);
+    const y = Math.min(PULL, px) / s; // в точках окна программы
+    ptr.hidden = false;
+    const bar = topBar();
+    const top = bar ? bar.getBoundingClientRect().bottom : 0; // выезжает из-под верхней строки
+    ptr.style.transform = `translate(-50%, ${Math.round(top - 44 / s + y * 0.75)}px) scale(${1 / s}) rotate(${Math.round(k * 300)}deg)`;
+    ptr.style.opacity = String(Math.min(1, k * 1.6));
+    pull.ready = px >= PULL;
+    ptr.classList.toggle('ready', pull.ready);
+  }
+  function pullHide() {
+    ptr.classList.remove('ready');
+    ptr.style.opacity = '0';
+    setTimeout(() => { if (!pull || !pull.on) ptr.hidden = true; }, 200);
+  }
+  document.addEventListener('touchmove', (e) => {
+    if (!pull) return;
+    if (e.touches.length !== 1) { if (pull.on) pullHide(); pull = null; return; }
+    const t = e.touches[0];
+    const dx = t.clientX - pull.x, dy = t.clientY - pull.y;
+    if (!pull.on) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > dy) { pull = null; return; } // листают верхнюю строку вбок
+      if (dy < 14) return;
+      pull.on = true;
+      ptr.style.transition = 'none';
+    }
+    if (e.cancelable) e.preventDefault();
+    pullShow(Math.max(0, dy));
+  }, { passive: false, capture: true });
+  const pullEnd = (e) => {
+    const p = pull;
+    pull = null;
+    if (!p || !p.on) return;
+    if (e && e.cancelable) e.preventDefault(); // не нажать кнопку, с которой начали тянуть
+    if (!p.ready || e.type === 'touchcancel') { ptr.style.transition = 'opacity .2s'; pullHide(); return; }
+    ptr.classList.add('spin');
+    setTimeout(() => H.reload(), 120);
+  };
+  document.addEventListener('touchend', pullEnd, { passive: false, capture: true });
+  document.addEventListener('touchcancel', pullEnd, { passive: true, capture: true });
+
   window.TabUi = { sync: () => { if (!pop.hidden) sync(); for (const [b, x] of pops) if (!x.hidden) place(b, x); } };
 })();

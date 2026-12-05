@@ -51,11 +51,13 @@ function stCollect() {
   const entries = viewEntries(plShown ? keyView(plShown.view) : work);
   let nextSlide = null;
   let nextItem = null;
+  let nextEnd = false; // на экране последний слайд пункта (песни, презентации): следующий — уже из другого пункта или его нет
   if (plShown) {
     const flat = [];
     for (const { key, item } of entries) item.slides.forEach((s) => flat.push({ key, item, s }));
     const i = flat.findIndex((x) => x.key === plShown.key && x.s.id === plShown.sid);
-    for (let j = i + 1; i >= 0 && j < flat.length; j++) if (flat[j].s.k !== 'audio') { nextSlide = flat[j].s; nextItem = flat[j].item; break; }
+    for (let j = i + 1; i >= 0 && j < flat.length; j++) if (flat[j].s.k !== 'audio') { nextSlide = flat[j].s; nextItem = flat[j].item; nextEnd = flat[j].key !== plShown.key; break; }
+    if (i >= 0 && !nextSlide) nextEnd = true;
   }
   let next = null;
   try { next = nextSlide ? { ...contentOf(nextItem, nextSlide), sound: false } : null; } catch { next = null; }
@@ -65,6 +67,7 @@ function stCollect() {
   const st = {
     cur: cur ? { text: stTextOf(cur), label: shown && shown.slide.k !== 'audio' ? shown.slide.label || '' : '' } : null,
     next: next ? { text: stTextOf(next), label: nextSlide.label || '' } : null,
+    nextEnd, // блоки «Следующий слайд» с галочкой «Пусто после последнего слайда» (endBlank) — пустые
     notes: (shown && shown.slide.notes) || '',
     opnote: (shown && shown.item.note) || '',
     plCur: shown ? shown.item.name : pres ? pres.label || '' : '',

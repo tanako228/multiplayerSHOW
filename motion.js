@@ -227,7 +227,7 @@ window.UiMotion = (() => {
   })();
 
   /* ---------- Переключатели и галочки ---------- */
-  const SWITCH = ['aura', 'amber', 'sunset', 'spectral'];
+  const SWITCH = ['aura', 'amber', 'sunset', 'spectral', 'coral'];
   function toggled(el) {
     if (el.indeterminate || reduce) return;
     const deco = document.documentElement.dataset.uiDeco;

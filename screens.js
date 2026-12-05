@@ -1322,6 +1322,34 @@ $('scCanvas').addEventListener('drop', (e) => {
 
 /* ----- Добавление элементов ----- */
 
+// Свои настройки инфоблока по умолчанию. fresh — новый блок (и оформление: плашка, жирный, выравнивание);
+// без fresh — блок меняет содержимое (scSetContent): только данные, оформление пользователя не трогаем
+function scInfoDefaults(type, sc, fresh) {
+  const o = {};
+  if (fresh && ['chords', 'notes', 'opnote'].includes(type)) Object.assign(o, { align: 'left', valign: 'top' });
+  if (type === 'chords') Object.assign(o, { chordC: '#ffd84a', nextToo: true });
+  if (fresh && ['timer', 'countdown', 'vcd'].includes(type)) o.bold = true;
+  if (type === 'timer') o.ref = typeof stEnsureTimer === 'function' ? stEnsureTimer() : '';
+  if (type === 'countdown') o.to = '10:00';
+  if (type === 'msg') Object.assign(o, { hideEmpty: true, blink: true }, fresh ? { bg: '#c81e2e', pad: 10, bold: true } : {});
+  // Часть песни — плашка цветом части; очередь — столбик сбоку
+  if (type === 'part') Object.assign(o, { pcol: 'bg', hideEmpty: true }, fresh ? { bold: true, case: 'upper', bg: '#2a3240', bgR: 12, pad: 8 } : {});
+  if (type === 'queue') Object.assign(o, { past: 1, ahead: 3, curC: '#ffd84a', title: 'Очередь' }, fresh ? { size: Math.round(sc.h / 18), align: 'left', valign: 'top' } : {});
+  return o;
+}
+// Что можно выбрать в «Содержимое → Показывать» у текстового блока: свой текст, часы и все текстовые инфоблоки
+const scContentTypes = () => ['text', 'clock', ...Object.keys(SC_ITEMS).filter((k) => SC_ITEMS[k].info && k !== 'only')];
+// Текстовый блок становится инфоблоком (или наоборот): место, шрифт, цвет и оформление остаются
+function scSetContent(it, type) {
+  if (!it || it.type === type) return;
+  const sc = scCurScene();
+  const patch = { type, show: undefined, fmt: undefined }; // у разных блоков show/fmt значат разное
+  if (type === 'text') { if (it.text == null) patch.text = 'Текст'; } else if (type !== 'clock') Object.assign(patch, { auto: true, minSize: it.minSize || 14 });
+  const d = scInfoDefaults(type, sc || { w: 1920, h: 1080 }, false);
+  for (const k of Object.keys(d)) if (it[k] === undefined || it[k] === '') patch[k] = d[k];
+  scItemSet(it, patch, true);
+}
+
 function scAddItem(type) {
   const sc = scCurScene();
   if (!sc) return;
@@ -1349,15 +1377,10 @@ function scAddItem(type) {
     w = Math.round(sc.w * 0.4);
     h = Math.round(sc.h * (['curText', 'nextText', 'notes', 'opnote', 'chords'].includes(type) ? 0.32 : 0.15));
     Object.assign(over, { size: Math.round(sc.h / (['timer', 'countdown', 'vcd'].includes(type) ? 6 : 12)), color: '#ffffff', align: 'center', valign: 'middle', auto: true, minSize: 14 });
-    if (type === 'chords' || type === 'notes' || type === 'opnote') Object.assign(over, { align: 'left', valign: 'top' });
-    if (type === 'chords') Object.assign(over, { chordC: '#ffd84a', nextToo: true });
-    if (type === 'timer' || type === 'countdown' || type === 'vcd') over.bold = true;
-    if (type === 'timer') over.ref = typeof stEnsureTimer === 'function' ? stEnsureTimer() : '';
-    if (type === 'countdown') over.to = '10:00';
-    if (type === 'msg') { w = sc.w; h = Math.round(sc.h * 0.12); Object.assign(over, { bg: '#c81e2e', pad: 10, bold: true, hideEmpty: true, blink: true }); }
-    // Часть песни — плашка цветом части; очередь — столбик сбоку
-    if (type === 'part') { w = Math.round(sc.w * 0.25); h = Math.round(sc.h * 0.1); Object.assign(over, { bold: true, case: 'upper', pcol: 'bg', bg: '#2a3240', bgR: 12, pad: 8, hideEmpty: true }); }
-    if (type === 'queue') { w = Math.round(sc.w * 0.3); h = Math.round(sc.h * 0.5); Object.assign(over, { size: Math.round(sc.h / 18), align: 'left', valign: 'top', past: 1, ahead: 3, curC: '#ffd84a', title: 'Очередь' }); }
+    Object.assign(over, scInfoDefaults(type, sc, true));
+    if (type === 'msg') { w = sc.w; h = Math.round(sc.h * 0.12); }
+    if (type === 'part') { w = Math.round(sc.w * 0.25); h = Math.round(sc.h * 0.1); }
+    if (type === 'queue') { w = Math.round(sc.w * 0.3); h = Math.round(sc.h * 0.5); }
   }
   if (h > sc.h * 0.9) { const k = (sc.h * 0.9) / h; h = Math.round(h * k); w = Math.round(w * k); }
   const it = scItem(type, Math.round((sc.w - w) / 2), Math.round((sc.h - h) / 2), w, h, over);
@@ -2187,6 +2210,7 @@ function scInfoRows(it, set) {
   switch (it.type) {
     case 'curText': case 'nextText':
       out.push(scCheck('Подпись части сверху (Куплет 1, Припев)', !!it.label, (v) => set({ label: v })));
+      if (it.type === 'nextText') out.push(scCheck('Не показывать начало следующей песни', !!it.endBlank, (v) => set({ endBlank: v }), 'Песня закончилась (на экране её последний слайд) — здесь пусто, а не первый слайд следующей песни или пункта плейлиста'));
       out.push(scNote(it.type === 'curText' ? 'Текст слайда, который сейчас на экране: песня, стих (со ссылкой), свой слайд.' : 'Текст следующего слайда плейлиста.'));
       break;
     case 'notes': out.push(scNote('Заметка к слайду: правой кнопкой по слайду в ленте → «Заметка к слайду…». Зрители её не видят.')); break;
@@ -2234,7 +2258,8 @@ function scInfoRows(it, set) {
       break;
     case 'chords':
       out.push(scRow('Цвет аккордов', scColor(it.chordC || '#ffd84a', (v) => set({ chordC: v }))));
-      out.push(scCheck('И следующий слайд (бледнее)', !!it.nextToo, (v) => set({ nextToo: v })));
+      out.push(scCheck('И следующий слайд (бледнее)', !!it.nextToo, (v) => set({ nextToo: v }, true)));
+      if (it.nextToo) out.push(scCheck('Не показывать начало следующей песни', !!it.endBlank, (v) => set({ endBlank: v }), 'Песня закончилась (на экране её последний слайд) — здесь пусто, а не первый слайд следующей песни или пункта плейлиста'));
       out.push(scNote('Аккорды — в окне песни, поле «Аккорды для сцены»: [Am]Слава [G]Богу или аккорды строкой над словами. Из ChordPro подставляются сами.'));
       break;
     case 'timer': {
@@ -2317,6 +2342,12 @@ function scItemInsp(it, sc) {
   const set = (patch, re) => scItemSet(it, patch, re);
   const out = [scTitle(SC_ITEMS[it.type].icon, it.name || SC_ITEMS[it.type].name, SC_ITEMS[it.type].name)];
   const c = [scRow('Название', scText(it.name, (v) => set({ name: v }, true), SC_ITEMS[it.type].name))];
+  // Текстовый блок, часы, инфоблок — что в нём показывать: свой текст или любой инфоблок (оформление остаётся)
+  if (scContentTypes().includes(it.type)) {
+    const s = scSelect(scContentTypes().map((k) => [k, k === 'text' ? 'Свой текст' : k === 'clock' ? SC_ITEMS[k].name : 'Инфоблок: ' + SC_ITEMS[k].name]), it.type, (v) => scSetContent(it, v));
+    s.title = 'Свой текст или инфоблок, который обновляется сам: текст слайда, следующий, заметки, таймер, аккорды…';
+    c.push(scRow('Содержание', s));
+  }
   if (it.type === 'screen') {
     // Любой экран или другая сцена (как она идёт на свои выходы)
     c.push(scRow('Показывает', scSelect([...lib.screens.map((s) => [s.id, 'Экран: ' + s.name]), ...lib.scenes.filter((x) => x.layout !== sc.id).map((x) => [scSceneSid(x), 'Сцена: ' + x.name])], it.ref, (v) => set({ ref: v }, true))));
@@ -2328,6 +2359,7 @@ function scItemInsp(it, sc) {
     c.push(scNote(it.type === 'cur' ? 'Слайд из слоя «Презентации», который сейчас на экране.' : 'Следующий слайд рабочего плейлиста (после того, что на экране).'));
     c.push(scCheck('Только текст — крупно, размер подбирается сам', !!it.plain, (v) => set(v ? { plain: true, size: it.size || 72, color: it.color || '#ffffff', auto: true, minSize: it.minSize || 14 } : { plain: false }, true),
       'Без фона и оформления темы: длинный текст уменьшается, чтобы влезть'));
+    if (it.type === 'next') c.push(scCheck('Не показывать начало следующей песни', !!it.endBlank, (v) => set({ endBlank: v }), 'Песня закончилась (на экране её последний слайд) — здесь пусто, а не первый слайд следующей песни или пункта плейлиста'));
     if (it.type === 'cur' && !it.plain) c.push(scCheck('Рисунок поверх слайда', it.ink !== false, (v) => set({ ink: v }), 'Когда здесь тот же слайд, на котором рисуют'));
   } else if (it.type === 'only') {
     c.push(scNote('Оператор отправляет сюда слайд правой кнопкой в ленте → «Только на сцену». Зрители этого не видят. Убрать — кнопка «Сцена» под предпросмотром.'));

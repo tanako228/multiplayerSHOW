@@ -1847,46 +1847,51 @@ const UI_COLORS = [
   ['--warn', 'Ошибки', '#e07a6a'],
 ];
 
+// Названия готовых тем — только по-английски (решение владельца 04.12.2026: темы выходят «в массы»); id не менять — по ним хранится выбор.
 // Готовые темы программы (settings.uiTheme). Цвета по порядку UI_COLORS: фон, панели, поля, рамки, текст, подписи, акцент, второй акцент, ошибки.
 // Свои цвета (settings.uiColors) кладутся поверх выбранной темы. Новая тема — строка здесь.
 const UI_THEMES = [
-  { id: 'navy', name: 'Тёмно-синяя', c: ['#051822', '#0d212b', '#12272f', '#2d383e', '#d4c9c7', '#969a9e', '#aa7452', '#7c5841', '#e07a6a'] },
-  { id: 'graphite', name: 'Графит', c: ['#1b1c1f', '#232529', '#2c2f34', '#3c4047', '#e3e4e6', '#9a9ea6', '#4f8cff', '#3a64b8', '#ff6b6b'] },
-  { id: 'midnight', name: 'Полночь', c: ['#000000', '#0b0b0d', '#151518', '#2a2a30', '#f0f0f0', '#8c8c95', '#f5c400', '#b38f00', '#ff5c5c'] },
-  { id: 'forest', name: 'Лес', c: ['#0e1a14', '#14241b', '#1b2e23', '#2c4234', '#dce8df', '#93a89a', '#4cbf7a', '#2f8a55', '#ef7d6d'] },
-  { id: 'wine', name: 'Бордо', c: ['#1a0f13', '#24151b', '#2e1b22', '#46293a', '#ecdfe2', '#a8949a', '#d4566f', '#9b3a4f', '#ff8a65'] },
-  { id: 'violet', name: 'Сирень', c: ['#140f22', '#1c1630', '#241d3b', '#3a3058', '#e6e0f5', '#a197bb', '#9b7bff', '#6a4fd0', '#ff7a8a'] },
-  { id: 'light', name: 'Светлая', c: ['#eef1f5', '#ffffff', '#f4f6f9', '#cfd6df', '#1d2733', '#5f6b7a', '#2f6fe0', '#8a5a2b', '#c8372d'], light: true },
+  { id: 'navy', name: 'Navy', c: ['#051822', '#0d212b', '#12272f', '#2d383e', '#d4c9c7', '#969a9e', '#aa7452', '#7c5841', '#e07a6a'] },
+  { id: 'graphite', name: 'Graphite', c: ['#1b1c1f', '#232529', '#2c2f34', '#3c4047', '#e3e4e6', '#9a9ea6', '#4f8cff', '#3a64b8', '#ff6b6b'] },
+  { id: 'midnight', name: 'Midnight', c: ['#000000', '#0b0b0d', '#151518', '#2a2a30', '#f0f0f0', '#8c8c95', '#f5c400', '#b38f00', '#ff5c5c'] },
+  { id: 'forest', name: 'Forest', c: ['#0e1a14', '#14241b', '#1b2e23', '#2c4234', '#dce8df', '#93a89a', '#4cbf7a', '#2f8a55', '#ef7d6d'] },
+  { id: 'wine', name: 'Wine', c: ['#1a0f13', '#24151b', '#2e1b22', '#46293a', '#ecdfe2', '#a8949a', '#d4566f', '#9b3a4f', '#ff8a65'] },
+  { id: 'violet', name: 'Lilac', c: ['#140f22', '#1c1630', '#241d3b', '#3a3058', '#e6e0f5', '#a197bb', '#9b7bff', '#6a4fd0', '#ff7a8a'] },
+  { id: 'light', name: 'Light', c: ['#eef1f5', '#ffffff', '#f4f6f9', '#cfd6df', '#1d2733', '#5f6b7a', '#2f6fe0', '#8a5a2b', '#c8372d'], light: true },
   // Спокойные темы: мягкий контраст, без ярких цветов — меньше устают глаза на долгих служениях
-  { id: 'mono', name: 'Монохром', c: ['#1e1e1e', '#252525', '#2d2d2d', '#3a3a3a', '#c8c8c8', '#8a8a8a', '#a8a8a8', '#6e6e6e', '#c98a8a'] },
-  { id: 'monoDeep', name: 'Монохром ночь', c: ['#121212', '#181818', '#1f1f1f', '#2b2b2b', '#b4b4b4', '#767676', '#9a9a9a', '#5c5c5c', '#b47c7c'] },
-  { id: 'monoLight', name: 'Монохром светлая', c: ['#e4e4e2', '#ededeb', '#f4f4f2', '#c6c6c3', '#2e2e2e', '#6a6a68', '#4a4a4a', '#7a7a78', '#a8443c'], light: true },
-  { id: 'sepia', name: 'Сепия', c: ['#1d1a16', '#25211c', '#2d2822', '#3f382f', '#d8ccb8', '#9a8e7c', '#c49a5e', '#8c6c40', '#d2826c'] },
-  { id: 'paper', name: 'Бумага', c: ['#ebe4d6', '#f4eee2', '#faf6ee', '#d3c8b4', '#3b3328', '#75695a', '#8a5f2e', '#a07a50', '#b0463a'], light: true },
-  { id: 'slate', name: 'Сланец', c: ['#161b20', '#1c232a', '#232b33', '#334049', '#cdd5dc', '#8796a2', '#6fa3c4', '#4a7590', '#d98478'] },
-  { id: 'ocean', name: 'Океан', c: ['#071a1f', '#0c242b', '#112e36', '#21444e', '#d2e6ea', '#8aa9b0', '#3cb4c8', '#257a8a', '#ef8070'] },
-  { id: 'contrast', name: 'Контраст', c: ['#000000', '#000000', '#111111', '#5a5a5a', '#ffffff', '#c8c8c8', '#ffd400', '#00b3ff', '#ff4a4a'] },
+  { id: 'mono', name: 'Mono', c: ['#1e1e1e', '#252525', '#2d2d2d', '#3a3a3a', '#c8c8c8', '#8a8a8a', '#a8a8a8', '#6e6e6e', '#c98a8a'] },
+  { id: 'monoDeep', name: 'Mono Night', c: ['#121212', '#181818', '#1f1f1f', '#2b2b2b', '#b4b4b4', '#767676', '#9a9a9a', '#5c5c5c', '#b47c7c'] },
+  { id: 'monoLight', name: 'Mono Light', c: ['#e4e4e2', '#ededeb', '#f4f4f2', '#c6c6c3', '#2e2e2e', '#6a6a68', '#4a4a4a', '#7a7a78', '#a8443c'], light: true },
+  { id: 'sepia', name: 'Sepia', c: ['#1d1a16', '#25211c', '#2d2822', '#3f382f', '#d8ccb8', '#9a8e7c', '#c49a5e', '#8c6c40', '#d2826c'] },
+  { id: 'paper', name: 'Paper', c: ['#ebe4d6', '#f4eee2', '#faf6ee', '#d3c8b4', '#3b3328', '#75695a', '#8a5f2e', '#a07a50', '#b0463a'], light: true },
+  { id: 'slate', name: 'Slate', c: ['#161b20', '#1c232a', '#232b33', '#334049', '#cdd5dc', '#8796a2', '#6fa3c4', '#4a7590', '#d98478'] },
+  { id: 'ocean', name: 'Ocean', c: ['#071a1f', '#0c242b', '#112e36', '#21444e', '#d2e6ea', '#8aa9b0', '#3cb4c8', '#257a8a', '#ef8070'] },
+  { id: 'contrast', name: 'Contrast', c: ['#000000', '#000000', '#111111', '#5a5a5a', '#ffffff', '#c8c8c8', '#ffd400', '#00b3ff', '#ff4a4a'] },
   // «Свечение» (deco: 'aura', index.html): чёрный фон, тёплое свечение снизу, матовое стекло, кнопки-«таблетки» с градиентом.
   // fx — эффекты, которые ставятся вместе с темой (потом их можно поменять ползунками)
-  { id: 'ember', name: 'Жар', deco: 'aura', fx: { uiGlass: 'glass', uiAlpha: 24, uiGlow: 45, uiRadius: 12 },
+  { id: 'ember', name: 'Ember', deco: 'aura', fx: { uiGlass: 'glass', uiAlpha: 24, uiGlow: 45, uiRadius: 12 },
     c: ['#0a0a0b', '#141416', '#1c1c1f', '#2c2c31', '#f2f0ee', '#8e8c93', '#ff6a1f', '#ffb347', '#ff4d5e'] },
-  { id: 'neon', name: 'Неон', deco: 'aura', fx: { uiGlass: 'glass', uiAlpha: 24, uiGlow: 40, uiRadius: 12 },
+  { id: 'neon', name: 'Neon', deco: 'aura', fx: { uiGlass: 'glass', uiAlpha: 24, uiGlow: 40, uiRadius: 12 },
     c: ['#0b0b0b', '#151515', '#1d1d1d', '#2c2c2c', '#ffffff', '#a7a7a7', '#1ed760', '#3cc8c8', '#ff5c5c'] },
   // «Янтарь» (deco: 'amber', index.html): серая, акцент жёлтый. Ползунок — линия со шкалой и тёмной ручкой в жёлтом ореоле,
   // перемотка — «таблетка», громкость и крутилки — шкала из рисок, переключатели — белая таблетка
-  { id: 'amber', name: 'Янтарь', deco: 'amber', fx: { uiGlass: '', uiAlpha: 16, uiGlow: 30, uiRadius: 10 },
+  { id: 'amber', name: 'Amber', deco: 'amber', fx: { uiGlass: '', uiAlpha: 16, uiGlow: 30, uiRadius: 10 },
     c: ['#1f2023', '#28292d', '#313237', '#43454b', '#ededed', '#9c9ea5', '#ffc21a', '#f08c1e', '#ff5a5f'] },
   // «Закат» (deco: 'sunset', index.html): сиренево-серое матовое стекло, персиковое свечение снизу (по фото «Apply Filters»).
   // Ползунки — тёмный утопленный жёлоб и светящаяся белая «таблетка» с розово-оранжевым ореолом
-  { id: 'sunset', name: 'Закат', deco: 'sunset', fx: { uiGlass: 'glass', uiAlpha: 22, uiGlow: 55, uiRadius: 14 },
+  { id: 'sunset', name: 'Sunset', deco: 'sunset', fx: { uiGlass: 'glass', uiAlpha: 22, uiGlow: 55, uiRadius: 14 },
     c: ['#585a7a', '#66688a', '#4b4d6b', '#7d7fa0', '#fbf3ee', '#cfc9dc', '#ffe0cc', '#ff8c6e', '#ff6b7f'] },
   // «Лазурь» (deco: 'azure', index.html): тёмная версия макета «UI kit» — тёмно-синие карточки с мягкой тенью, яркий синий акцент,
   // белый текст на синем, выбранное в списках — синяя подложка с полоской слева, галочки — синие квадраты
-  { id: 'azure', name: 'Лазурь', deco: 'azure', fx: { uiGlass: '', uiAlpha: 16, uiGlow: 0, uiRadius: 12 },
+  { id: 'azure', name: 'Azure', deco: 'azure', fx: { uiGlass: '', uiAlpha: 16, uiGlow: 0, uiRadius: 12 },
     c: ['#0a0f1a', '#111827', '#182134', '#253049', '#eaf0fb', '#8b98b3', '#2d7bff', '#6aa8ff', '#ff5d6c'] },
   // «Спектр» (deco: 'spectral', index.html): чёрный фон с зернистыми пятнами спектра, матовое стекло со светлой кромкой,
   // тонкие заглавные подписи, ползунок — белая линия с точкой, главное — тёплое свечение
-  { id: 'spectral', name: 'Спектр', deco: 'spectral', fx: { uiGlass: 'glass', uiAlpha: 45, uiBlur: 26, uiGlow: 0, uiRadius: 14 },
+  // «Коралл» (deco: 'coral', index.html): по макету «Themes» — графитовое стекло, неоновая подсветка цветом акцента,
+  // светящиеся «таблетки», ползунки и ролики; на фоне — дымка с параллаксом (uiHaze)
+  { id: 'coral', name: 'Coral', deco: 'coral', fx: { uiGlass: 'glass', uiAlpha: 24, uiBlur: 12, uiGlow: 0, uiRadius: 12 },
+    c: ['#1e232b', '#272c35', '#30363f', '#414854', '#f3f4f6', '#9ba2ae', '#ff6b5b', '#ffa08f', '#ff4d5e'] },
+  { id: 'spectral', name: 'Spectral', deco: 'spectral', fx: { uiGlass: 'glass', uiAlpha: 45, uiBlur: 26, uiGlow: 0, uiRadius: 14 },
     c: ['#09090b', '#1b1b20', '#26262c', '#3a3a42', '#f4f1ec', '#9d9aa3', '#ff6a2b', '#a35bff', '#ff4d5e'] },
 ];
 
@@ -1962,9 +1967,108 @@ function applyUiFx(p) {
   html.dataset.uiFont = UI_FONTS.some(([id]) => id === settings.uiFont) ? settings.uiFont : '';
   html.dataset.uiDeco = uiTheme().deco || ''; // особое оформление темы (свечение, «таблетки»)
   html.classList.toggle('ui-caps', !!settings.uiCaps);
-  const ctl = ['aura', 'amber', 'sunset', 'azure', 'spectral'].includes(html.dataset.uiDeco); // темы со своими ползунками, переключателями и крутилками
+  const ctl = ['aura', 'amber', 'sunset', 'azure', 'spectral', 'coral'].includes(html.dataset.uiDeco); // темы со своими ползунками, переключателями и крутилками
   html.classList.toggle('ui-ctl', ctl);
   auraRun(ctl);
+  uiHaze(html.dataset.uiDeco === 'coral');
+}
+
+/* Дымка с параллаксом на фоне (тема «Coral»; CSS — index.html, #uiHaze): два холста-слоя на разной глубине.
+   Клубы рисуются ОДИН раз (hazePaint: при включении и смене цвета подсветки) на маленьких холстах и растягиваются на экран;
+   мышь двигает холсты через transform (ближний сильнее), не чаще кадра и только при сдвиге больше 1 %. Своей анимации нет.
+   Почему не CSS-градиенты: Chromium перерисовывал их при каждом сдвиге (видеокарта 30–40 % при движении мыши, замер 04.12.2026).
+   Слой лежит под всем (z-index −1, фон body в этой теме прозрачный), мышь не ловит. Лёгкий вид — без движения (CSS). */
+let hazeEl = null;
+let hazeRaf = 0;
+let hazeXY = [0, 0];
+// клубы: [ширина %, высота %, x %, y %, цвет ('live' — цвет подсветки), прозрачность]; как radial-gradient(W% H% at X% Y%, цвет, transparent 70%)
+const HAZE = [
+  [[50, 38, 12, 95, 'live', .36], [40, 30, 92, 12, '140,170,220', .10], [60, 40, 55, 70, '200,210,230', .09], [42, 18, 30, 40, '220,228,240', .11]],
+  [[34, 14, 70, 62, '220,228,240', .10], [30, 12, 48, 85, 'live', .20], [36, 15, 85, 30, '220,228,240', .08], [9, 9, 20, 25, 'live', .16], [7, 7, 78, 78, '120,160,255', .10]],
+];
+const HAZE_W = 480, HAZE_H = 300; // холст ~1/4–1/5 экрана: видеопамяти мало, при растяжении клубы те же
+function hazeRgb(css) { // цвет из CSS-переменной → «r,g,b»
+  const c = document.createElement('canvas').getContext('2d');
+  c.fillStyle = '#000'; c.fillStyle = css || '#000';
+  const v = c.fillStyle; // #rrggbb или rgba(...)
+  if (v[0] === '#') return [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)).join(',');
+  return (v.match(/\d+(\.\d+)?/g) || [0, 0, 0]).slice(0, 3).join(',');
+}
+function hazePaint() {
+  if (!hazeEl) return;
+  const live = hazeRgb(getComputedStyle(document.documentElement).getPropertyValue('--live').trim());
+  [...hazeEl.children].forEach((cv, k) => {
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, HAZE_W, HAZE_H);
+    for (const [w, hh, x, y, col, al] of [...HAZE[k]].reverse()) { // как в CSS: первый клуб — сверху
+      const rgb = col === 'live' ? live : col, rx = (w / 100) * HAZE_W, ry = (hh / 100) * HAZE_H, cx = (x / 100) * HAZE_W, cy = (y / 100) * HAZE_H;
+      g.save(); g.translate(cx, cy); g.scale(rx, ry);
+      const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+      gr.addColorStop(0, `rgba(${rgb},${al})`); gr.addColorStop(0.7, `rgba(${rgb},0)`);
+      g.fillStyle = gr; g.fillRect(-cx / rx, -cy / ry, HAZE_W / rx, HAZE_H / ry);
+      g.restore();
+    }
+  });
+}
+function hazeMove(e) {
+  const x = Math.round((e.clientX / innerWidth - 0.5) * 100) / 100, y = Math.round((e.clientY / innerHeight - 0.5) * 100) / 100;
+  if (x === hazeXY[0] && y === hazeXY[1]) return; // сдвиг меньше 1 % — слои не трогаем
+  hazeXY = [x, y];
+  if (hazeRaf || !hazeEl) return;
+  hazeRaf = requestAnimationFrame(() => {
+    hazeRaf = 0;
+    if (!hazeEl || document.documentElement.classList.contains('perf-lite')) return;
+    for (const el of hazeEl.children) { const d = +el.dataset.d; el.style.transform = `translate3d(${(-hazeXY[0] * d).toFixed(1)}px, ${(-hazeXY[1] * d).toFixed(1)}px, 0)`; }
+  });
+}
+function uiHaze(on) {
+  if (!on) {
+    if (hazeEl) { hazeEl.remove(); hazeEl = null; removeEventListener('pointermove', hazeMove); }
+    return;
+  }
+  if (!hazeEl) {
+    hazeEl = Object.assign(document.createElement('div'), { id: 'uiHaze', innerHTML: `<canvas class="hz" data-d="14" width="${HAZE_W}" height="${HAZE_H}"></canvas><canvas class="hz" data-d="34" width="${HAZE_W}" height="${HAZE_H}"></canvas>` });
+    hazeEl.setAttribute('aria-hidden', 'true');
+    hazeEl.dataset.noTip = '';
+    document.body.prepend(hazeEl);
+    addEventListener('pointermove', hazeMove, { passive: true });
+  }
+  hazePaint(); // и при каждом applyUiFx — мог смениться цвет подсветки (дёшево: два холста 480×300)
+}
+
+/* «Цвет подсветки» — светящиеся кружки над «Своими цветами»: меняют акцент (--live) и второй акцент (--brown, светлее)
+   поверх любой темы; первый кружок — «как в теме» (свои акценты снимаются). */
+const UI_ACCENTS = [
+  ['#3b82f6', 'Синий'], ['#22c55e', 'Зелёный'], ['#facc15', 'Жёлтый'], ['#f97316', 'Оранжевый'], ['#ef4444', 'Красный'],
+  ['#d946ef', 'Пурпурный'], ['#8b5cf6', 'Фиолетовый'], ['#22d3ee', 'Бирюзовый'], ['#ff6b5b', 'Коралл'],
+];
+const hexMix = (a, b, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+function renderUiAccents() {
+  const box = $('uiAccents');
+  if (!box) return;
+  const own = (settings.uiColors || {})['--live'];
+  const cur = String(uiPalette()['--live'] || '').toLowerCase();
+  const pick = (c) => {
+    const u = { ...(settings.uiColors || {}) };
+    if (c) { u['--live'] = c; u['--brown'] = hexMix(c, '#ffffff', 0.35); } else { delete u['--live']; delete u['--brown']; }
+    settings.uiColors = u;
+    applyUiColors();
+    saveSettings();
+    renderUiColors();
+  };
+  const btn = (c, name, cls, on) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'ua' + (cls ? ' ' + cls : ''), title: name });
+    b.setAttribute('aria-pressed', String(on));
+    b.dataset.noPress = '';
+    if (c) b.style.setProperty('--c', c);
+    b.append(document.createElement('i'), Object.assign(document.createElement('small'), { textContent: name }));
+    b.addEventListener('click', () => pick(c));
+    return b;
+  };
+  box.replaceChildren(
+    btn('', 'Как в теме', 'theme', !own),
+    ...UI_ACCENTS.map(([c, name]) => btn(c, name, '', !!own && cur === c)),
+  );
 }
 
 /* ===== Элементы управления тем «Жар»/«Неон» (deco 'aura'; CSS — index.html, «Элементы управления aura») =====
@@ -2109,6 +2213,7 @@ function renderUiColors() {
   $('uiThemeSave').textContent = `Сохранить в «${cur.preset ? cur.preset.name : cur.theme.name}»`;
   $('uiThemeRestore').hidden = !n;
   $('uiThemeRestore').textContent = `Вернуть удалённые (${n})`;
+  renderUiAccents();
   const box = $('uiColors');
   box.replaceChildren();
   const pal = uiPalette();
@@ -2373,6 +2478,8 @@ function savedFlash(btn, text) {
   setTimeout(() => { btn.textContent = old; }, 1800);
 }
 
+// «Coral» сначала шла с размытием 22 px и прозрачностью 28 % — тяжело; у кого так и осталось, ставим облегчённые 12 px / 24 %
+if (settings.uiTheme === 'coral' && +settings.uiBlur === 22 && +settings.uiAlpha === 28) { settings.uiBlur = 12; settings.uiAlpha = 24; } // без saveSettings: repo ещё не готов, сохранится при следующей записи
 applyUiColors();
 
 /* ===== Репозиторий: папка, куда программа сама складывает все данные (main.js, «Репозиторий») ===== */
@@ -2841,3 +2948,28 @@ if (window.api.appVersion) window.api.appVersion().then((v) => { $('updVer').tex
 // При запуске — проверить через полминуты (не мешать загрузке), потом раз в 6 часов; только если включено «Обновлять автоматически»
 setTimeout(() => { if (settings.updAuto) updCheckNow(false); }, 30000);
 setInterval(() => { if (settings.updAuto && Date.now() - updAutoAt >= UPD_EVERY) updCheckNow(false); }, 10 * 60 * 1000);
+
+/* ----- Строка вкладок не шире окна (index.html .tabs.tight / .tighter) ----- */
+// Узкое окно, крупный масштаб или широкая тема: сначала у кнопок справа остаются только значки, потом и у вкладок.
+// Название кнопки уходит в подсказку (у кого её не было). Без этого строка вылезала за окно и сдвигала весь интерфейс
+(function tabsFit() {
+  const bar = document.querySelector('.tabs');
+  if (!bar) return;
+  for (const b of bar.querySelectorAll('.tab, .tab-btn')) if (!b.title && b.textContent.trim()) b.title = b.textContent.trim();
+  const over = () => bar.scrollWidth > bar.clientWidth + 1;
+  let busy = false;
+  const fit = () => {
+    if (busy) return;
+    busy = true;
+    bar.classList.remove('tight', 'tighter');
+    if (over()) { bar.classList.add('tight'); if (over()) bar.classList.add('tighter'); }
+    busy = false;
+  };
+  let raf = 0;
+  const later = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fit); };
+  new ResizeObserver(later).observe(bar);
+  window.addEventListener('resize', later);
+  // Появились/спрятались кнопки (удалённое управление, переводы названий) — проверить снова
+  new MutationObserver(later).observe(bar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+  fit();
+})();

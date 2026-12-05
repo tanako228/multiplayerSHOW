@@ -231,13 +231,15 @@ const Compose = (() => {
     P.info = { cur: (info && info.cur) || null, next: (info && info.next) || null, only: (info && info.only) || null, st: (info && info.st) || {} };
     const ch = {};
     for (const k of ['cur', 'next', 'only']) ch[k] = JSON.stringify(P.info[k]) !== JSON.stringify(old[k]);
+    if (!!(old.st && old.st.nextEnd) !== !!P.info.st.nextEnd) ch.next = true; // «пусто после последнего слайда» — показать или убрать следующий
     for (const x of infos) if (ch[x.which]) paintInfo(x, false);
     if (ch.cur) inkRefresh();
     for (const n of stageNodes) paintStage(n);
     Scene.setTimers(P.info.st.timers); // таймеры в текстовых полях тем (scene.js)
   }
   function paintInfo(x, instant) {
-    const c = P.info[x.which];
+    // endBlank: на экране последний слайд песни (презентации) — в блоке «Следующий слайд» пусто, а не начало следующей песни
+    const c = x.endBlank && P.info.st.nextEnd ? null : P.info[x.which];
     if (x.ph) x.ph.style.display = c ? 'none' : '';
     if (!c) { Scene.clear(x.el, instant ? NONE : { type: 'fade', ms: 200 }); return; }
     Scene.show(x.el, { ...c, sound: false }, instant ? NONE : { type: 'fade', ms: 200 });
@@ -456,7 +458,7 @@ const Compose = (() => {
       case 'program': return 'program|' + JSON.stringify(it.layers || null) + '|' + !!it.sound + '|' + (it.ink !== false) + mainSz;
       case 'media': return 'media|' + it.url + '|' + (it.loop !== false) + '|' + !!it.sound;
       case 'source': return 'source|' + (it.src ? it.src.type + ':' + it.src.id : '');
-      case 'cur': case 'next': return it.type + '|' + !!it.plain + '|' + (it.ink !== false) + mainSz;
+      case 'cur': case 'next': return it.type + '|' + !!it.plain + '|' + (it.ink !== false) + '|' + !!it.endBlank + mainSz;
       case 'only': return 'only' + mainSz;
       default: return it.type;
     }
@@ -494,7 +496,7 @@ const Compose = (() => {
       n._pel = el; // fit 'native' — ширина подгоняется под рамку в applyNode
       if (type === 'program') n._prog = progMount(el, { layers: it.layers || s.layers, sound, ink: it.ink !== false, alpha: sh.opts.alpha }); // свои слои блока или слои сцены
       else {
-        n._info = { el, which: type, ink: type === 'cur' && it.ink !== false };
+        n._info = { el, which: type, ink: type === 'cur' && it.ink !== false, endBlank: type === 'next' && !!it.endBlank };
         if (type === 'only' && n._edit) { n._info.ph = make('div', 'cmp-miss'); n._info.ph.textContent = L('Только для сцены: то, что оператор отправит сюда'); c.append(n._info.ph); }
         infos.add(n._info);
         paintInfo(n._info, true);
@@ -837,7 +839,7 @@ const Compose = (() => {
     const pre = it.prefix ? it.prefix + ' ' : '';
     switch (type) {
       case 'curText': case 'nextText': {
-        const s = st[type === 'curText' ? 'cur' : 'next'];
+        const s = type === 'nextText' && it.endBlank && st.nextEnd ? null : st[type === 'curText' ? 'cur' : 'next'];
         if (!s || !s.text) return ph(type === 'curText' ? 'Текст текущего слайда' : 'Текст следующего слайда');
         return { label: it.label && s.label ? s.label : '', text: s.text };
       }
@@ -855,7 +857,7 @@ const Compose = (() => {
       case 'chords': {
         const c = st.chords || {};
         if (!c.cur || !c.cur.length) return ph('Аккорды текущей песни');
-        return { chords: c.cur, next: it.nextToo && c.next && c.next.length ? c.next : null };
+        return { chords: c.cur, next: it.nextToo && !(it.endBlank && st.nextEnd) && c.next && c.next.length ? c.next : null };
       }
       case 'timer': {
         const t = st.timers && st.timers[it.ref];

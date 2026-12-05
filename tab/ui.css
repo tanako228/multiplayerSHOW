@@ -1,6 +1,17 @@
 /* Окно программы на планшете (подключает tabsrv.js: page): пальцы вместо мыши. Вид — тот же, что на компьютере */
-html.tab-ui { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+/* pan-x pan-y: прокрутка — да, приближение двумя пальцами и двойным касанием — нет (только масштаб «Планшет») */
+html.tab-ui { -webkit-text-size-adjust: 100%; touch-action: pan-x pan-y; }
 html.tab-ui body { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+/* Окно программы — строго по экрану: ничего не вылезает вправо, страница не сдвигается пальцем вбок. Иначе на iPad
+   рамка растягивается под содержимое (окно дёргалось между двумя ширинами), островки-уведомления уезжали от центра,
+   а справа появлялась лишняя полоса (видео владельца 04.12) */
+html.tab-ui, html.tab-ui body { overflow: hidden !important; overflow: clip !important; max-width: 100vw; }
+html.tab-ui body { width: 100vw; height: 100vh; height: 100dvh; }
+/* Верхняя строка: не помещается — правая часть (громкость, настройки…) переходит на вторую строку, а не за край */
+html.tab-ui .tabs { display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; min-width: 0; max-width: 100%; }
+html.tab-ui .tabs-side { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+html.tab-ui .tabs-side.end { margin-left: auto; justify-content: flex-end; }
+html.tab-ui .tabs > .view-title { flex: 1 1 0; justify-content: center; max-width: none; overflow: hidden; }
 /* Долгое нажатие — меню программы, а не выделение текста и лупа Safari; в полях ввода — как обычно */
 html.tab-ios body { -webkit-user-select: none; user-select: none; }
 html.tab-ios :is(input, textarea, [contenteditable="true"], [contenteditable=""], .layer) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
@@ -47,3 +58,11 @@ html.tab-ui #isles .isle.k-progress .isle-ico svg { animation: isleSpin .9s line
 .tab-volpop .tab-volerr { color: var(--bad, #e06a5a); margin: 6px 0 0; font-size: 13px; }
 .tab-volpop .dlg-foot button { flex: 1; min-height: 44px; }
 .tab-volpop #tabVolMute.on { background: color-mix(in srgb, var(--bad, #e06a5a) 25%, transparent); }
+/* Перезагрузка жестом вниз от верхней строки (ui-tab.js): кружок со стрелкой выезжает сверху; дотянули — цвет акцента */
+#tabPull { position: fixed; z-index: 9500; left: 50%; top: 0; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--text); background: var(--field, var(--panel)); border: 1px solid color-mix(in srgb, var(--text) 25%, var(--line)); box-shadow: 0 6px 20px rgba(0, 0, 0, .45);
+  pointer-events: none; opacity: 0; transform-origin: 50% 50%; will-change: transform, opacity; }
+#tabPull[hidden] { display: none; }
+#tabPull.ready { color: var(--live-ink, #fff); background: var(--live); border-color: var(--live); }
+#tabPull.spin svg { animation: tabPullSpin .7s linear infinite; }
+@keyframes tabPullSpin { to { transform: rotate(360deg); } }
