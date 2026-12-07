@@ -726,7 +726,7 @@ function openOutput(displayId) {
   output.once('ready-to-show', () => {
     if (win.isDestroyed()) return;
     win.showInactive();
-    fullOn(win);
+    win.setFullScreen(true);
     guardSync();
   });
   output.webContents.on('did-finish-load', () => {
@@ -886,7 +886,7 @@ function openScreenWin({ key, s, o }) {
     const b = d.bounds;
     win = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, frame: false, show: false, skipTaskbar: true, minimizable: false, backgroundColor: '#000000', webPreferences });
     guardWin(win, d.id); // Win+D не сворачивает показ
-    win.once('ready-to-show', () => { if (win.isDestroyed()) return; win.showInactive(); fullOn(win); guardSync(); }); // клавиатура остаётся у окна программы
+    win.once('ready-to-show', () => { if (win.isDestroyed()) return; win.showInactive(); win.setFullScreen(true); guardSync(); }); // клавиатура остаётся у окна программы
   } else if (o.kind === 'ndi') {
     // NDI-выход: невидимое окно рисует экран в своём разрешении, кадры уходят в сеть (ndi.js)
     const W = Math.max(16, Math.min(7680, Number(s.w) || 1920));
@@ -1005,7 +1005,7 @@ function saverShow(test) {
   saverWin.once('ready-to-show', () => {
     if (win.isDestroyed()) return;
     win.show();
-    fullOn(win);
+    win.setFullScreen(true);
   });
   saverWin.on('closed', () => { if (saverWin === win) saverWin = null; });
   saverSince = Date.now();
@@ -1101,12 +1101,6 @@ function guardWins() {
   return list;
 }
 
-/* Полный экран окна вывода. На Mac обычный полный экран уводит окно на отдельный рабочий стол с анимацией —
-   там берём «простой» (окно во весь монитор поверх строки меню и Dock) */
-const IS_MAC = process.platform === 'darwin';
-function fullOn(win) { if (IS_MAC) win.setSimpleFullScreen(true); else win.setFullScreen(true); }
-const isFull = (win) => (IS_MAC ? win.isSimpleFullScreen() : win.isFullScreen());
-
 const ctlDisplay = () => (control && !control.isDestroyed() ? screen.getDisplayMatching(control.getBounds()) : null);
 
 // Окно вывода на мониторе: без кнопки «свернуть»; свернулось (Win+D) — сразу назад, без фокуса
@@ -1119,7 +1113,7 @@ function guardRestore(win, displayId) {
   const ctl = ctlDisplay();
   if (ctl && ctl.id === displayId) return; // вывод на мониторе программы — пусть сворачивается
   win.showInactive();
-  if (!isFull(win)) fullOn(win);
+  if (!win.isFullScreen()) win.setFullScreen(true);
 }
 
 // Открыли/закрыли вывод, поменяли настройку — включить или выключить проверку
@@ -1678,7 +1672,7 @@ app.whenReady().then(() => {
       au.on('update-not-available', () => updSend({ state: 'none' }));
       au.on('update-available', (i) => {
         updSend({ state: 'available', version: i.version, info: updInfo(i), percent: 0 });
-        if ((updAuto || updWanted) && process.platform !== 'darwin') updDownload();
+        if (updAuto || updWanted) updDownload();
       });
       au.on('download-progress', (p) => updSend({ state: 'loading', percent: Math.round(p.percent || 0) }));
       au.on('update-downloaded', (i) => {
@@ -1708,11 +1702,6 @@ app.whenReady().then(() => {
   // «Скачать и установить» — с согласия человека
   ipcMain.handle('update:download', () => {
     if (!au) return false;
-    if (process.platform === 'darwin') { // без подписи Apple Mac не даст поставить само — качаем .dmg со страницы выпуска
-      const ver = String(upd.version || '').replace(/[^0-9A-Za-z.-]/g, '');
-      shell.openExternal('https://github.com/tanako228/multiplayerSHOW/releases' + (ver ? '/tag/v' + ver : '/latest'));
-      return true;
-    }
     updWanted = true;
     if (upd.state === 'available' || (upd.state === 'error' && upd.phase === 'download')) { updDownload(); return true; }
     if (upd.state === 'loading' || upd.state === 'ready') { updSend({}); return true; }
@@ -2204,15 +2193,6 @@ app.whenReady().then(() => {
   let sysFonts = null; // список семейств — один раз за запуск
   ipcMain.handle('fonts:system', () => {
     if (sysFonts) return sysFonts;
-    if (process.platform === 'darwin') return new Promise((resolve) => {
-      execFile('/usr/sbin/system_profiler', ['SPFontsDataType', '-json'], { timeout: 90000, maxBuffer: 256 * 1024 * 1024 }, (err, out) => {
-        const set = new Set();
-        try { for (const f of JSON.parse(out).SPFontsDataType || []) for (const t of f.typefaces || []) if (t.family) set.add(String(t.family).trim()); } catch { /* нет списка */ }
-        const list = [...set].filter(Boolean).sort((a, b) => a.localeCompare(b));
-        if (list.length) sysFonts = list;
-        resolve(list);
-      });
-    });
     return new Promise((resolve) => {
       const ps = 'Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }';
       execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + ps],
