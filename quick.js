@@ -15,6 +15,8 @@ let qKind = 'all';
 let qPlId = '';       // в какой плейлист добавлять
 let qText = new WeakMap(); // песня → её текст для поиска (считается раз за открытие окна)
 
+// Один сравниватель на все сортировки: localeCompare с параметрами каждый раз собирает его заново — на тысячах песен это сотни мс
+const Q_COLL = new Intl.Collator('ru', { numeric: true });
 const quickOpen = () => !$('quick').hidden;
 const qNorm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е');
 
@@ -71,7 +73,7 @@ function qCollect() {
     r.kind = qKindOf(r);
     r.key = r.mp ? qNorm(r.name + ' ' + r.mp.m.name) : qNorm(r.name + ' ' + (r.item && r.item.song ? (r.item.song.number || '') + ' ' + (r.item.song.genre || '') : ''));
   }
-  qAll.sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }));
+  qAll.sort((a, b) => Q_COLL.compare(a.name, b.name));
 }
 
 // Карты (maps.js): каждая точка (город, место) и каждый маршрут — своя строка

@@ -14,7 +14,7 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== self.location.origin || !u.pathname.startsWith('/tab/') || u.pathname === '/tab/ping') return;
+  if (e.request.method !== 'GET' || u.origin !== self.location.origin || !u.pathname.startsWith('/tab/') || u.pathname === '/tab/ping' || u.pathname === '/tab/pcs' || u.pathname.startsWith('/tab/pc/')) return;
   // Файлы с версией (?v=) не меняются — сразу из кэша; остальное — сеть, кэш на случай, если её нет
   const versioned = u.searchParams.get('v') === VER || /\.(png|svg|woff2?|ttf|otf|jpg|webp)$/i.test(u.pathname);
   e.respondWith(caches.open(CACHE).then(async (c) => {

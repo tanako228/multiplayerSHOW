@@ -528,6 +528,7 @@ function viewLocal(ms) {
 function sendAir(v, ms) {
   airView = v ? { ...v } : null;
   Scene.setView(prevStage, airView, ms);
+  if (typeof liveFollowing !== 'undefined' && liveFollowing) { syncInkButtons(); return; } // см. pushInk
   window.api.setView(airView, ms);
   Compose.progView({ view: airView, ms });
   syncInkButtons();
@@ -708,6 +709,9 @@ function slideKey(c) {
 function pushInk(animFrom) {
   const opts = Number.isInteger(animFrom) ? { animFrom } : undefined;
   const ms = Scene.setInk(prevStage, inkShapes, opts) || 0;
+  // Слайд сменило другое окно (удалённый режим, renderer.js: liveFollow) — экраны его рисунок уже получили; своё не шлём,
+  // иначе рисунок, начатый на планшете сразу после смены слайда, стирался бы
+  if (typeof liveFollowing !== 'undefined' && liveFollowing) return ms;
   window.api.setInk(inkShapes, opts);
   Compose.progInk(opts && inkShapes && inkShapes.length ? { shapes: inkShapes, animFrom: opts.animFrom } : inkShapes);
   syncInkButtons();
@@ -1456,7 +1460,7 @@ const poolContent = (f) => ({ type: f.type, url: f.url, fit: poolFitValue(), sou
 
 // Фото и видео — в слой «Медиа», под презентацией: текст на экране и лента остаются
 function poolShow(f) {
-  if (f.type === 'audio') return playAudioItem(f);
+  if (f.type === 'audio') return playAudioItem(f, poolData.files.filter((x) => x.type === 'audio')); // очередь — песни этой папки пула
   if (f.type !== 'image' && f.type !== 'video') return poolAdd(f);
   const id = autoLayer(poolContent(f));
   const old = layerOn[id];
@@ -1466,9 +1470,29 @@ function poolShow(f) {
   if (m.plShown && plShown === m.plShown) plShown = null;
   if (m.bShown && bShown === m.bShown) bShown = null;
   if (m.live >= 0 && live === m.live) live = -1;
-  present(() => poolContent(f), f.name, false, id);
+  present(() => poolContent(f), f.name, false, id, poolTr('In'));
+  if (layerOn[id]) layerOn[id].trOut = poolTr('Out'); // очистят слой — уходит своим переходом (renderer.js: clearLayer)
   queueMicrotask(() => { if (layerOn[id]) layerOn[id].marks = {}; });
   if (typeof mcMediaShown === 'function') mcMediaShown(f); // триггеры и привязанные макросы (macros.js)
+}
+
+/* ----- Переходы медиапула: появление и исчезание фото, видео и источников — из пула, плейлистов, библиотек (settings.poolTrIn / poolTrOut: { type, ms });
+   кроме пула их берут showSlide (playlist.js), srcShow (sources.js), showItem через mediaTr/mediaTrOut (renderer.js).
+   type '' — общий переход (строка «Переход» под лентой) ----- */
+function poolTr(which) {
+  const t = settings['poolTr' + which];
+  if (!t || !t.type) return null; // общий: present/clearLayer возьмут transition()
+  if (t.type === 'none') return { type: 'none', ms: 0 };
+  const type = Scene.TRANS.some(([v]) => v === t.type) ? t.type : 'fade';
+  return { type, ms: Number(t.ms) > 0 ? Number(t.ms) : settings.transMs, ...(which === 'Out' ? { exit: true } : {}) };
+}
+// Поменять переход медиапула (полоска «Переход» в шапке пула, vbpick.js): t — { type, ms } или null (общий)
+function poolTrSet(which, t) {
+  // ms помнится и при «Общем» (type '') — пригодится, когда выберут свой эффект
+  settings['poolTr' + which] = t ? { type: t.type || '', ms: Math.max(100, Number(t.ms) || settings.transMs) } : null;
+  saveSettings();
+  // Уже выведенное из пула уйдёт новым переходом
+  if (which === 'Out') for (const x of Object.values(layerOn)) if ('trOut' in x) x.trOut = poolTr('Out');
 }
 
 // Бросили файл из медиапула: добавить, только если отпустили над списком (строка слева, «Содержание», лента).
@@ -1479,11 +1503,14 @@ function poolDrop(e, paths) {
   const row = e.target.closest && e.target.closest('.svc-row[data-view]');
   const into = row || (e.target.closest && e.target.closest('#contentBox, #svcFeed'));
   if (!into) return true;
+  // Над пунктом «Содержания» или ленты — перед/после него или внутрь блока (playlist.js, plblock.js)
+  const at = row ? null : poolDropAt(e);
+  if (at && at.into) { blockFillFiles(at.into.item, paths); return true; }
   if (row) {
     const v = keyView(row.dataset.view);
     if (row.dataset.view !== viewKey()) setView(v.kind, v.id);
   } else if (into.id === 'svcFeed') browseWork(); // в ленту — в её список
-  svcAddPaths(paths, true);
+  svcAddPaths(paths, true, at ? at.before : undefined);
   return true;
 }
 
@@ -1571,6 +1598,18 @@ function parseRefList(text) {
   for (const part of splitRefList(text)) {
     // «12:1-2» без книги — та же книга, что в предыдущем месте
     const src = /^\d+(\s*[:.]\s*\d+)?(\s*-\s*\d+)?$/.test(part) && lastBook ? `${lastBook} ${part}` : part;
+    // «Рим 8:28,31», «Ин 3:16-4:2» — по месту на каждый кусок (в одной главе — подряд)
+    const ext = Bible.parseRefExt(src);
+    if (ext) {
+      const x = refExtKeys(ext);
+      if (x.error) { bad.push(part); continue; }
+      lastBook = ext.token;
+      for (const p of x.parts) {
+        const it = { id: newId(), canon: bible.books[x.bi].canon || 0, bi: x.bi, ci: p.ci, book: bible.books[x.bi].name, v1: p.v1, v2: p.v2 };
+        if (!items.some((b) => sameRef(b, it))) items.push(it);
+      }
+      continue;
+    }
     const r = oneChapterFix(Bible.parseRef(src));
     const bi = r ? Bible.findBook(bible, r.token) : -1;
     const chapter = bi >= 0 ? bible.books[bi].chapters[r.ch - 1] : null;

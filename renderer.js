@@ -5,6 +5,8 @@ const displaySel = $('display') || document.createElement('select');
 const toggleBtn = $('toggleOutput') || document.createElement('button');
 const prevWrap = $('previewWrap');
 const prevStage = $('previewStage');
+// Видео «Предпросмотра» (оттуда звук и проигрыватель) — образец для сцены и экранов, пока окно зала не открыто (scene.js: followTick)
+Scene.setMaster(prevStage);
 const peekStage = $('peekStage'); // просмотр без вывода — поверх «Предпросмотра»
 
 /* ---------- Настройки (запоминаются между запусками) ---------- */
@@ -58,6 +60,7 @@ if (!settings.vsOn) { settings.videoSound = true; settings.vsOn = 1; }
 const saveSettings = () => {
   try { localStorage.setItem('cp.settings', JSON.stringify(settings)); } catch { /* не страшно */ }
   if (typeof repoTouch === 'function') repoTouch(); // репозиторий (tools.js) — записать через несколько секунд
+  if (typeof wpSyncSettings === 'function') wpSyncSettings(); // удалённый режим: общие настройки — другому окну (wpsync.js)
 };
 
 // Переходы — из scene.js (общий список для вывода, сцен и своих переходов презентаций/слайдов)
@@ -107,6 +110,7 @@ $('ssTest').addEventListener('click', async () => {
 
 function onSettingChanged(key) {
   $('transMsVal').textContent = (settings.transMs / 1000).toFixed(1) + ' с';
+  if (typeof vbPaint === 'function') vbPaint(); // кнопки «Переход» и «Время» в нижней строке (vbpick.js)
   // Fade In / Fade Out — на кнопке и рядом со шкалой
   const sec = (v) => (v ? v.toFixed(1) + ' с' : 'выкл.');
   $('fadeOutVal').textContent = $('fadeOutVal2').textContent = sec(settings.fadeOut);
@@ -123,6 +127,35 @@ function onSettingChanged(key) {
     if (typeof bible !== 'undefined' && bible && bOpen && slidesMode()) renderVerses();
     if (typeof renderService === 'function' && lib) renderService();
   }
+}
+
+// Удалённый режим (wpsync.js): другое окно поменяло общие настройки — поля и всё, что от них зависит, как после своей правки
+function settingsRemote(keys) {
+  const has = (...k) => k.some((x) => keys.includes(x));
+  for (const [key, kind, id] of BINDINGS) {
+    if (!keys.includes(key)) continue;
+    const el = $(id || key);
+    if (el) { if (kind === 'check') el.checked = !!settings[key]; else el.value = settings[key]; }
+  }
+  for (const k of keys) onSettingChanged(k);
+  if (has('outDisplay', 'outDisplayKey') && typeof displays !== 'undefined') {
+    displaySel.value = settings.outDisplay ? String(settings.outDisplay) : '';
+    fillDisplays(displays);
+  }
+  if (has('outAutoOn', 'res', 'resW', 'resH', 'outFit') && typeof scOutputChanged === 'function') scOutputChanged();
+  if (has('videoVol', 'videoMute')) {
+    videoVol = Number.isFinite(settings.videoVol) ? settings.videoVol : 1;
+    if (typeof sendVideoAudio === 'function') sendVideoAudio();
+    if (typeof updateAudioUi === 'function') updateAudioUi();
+  }
+  if (has('layers', 'auLayer', 'videoMute')) {
+    sendLayers();
+    if (typeof renderLayers === 'function') renderLayers();
+    if (typeof applyVol === 'function') applyVol();
+  }
+  if (has('bSlots', 'vSplit', 'vMinFont', 'vMaxChars', 'vMaxParts', 'textFont', 'textScale', 'textColor', 'textBg')) bibleLookChanged();
+  if (has('poolTrIn', 'poolTrOut', 'poolTrSync') && typeof poolTrPaint === 'function') poolTrPaint();
+  if (typeof vbPaint === 'function') vbPaint();
 }
 
 // «Под стихами на экране»: место и перевод или только место (окно «Библия»)
@@ -1005,6 +1038,7 @@ window.api.onFrozen(({ frozen, by }) => {
   const tail = outFrozen ? '. Отменить — кнопка «Стоп-кадр» над «Предпросмотром»' : '';
   const what = outFrozen ? 'Стоп-кадр в зале включён' : 'Стоп-кадр в зале отменён';
   if (by === 'op') flashStatus(`${what} с планшета${tail}`, true);
+  else if (by === 'wp' && !(window.wpIsClient && window.wpIsClient())) flashStatus(`${what} с управляющего устройства${tail}`, true);
   else if (by.startsWith('phone:')) flashStatus(`${what} с телефона («${by.slice(6)}»)${tail}`, true);
 });
 window.api.freeze(null).then((f) => { outFrozen = f || null; frzSync(); }).catch(() => {});
@@ -1185,6 +1219,19 @@ function ownTransition(item, slide) {
   return { type: Scene.TRANS.some(([v]) => v === t.type) ? t.type : 'fade', ms: Number(t.ms) > 0 ? Number(t.ms) : settings.transMs };
 }
 
+/* Фото, видео и источники (камера, экран, NDI…) откуда угодно — из медиапула, плейлиста, библиотеки, блока, раздела «Источники» —
+   появляются и уходят переходом медиапула (settings.poolTrIn / poolTrOut, tools.js poolTr), если у пункта или слайда нет своего.
+   «Общий» в меню медиапула — null: дальше общий переход строки под лентой */
+const MEDIA_K = { image: 1, video: 1, live: 1 };
+const isMediaSlide = (slide) => !!(slide && MEDIA_K[slide.k]);
+function mediaTr(item, slide) {
+  return ownTransition(item, slide) || (isMediaSlide(slide) && typeof poolTr === 'function' ? poolTr('In') : null);
+}
+// После present: очистят слой — уйдёт исчезанием медиапула (clearLayer берёт x.trOut)
+function mediaTrOut(id, item, slide) {
+  if (id && layerOn[id] && isMediaSlide(slide) && !ownTransition(item, slide) && typeof poolTr === 'function') layerOn[id].trOut = poolTr('Out');
+}
+
 // layer — слой вручную (id); без него — сам по виду содержимого; trOwn — свой переход (ownTransition)
 function present(build, label, instant, layer, trOwn) {
   if (!instant) peekClose(); // вывели на экран — «Предпросмотр» снова показывает экран
@@ -1309,7 +1356,11 @@ function livePush() {
 
 // Настройки поменялись — пересобрать слои (кроме живых источников: их не перезапускаем)
 function refreshLive() {
-  for (const [id, x] of Object.entries(layerOn)) if (x.content.type !== 'live') present(x.build, x.label, true, id);
+  for (const [id, x] of Object.entries(layerOn)) {
+    if (x.content.type === 'live') continue;
+    present(x.build, x.label, true, id);
+    if (x.trOut && layerOn[id]) layerOn[id].trOut = x.trOut; // своё исчезание (медиапул) остаётся
+  }
 }
 
 // Очистить один слой; остальные не трогаются
@@ -1317,7 +1368,7 @@ function clearLayer(id, instant) {
   const x = layerOn[id];
   if (!x) return;
   delete layerOn[id];
-  const tr = instant ? { type: 'none', ms: 0 } : transition();
+  const tr = instant ? { type: 'none', ms: 0 } : x.trOut || transition(); // trOut — своё исчезание (медиапул, tools.js: poolTr)
   window.api.clear({ transition: tr, layer: id });
   Scene.clear(prevStage, tr, id);
   Compose.progClear(tr, id);
@@ -1334,6 +1385,15 @@ function clearLayer(id, instant) {
 
 // «Очистить все слои»
 function clearScreen() {
+  // Слои со своим исчезанием (медиапул) уходят им, остальные — общим переходом
+  // Есть такие — очищаем по слою: общая очистка всех слоёв оборвала бы их исчезание
+  if (Object.values(layerOn).some((x) => x.trOut)) {
+    Object.keys(layerOn).forEach((id) => clearLayer(id));
+    live = -1; bShown = null; plShown = null;
+    for (const k of Object.keys(ovShown)) delete ovShown[k];
+    if (typeof updatePlaylistLive === 'function') updatePlaylistLive();
+    return;
+  }
   const ids = Object.keys(layerOn);
   for (const id of ids) delete layerOn[id];
   live = -1; bShown = null; plShown = null;
@@ -1489,8 +1549,6 @@ function setScale(v) {
   applyScale();
 }
 $('scaleRange').addEventListener('input', (e) => setScale(Number(e.target.value)));
-$('scaleMinus').addEventListener('click', () => setScale(Number($('scaleRange').value) - 30));
-$('scalePlus').addEventListener('click', () => setScale(Number($('scaleRange').value) + 30));
 // Ctrl + колёсико над слайдами — крупнее/мельче
 ['verses', 'svcFeed', 'grid'].forEach((id) => $(id).addEventListener('wheel', (e) => {
   if (!e.ctrlKey) return;
@@ -1534,6 +1592,22 @@ function showNotice(text, isError, isProgress) {
   Notify.show({ kind, text, src: 'notice' });
 }
 window.api.onStatus((text) => showNotice(text, false, true));
+
+// Видео или музыка слайда не открывается (файл повреждён, формат не поддерживается) — в зале чёрный экран или тишина.
+// Окно оператора держит те же файлы (предпросмотр, предзагрузка), его ошибку и показываем. Один файл — раз в 30 с
+const mediaFailAt = new Map();
+document.addEventListener('error', (e) => {
+  const v = e.target;
+  if (!v || (v.tagName !== 'VIDEO' && v.tagName !== 'AUDIO') || !v.error || v.error.code < 3) return;
+  const src = (v.getAttribute('src') || '').split('#')[0]; // #t=… — тот же файл
+  if (!/^file:/i.test(src)) return; // снятый src, blob:, data:, захват экрана — не файл
+  const now = Date.now();
+  if (now - (mediaFailAt.get(src) || 0) < 30000) return;
+  mediaFailAt.set(src, now);
+  let name = src;
+  try { name = decodeURIComponent(src.split(/[\\/]/).pop()); } catch { /* как есть */ }
+  showNotice(`Файл «${name}» не открывается — повреждён или формат не поддерживается. ${v.tagName === 'AUDIO' ? 'Звука не будет' : 'В зале будет чёрный экран'}.`, true);
+}, true);
 
 /* ---------- Экран: фото, SVG, видео, слайды ---------- */
 
@@ -1639,7 +1713,9 @@ function showItem(i) {
   live = i;
   bShown = null;
   plShown = null;
-  present(() => ({ type: item.type, url: item.url, fit: item.fit || settings.fit, sound: settings.videoSound, loop: settings.videoLoop, style: styleOf('media', item) }), item.name);
+  const sl = { k: item.type }; // фото или видео — переход медиапула
+  const id = present(() => ({ type: item.type, url: item.url, fit: item.fit || settings.fit, sound: settings.videoSound, loop: settings.videoLoop, style: styleOf('media', item) }), item.name, false, undefined, mediaTr(null, sl));
+  mediaTrOut(id, null, sl);
 }
 
 function nextMedia() { showItem(live < 0 ? 0 : Math.min(live + 1, media.length - 1)); }
@@ -2693,8 +2769,41 @@ $('bsetPrev').addEventListener('click', () => { if (bsetAt() >= 0) bibleStep(-1)
 $('bsetNext').addEventListener('click', () => { if (bsetAt() >= 0) bibleStep(1); else if (bSet) bsetShow(0); });
 $('bsetClose').addEventListener('click', () => { bSet = null; renderBset(); });
 
+// «Рим 8:28,31», «Ин 3:16-4:2» (Bible.parseRefExt) → стихи открытого перевода: { bi, keys, parts: [{ ci, v1, v2 }] } или { error }
+function refExtKeys(x) {
+  const bi = Bible.findBook(bible, x.token);
+  if (bi < 0) return { error: `Книга «${x.token}» не найдена в этом переводе` };
+  const book = bible.books[bi];
+  const keys = [];
+  const parts = [];
+  for (const p of x.parts) {
+    for (let c = p.c1; c <= p.c2; c++) {
+      const chapter = book.chapters[c - 1];
+      if (!chapter || !chapter.length) return { error: `В книге «${book.name}» нет главы ${c}` };
+      const a = c === p.c1 ? p.v1 : 1;
+      const b = Math.min(c === p.c2 ? p.v2 : chapter.length, chapter.length);
+      if (!chapter[a - 1]) return { error: `В главе ${c} нет стиха ${a}` };
+      parts.push({ ci: c - 1, v1: a, v2: b });
+      for (let v = a; v <= b; v++) { const k = vkey(bi, c - 1, v); if (!keys.includes(k)) keys.push(k); }
+    }
+  }
+  return { bi, keys, parts };
+}
+
 function goRef() {
   if (!bible) return;
+  const ext = Bible.parseRefExt($('refInput').value);
+  if (ext) {
+    const x = refExtKeys(ext);
+    if (x.error) { showNotice(x.error, true); return; }
+    showNotice('');
+    const p0 = x.parts[0];
+    openChapter(x.bi, p0.ci);
+    anchor = { pane: 'main', bi: x.bi, ci: p0.ci, v: p0.v1 };
+    showKeys(x.keys);
+    scrollToVerse(p0.v1);
+    return;
+  }
   const r = oneChapterFix(Bible.parseRef($('refInput').value));
   if (!r) { showNotice('Не удалось понять место. Пример: Ин 3:16 или 1 Кор 13:4-7', true); return; }
   const bi = Bible.findBook(bible, r.token);
@@ -2714,6 +2823,8 @@ function goRef() {
 // Пока печатают «Ин 3:16», сразу открываем главу и подсвечиваем стихи; на экран — по Enter
 function previewRef() {
   if (!bible || isRefList($('refInput').value)) return; // список мест — по Enter откроется окно (tools.js: refEnter)
+  const ext = Bible.parseRefExt($('refInput').value);
+  if (ext) { const x = refExtKeys(ext); if (!x.error && (x.bi !== bBi || x.parts[0].ci !== bCi)) openChapter(x.bi, x.parts[0].ci); if (!x.error) scrollToVerse(x.parts[0].v1); return; }
   const r = oneChapterFix(Bible.parseRef($('refInput').value));
   if (!r) return;
   const bi = Bible.findBook(bible, r.token);

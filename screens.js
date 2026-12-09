@@ -80,7 +80,16 @@ const SC_QKINDS = [['song', 'Песни'], ['bible', 'Библия'], ['custom',
 
 let scSel = { kind: 'screen', id: 'main' }; // что открыто: экран ('screen'), сцена ('scene') или макет ('layout')
 let scIt = null;      // id выделенного элемента макета
-let scLive = {};      // применённые макеты: id → копия (на выходы идёт она)
+let scLive = {};      // применённые макеты: id → копия (на выходы идёт она) — это lib.scenesLive (scLiveBind)
+// Применённые копии лежат в библиотеке (как lib.themesLive у тем): в удалённом режиме оба окна (компьютер A и
+// управляющий им B или планшет) шлют выходам одно и то же. Раньше копия жила только в памяти окна — «Применить»
+// на планшете уходило на выходы, а окно A при следующей своей отправке возвращало старый макет (07.12.2026)
+function scLiveBind() {
+  if (!lib) return scLive;
+  if (!lib.scenesLive || typeof lib.scenesLive !== 'object' || Array.isArray(lib.scenesLive)) lib.scenesLive = {};
+  scLive = lib.scenesLive;
+  return scLive;
+}
 let scOpenOuts = [];  // открытые окна выходов (main.js): [{ key, screen, kind }]
 let scTabOn = false;
 let scH = null;       // что смонтировано в холсте: { kind: 'screen' (экран или сцена 'scene:id') | 'scene' (редактор макета), id, h }
@@ -191,8 +200,11 @@ function scInit() {
     for (const s of lib.screens) s.enabled = false;
     for (const sc of lib.scenes) sc.on = false;
   }
-  scLive = {};
-  for (const l of scPresets()) scLive[l.id] = scClone(l); // что было при запуске — то и на выходах
+  scLiveBind();
+  // Применённые копии — из библиотеки; у макета без копии (первый запуск с этой версией) — сам макет
+  const ids = new Set(scPresets().map((l) => l.id));
+  for (const l of scPresets()) if (!scLive[l.id]) scLive[l.id] = scClone(l);
+  for (const id of Object.keys(scLive)) if (!ids.has(id)) delete scLive[id];
   if (typeof dispFix === 'function') dispFix(); // мониторы выходов — на подключённые сейчас (renderer.js)
   scSend();
   if (window.api.screensState) window.api.screensState().then((st) => { scOpenOuts = st || []; scRenderLists(); }, () => {});
@@ -220,6 +232,7 @@ function scLook(s) {
   return { ...THEME_DEFAULTS, ...Themes.style(t), showTranslation: settings.showTr, refShort: settings.refShort, bible: bibleLook(), tpl: s.themeTpl || undefined };
 }
 function scConfig() {
+  scLiveBind();
   const main = scMainSize();
   const scenes = {}; // макеты для compose.js: применённые копии
   for (const l of scPresets()) scenes[l.id] = scLive[l.id] || l;
@@ -258,6 +271,7 @@ function scSend() {
   scSendT = setTimeout(() => window.api.screensConfig && window.api.screensConfig(scConfig()), 40);
   if (typeof prevScreenSync === 'function') prevScreenSync(); // экран в «Предпросмотре» (renderer.js)
   if (typeof outGroupsSync === 'function') outGroupsSync(); // галочки «Зал» и «Сцена» над «Предпросмотром» (renderer.js)
+  if (typeof wpSyncStage === 'function') wpSyncStage(); // удалённый режим: временный макет сцены (scAuto) — другому окну (wpsync.js)
 }
 
 // Текущий и следующий слайд и данные инфоблоков — собирает stage.js (stSend)
@@ -265,6 +279,7 @@ let scStageT = 0;
 function scStage() { clearTimeout(scStageT); scStageT = setTimeout(() => { if (lib && typeof stSend === 'function') stSend(); }, 0); }
 
 function scAfterUndo() {
+  scLiveBind();
   if (!Array.isArray(lib.screens) || !lib.screens.some((s) => s.id === 'main')) scInitKeepLive();
   if (!Array.isArray(lib.scenes)) lib.scenes = [];
   if (scSel.kind === 'screen' && !scScreen(scSel.id)) scSel = { kind: 'screen', id: 'main' };
@@ -380,7 +395,7 @@ function scRenderPresets() {
     const row = scEl('div', 'sc-row' + (scSel.kind === 'layout' && scSel.id === p.id ? ' sel' : ''));
     const nm = scEl('div', 'nm', p.name || 'Макет');
     const users = scUsers(p);
-    nm.append(scEl('small', '', `${p.w || 1920}×${p.h || 1080} · ${(p.items || []).length} эл.` + (users.length ? ' · в сценах: ' + users.map((x) => x.name).join(', ') : '')));
+    nm.append(scEl('small', '', `${p.w || 1920}×${p.h || 1080} · ${(p.items || []).length} эл.` + (users.length ? ' · в сценах: ' + users.map((x) => `«${x.name}»`).join(', ') : '')));
     row.append(Icons.el('presets'), nm);
     if (scDirty(p)) { const d = scEl('span', 'dirty', 'изменён'); d.title = 'Есть неприменённые правки — «Применить» (Ctrl+Enter)'; row.append(d); }
     row.title = 'Щелчок — править макет. Правая кнопка — поставить в сцену и другое';
@@ -627,6 +642,7 @@ const scSub = (obj, key, sub, v) => { obj[key] = { ...(obj[key] || {}), [sub]: v
 function scApply(l = scCurScene()) {
   if (!l) return;
   scLive[l.id] = scClone(l);
+  saveLib(); // копия — в библиотеке: дойдёт и до другого окна (удалённый режим)
   scSend();
   scRenderLists();
   scRenderBar();

@@ -7,22 +7,30 @@
 const SongImport = (() => {
   // Обозначение части в другой программе → наше название (без номера) и номер
   const TYPES = [
-    [/^(pre-?chorus|pre|предприпев|p)$/i, 'Предприпев'],
-    [/^(verse|vers|strophe|couplet|куплет|v)$/i, 'Куплет'],
-    [/^(chorus|refrain|припев|c)$/i, 'Припев'],
-    [/^(bridge|бридж|мост|b)$/i, 'Бридж'],
-    [/^(intro|вступление|i)$/i, 'Вступление'],
-    [/^(ending|outro|end|coda|концовка|окончание|завершение|e)$/i, 'Завершение'],
-    [/^(interlude|instrumental|проигрыш)$/i, 'Проигрыш'],
+    [/^(pre-?chorus|pre|предприпев|eelrefrään|p)$/i, 'Предприпев'],
+    [/^(verse|vers|strophe|couplet|куплет|salm|v)$/i, 'Куплет'],
+    [/^(chorus|refrain|припев|refrään|c)$/i, 'Припев'],
+    [/^(bridge|бридж|мост|sild|b)$/i, 'Бридж'],
+    [/^(intro|вступление|sissejuhatus|i)$/i, 'Вступление'],
+    [/^(ending|outro|end|coda|концовка|окончание|завершение|lõpetus|lõpp|e)$/i, 'Завершение'],
+    [/^(interlude|instrumental|проигрыш|vahemäng)$/i, 'Проигрыш'],
     [/^(tag|тег|t)$/i, 'Тег'],
     [/^(other|часть|o)$/i, 'Часть'],
   ];
   function labelOf(raw) {
-    const m = String(raw || '').trim().replace(/[:.]$/, '').match(/^([A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё -]*?)\s*(\d+)?$/);
+    const m = String(raw || '').trim().replace(/[:.]$/, '').match(/^([A-Za-zÀ-žА-Яа-яЁё][A-Za-zÀ-žА-Яа-яЁё -]*?)\s*(\d+)?$/);
     if (!m) return null;
     const t = TYPES.find(([re]) => re.test(m[1].trim()));
     if (!t) return null;
     return { type: t[1], n: m[2] ? Number(m[2]) : 0 };
+  }
+  // Метка части по-английски или по-эстонски («Verse 1», «Refrään») → наше название («Куплет 1», «Припев»).
+  // Русские метки и однобуквенные («C» — это может быть аккорд) не трогаем; не узнали — null
+  function normLabel(raw) {
+    const s = String(raw || '').trim();
+    if (/[А-Яа-яЁё]/.test(s) || !/[A-Za-zÀ-ž]{2}/.test(s)) return null;
+    const lb = labelOf(s);
+    return lb ? lb.type + (lb.n ? ' ' + lb.n : '') : null;
   }
 
   // Части по порядку исполнения → текст песни. blocks: [{ id, type, n, slides: [текст] }], order — id по порядку (может быть пусто)
@@ -374,5 +382,5 @@ const SongImport = (() => {
     return null;
   }
 
-  return { read, rtfToText, labelOf };
+  return { read, rtfToText, labelOf, normLabel };
 })();

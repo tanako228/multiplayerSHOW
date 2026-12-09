@@ -810,7 +810,7 @@ function mpAiRow(m, p) {
   const row = mpEl('div', 'mp-outrow mp-ai');
   const ask = mpBtn('Промпт для ИИ', p ? `Скопировать задание для нейросети (ChatGPT, Claude и др.) про «${p.name}» — вставьте его в чат` : `Скопировать задание: все места для карты «${m.name}» — вставьте в чат нейросети`, () => mpAiCopy(m, p, ask), 'copy');
   const put = mpBtn('Вставить ответ', 'Вставить ответ нейросети (JSON) — поля заполнятся сами', () => mpAiOpen(m, p), 'import');
-  row.append(ask, put);
+  row.append(AiPrompt.select(), ask, put);
   return row;
 }
 
@@ -1336,12 +1336,13 @@ $('mpStReplay').addEventListener('click', mpStudioReplay);
 $('mpStOut').addEventListener('click', () => { if (mpStL && mpStL._mpC) mpShow(mpStL._mpC.tgt); });
 $('mpStClose').addEventListener('click', () => mpStudio(false));
 
-/* ----- Нейросеть: промпт (mapsai.js ← prompts/PROMPT-MAPS.md) и ответ — JSON в окне #mpAiDlg.
+/* ----- Нейросеть: промпт (mapsai.js ← prompts/PROMPT-MAPS.md; язык — AiPrompt, по умолчанию английский) и ответ — JSON в окне #mpAiDlg.
    Для точки — её карточка; для карты — все места по теме карты (новые точки ставятся по координатам, если на карте
    есть две-три точки с координатами, поставленные вручную; иначе — в кучку в центре, с меткой auto) ----- */
 let mpAiFor = null; // { map, pt } — куда вставлять ответ (pt нет — список мест для карты)
 async function mpAiCopy(m, p, btn) {
-  const text = p ? MapsAI.prompt('pt', p.name, m.name) : MapsAI.prompt('list', m.name);
+  const l = AiPrompt.lang(); // язык задания: по умолчанию английский
+  const text = p ? MapsAI.prompt('pt', p.name, m.name, l) : MapsAI.prompt('list', m.name, '', l);
   let ok = true;
   try { await navigator.clipboard.writeText(text); } catch { ok = false; }
   if (!ok) { showNotice('Не удалось скопировать промпт в буфер обмена', true); return; }

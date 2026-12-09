@@ -439,6 +439,32 @@ const Bible = (() => {
     return { token: m[1].trim(), ch: m[2] ? +m[2] : 1, v1, v2: m[4] ? Math.max(+m[4], v1) : v1 };
   }
 
+  // Несколько кусков одной книги: «Рим 8:28,31», «Рим 8:28-30, 35», «Ин 3:16-4:2», «Ин 3:16-18, 4:1».
+  // Только если есть «глава:стих» и запятая после него или диапазон через главу; «Ин 3,16» и «Ин 3:16-18» — это parseRef.
+  // → { token, parts: [{ c1, v1, c2, v2 }] } или null
+  function parseRefExt(input) {
+    const s = String(input).trim().replace(/[–—]/g, '-');
+    const m = s.match(/^([1-3]?[\s.\-]*[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё\s.\-]*?)[\s.]*(\d+\s*:\s*\d[\d\s:,\-]*)$/);
+    if (!m) return null;
+    const body = m[2].trim();
+    const cross = /-\s*\d+\s*:/.test(body);
+    if (!cross && !/:\s*\d+[^,]*,/.test(body)) return null;
+    const parts = [];
+    let cur = 0;
+    for (const seg of body.split(',')) {
+      const g = seg.trim().match(/^(?:(\d+)\s*:\s*)?(\d+)(?:\s*-\s*(?:(\d+)\s*:\s*)?(\d+))?$/);
+      if (!g || (!g[1] && !cur)) return null;
+      const c1 = g[1] ? +g[1] : cur;
+      const v1 = +g[2];
+      const c2 = g[3] ? +g[3] : c1;
+      const v2 = g[4] ? +g[4] : v1;
+      if (!c1 || !v1 || c2 < c1 || (c2 === c1 && v2 < v1)) return null;
+      parts.push({ c1, v1, c2, v2 });
+      cur = c2;
+    }
+    return parts.length ? { token: m[1].trim(), parts } : null;
+  }
+
   // Находит номер книги в переводе по тексту, который ввёл пользователь
   function findBook(bible, token) {
     const k = key(token);
@@ -507,5 +533,5 @@ const Bible = (() => {
     return 'Текст';
   }
 
-  return { parse, parseRef, findBook, search, highlightRegex, canonName, fromRows, formatOf, shortBook, shortRef };
+  return { parse, parseRef, parseRefExt, findBook, search, highlightRegex, canonName, fromRows, formatOf, shortBook, shortRef };
 })();

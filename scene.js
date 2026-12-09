@@ -320,6 +320,16 @@ const Scene = (() => {
     });
   }
 
+  /* Экран или окно компьютера: сначала спросить main.js, есть ли он сейчас. Захват по несуществующему id роняет весь Electron
+     (Chromium 130, FATAL) — монитор отключили, окно закрыли, плейлист с другого компьютера. Нет — отказ (надпись в buildLive);
+     id сменился (монитор переподключили) — main.js отдаёт новый по номеру экрана или названию окна */
+  function screenStream(src) {
+    return api.srcAlive(src.id, src.label).then((id) => {
+      if (!id) throw Object.assign(new Error('экран не найден'), { gone: true });
+      return navigator.mediaDevices.getUserMedia(LIVE.screen({ id }));
+    });
+  }
+
   const streams = new Map(); // ключ → { p: Promise<MediaStream>, users: Set<элемент> }
   const liveKey = (src) => src.type + ':' + (src.id || '');
 
@@ -328,7 +338,8 @@ const Scene = (() => {
     let e = streams.get(key);
     if (!e) {
       const make = LIVE[src.type];
-      const p = make === 'open' ? ndiStream(src) : make === 'cast' ? castStream(src) : make && navigator.mediaDevices
+      const p = make === 'open' ? ndiStream(src) : make === 'cast' ? castStream(src) : src.type === 'screen' && api && api.srcAlive ? screenStream(src)
+        : make && navigator.mediaDevices
         ? navigator.mediaDevices.getUserMedia(make(src)).then((st) => {
           if (src.type === 'system') st.getVideoTracks().forEach((t) => { t.stop(); st.removeTrack(t); });
           return st;
@@ -370,6 +381,8 @@ const Scene = (() => {
     v.style.objectFit = ['cover', 'fill', 'none'].includes(c.fit) ? c.fit : 'contain';
     layer.append(v);
     layer._born = Date.now();
+    layer.dataset.src = src.type; // экран/окно без сигнала — повтор по таймеру (ниже, после buildLive)
+    layer._src = src;
     // Устройство отключили или его нет — надпись; подключат снова — картинка вернётся сама (devicechange)
     const name = src.label || 'Источник';
     const lost = (p, text) => {
@@ -395,7 +408,9 @@ const Scene = (() => {
           if (!st._ndiLive) msg(`NDI «${name}» — нет сигнала, ждём`);
         };
         if (st._close) { st.addEventListener('ndistate', ndiState); ndiState(); }
-      }, () => lost(p, src.type === 'cast' ? `«${name}» — ждём: на телефоне «Повтор экрана» → MP SHOW` : `«${name}» не найден — подключите устройство`));
+      }, () => lost(p, src.type === 'cast' ? `«${name}» — ждём: на телефоне «Повтор экрана» → MP SHOW`
+        : src.type === 'screen' ? (String(src.id).startsWith('window:') ? `Окно «${name}» закрыто — откройте его или выберите заново в «Источниках»` : `«${name}» не найден — подключите монитор или выберите экран заново в «Источниках»`)
+        : `«${name}» не найден — подключите устройство`));
     };
     layer._retry();
     return layer;
@@ -405,6 +420,14 @@ const Scene = (() => {
       document.querySelectorAll('.layer.live.lost').forEach((l) => l._retry && l._retry());
     }, 800));
   }
+  // Мониторы и окна devicechange не объявляют: пропавший экран или окно — проверять раз в 4 с, вернулся — картинка сама
+  setInterval(() => {
+    if (!api || !api.srcAlive) return;
+    // сначала тихо спросить — надпись не мигает, пока экрана нет
+    document.querySelectorAll('.layer.live.lost[data-src="screen"]').forEach((l) => {
+      if (l._src) api.srcAlive(l._src.id, l._src.label).then((id) => { if (id && l.isConnected && l._retry) l._retry(); }, () => {});
+    });
+  }, 4000);
 
   function buildText(c) {
     const st = c.style || {};
@@ -1658,6 +1681,113 @@ const Scene = (() => {
     });
   }
 
+  /* ----- Видео вместе на всех экранах -----
+     Экран включили или переключили посреди видео (сцена, «Сцена» по макросу, новое окно вывода): его видео не начинается
+     с начала, а встаёт туда же, где это видео идёт сейчас — в этом окне или в другом (main.js: video:clock).
+     Только при таком «подключении» (tr.catchUp), а не при показе слайда — новый показ видео идёт с начала, как и раньше */
+  /* Образец времени видео — окно зала, а без него «Предпросмотр» окна оператора (setMaster(prevStage)): оттуда звук
+     и проигрыватель. masterEl — где в этом окне лежат образцы (null — всё окно). Остальные копии видео — «ведомые» */
+  let masterEl = null;
+  const setMaster = (el) => { masterEl = el || null; };
+  const inMaster = (v) => !masterEl || masterEl.contains(v);
+  const followable = (v) => v.src && !v.srcObject && v.autoplay && !v.closest('.gone');
+  const videosOf = (src) => { const want = absUrl(src); return [...document.querySelectorAll('video')].filter((v) => v.src === want && followable(v)); };
+  // Сколько длится перемотка этого файла (тяжёлое видео перематывается до секунды-двух) — встаём с упреждением
+  const seekLag = new Map(); // src → секунды
+  const lagOf = (v) => seekLag.get(v.src) || 0.25;
+  function seekAhead(v, t, playing) {
+    const d = v.duration > 0 ? v.duration : 0;
+    let to = t + (playing ? lagOf(v) : 0);
+    if (d) to = v.loop ? to % d : Math.min(to, d);
+    const t0 = performance.now();
+    v.addEventListener('seeked', () => {
+      const ms = performance.now() - t0;
+      const old = seekLag.get(v.src);
+      const now = Math.max(0.03, Math.min(3, ms / 1000));
+      seekLag.set(v.src, old ? old * 0.5 + now * 0.5 : now);
+    }, { once: true });
+    try { v.currentTime = to; } catch { /* ещё не готово */ }
+  }
+  function videoAt(src, onlyMaster) {
+    const want = absUrl(src);
+    for (const v of document.querySelectorAll('video')) {
+      if (v._catch || v.srcObject || v.src !== want || v.readyState < 1 || !(v.currentTime > 0)) continue;
+      if (v.closest('.gone') || (onlyMaster && !inMaster(v))) continue;
+      return { t: v.currentTime, paused: v.paused, at: Date.now() };
+    }
+    return null;
+  }
+  const expected = (r, now) => r.t + (r.paused ? 0 : (now - r.at) / 1000);
+  function seekTo(v, r) {
+    const go = () => { try { seekAhead(v, expected(r, Date.now()), !r.paused); if (r.paused) v.pause(); } catch { /* идёт с начала */ } };
+    if (v.readyState >= 1) go(); else v.addEventListener('loadedmetadata', go, { once: true });
+  }
+  // Экран подключился посреди показа (tr.catchUp): сразу встать на место образца, дальше доведёт followTick
+  function catchUp(root) {
+    const vids = root.tagName === 'VIDEO' ? [root] : [...root.querySelectorAll('video')];
+    vids.forEach((v) => {
+      if (v.srcObject || !v.src || !v.autoplay) return;
+      v._catch = true; // пока догоняет — другим не образец
+      const local = videoAt(v.src, true) || videoAt(v.src);
+      const done = () => { v._catch = false; followNow(); };
+      if (local) { seekTo(v, local); done(); return; }
+      if (typeof window === 'undefined' || !window.api || !window.api.videoClock) { done(); return; }
+      window.api.videoClock(v.src).then((r) => { if (r && v.isConnected) seekTo(v, r); }).catch(() => {}).finally(done);
+    });
+  }
+  const vTimes = (srcs) => {
+    const out = {};
+    (Array.isArray(srcs) ? srcs : []).forEach((src) => { const r = videoAt(src, true); if (r) out[src] = r; });
+    return out;
+  };
+
+  /* Постоянная подстройка ведомых к образцу (main.js: video:clock, mode 'follow'): пауза и пуск как у образца,
+     малая разница — скоростью (до ±50 %, полсекунды догоняется за секунду), больше 0,4 с — перемоткой с упреждением */
+  let fT = 0;
+  let fBusy = false;
+  const fNext = (ms) => { clearTimeout(fT); fT = setTimeout(followTick, ms); };
+  const followNow = () => { if (typeof window !== 'undefined' && window.api && window.api.videoClock) fNext(0); };
+  function relax(v) { if (v.playbackRate !== 1) v.playbackRate = 1; }
+  async function followTick() {
+    if (fBusy) return fNext(100);
+    const vids = [...document.querySelectorAll('video')].filter(followable);
+    if (!vids.length) return fNext(1000);
+    fBusy = true;
+    let r = null;
+    try { r = await window.api.videoClock([...new Set(vids.map((v) => v.src))], 'follow'); } catch { r = null; } finally { fBusy = false; }
+    let map = r && r.map;
+    let followers = vids;
+    if (r && r.self) { // образец — в этом окне: ведомые — всё, что вне него
+      followers = masterEl ? vids.filter((v) => !inMaster(v)) : [];
+      map = followers.length ? vTimes([...new Set(followers.map((v) => v.src))]) : null;
+    }
+    if (!map) { vids.forEach(relax); return fNext(1500); }
+    let fast = false;
+    const now = Date.now();
+    for (const v of followers) {
+      const ref = map[v.src];
+      if (!ref || !v.isConnected || v.readyState < 1) { relax(v); continue; }
+      if (v.seeking) { fast = true; continue; }
+      const d = v.duration > 0 ? v.duration : 0;
+      let exp = expected(ref, now);
+      if (d) exp = v.loop ? exp % d : Math.min(exp, d);
+      if (ref.paused) {
+        relax(v);
+        if (!v.paused) v.pause();
+        if (Math.abs(exp - v.currentTime) > 0.05) seekAhead(v, exp, false);
+        continue;
+      }
+      if (v.paused && !v.ended) { v.play().catch(() => {}); fast = true; }
+      let diff = exp - v.currentTime;
+      if (v.loop && d) diff = ((diff % d) + d * 1.5) % d - d / 2; // по кругу: ближайший путь через конец
+      if (Math.abs(diff) > 0.4) { relax(v); seekAhead(v, exp, true); fast = true; }
+      else if (Math.abs(diff) > 0.025) { v.playbackRate = 1 + Math.max(-0.5, Math.min(0.5, diff * 1.6)); fast = true; }
+      else relax(v);
+    }
+    fNext(fast ? 120 : 600);
+  }
+  if (typeof window !== 'undefined' && window.api && window.api.videoClock) fNext(1000);
+
   // layerId — в какой слой; без него — как раньше, одна картинка на всю сцену (редактор, окошки источников)
   // Облегчённая сцена (stage._lite): её не видно (запасной «Предпросмотр» оператора под экраном «Основной») —
   // текст не подгоняется, беззвучные видео шаблонов и видеофоны не грузятся. Видеофайл слайда и звук — как обычно
@@ -1707,6 +1837,7 @@ const Scene = (() => {
       });
     }
     adoptPre(layer); // видео, загруженное заранее (preload), — вместо нового: стартует без ожидания
+    if (tr.catchUp) catchUp(layer); // экран подключился посреди показа — видео туда же, где идёт на других экранах
     fitLayer(layer);
     // Подогнали сейчас — ResizeObserver при первом срабатывании не подгоняет второй раз
     if (!layer._lite && layer.clientHeight) { layer._fitH = layer.clientHeight; layer._fitW = layer.clientWidth; }
@@ -1742,18 +1873,23 @@ const Scene = (() => {
   }
 
   // layerId — очистить только этот слой; без него — всё
+  const exitFrames = (d) => d.out || [...d.in].reverse().map((f) => (f.offset != null ? { ...f, offset: 1 - f.offset } : f));
   function clear(stage, tr, layerId) {
     const ms = !tr || tr.type === 'none' ? 0 : Math.max(0, Number(tr.ms) || 0);
     const boxes = layerId ? [stage.querySelector(`:scope > .slot[data-layer="${layerId}"]`)].filter(Boolean)
       : [stage, ...stage.querySelectorAll(':scope > .slot')];
     boxes.flatMap(layers).forEach((n) => {
+      if (ms && n.classList.contains('gone')) return; // уже уходит своим переходом (слой очищен отдельно)
       // Объекты шаблона с анимацией исчезновения — сначала она, потом слой уходит
       const out = n.classList.contains('leaving') || n.classList.contains('gone') ? 0 : outTime(n);
       n.classList.add('gone');
       fadeOutSound(n, out || ms);
       if (out) { playOut(n); setTimeout(() => dispose(n), out); return; }
       if (!ms) return dispose(n);
-      const a = n.animate([{ opacity: opNow(n) }, { opacity: 0 }], { duration: ms, fill: 'forwards' }); // от текущей яркости: посреди наплыва не вспыхивает
+      // tr.exit — свой переход исчезания (медиапул: «Переходы медиапула»): кадры ухода эффекта, а нет их — вход наоборот
+      const d = tr.exit && TRD[tr.type];
+      const a = d ? n.animate(exitFrames(d), { duration: ms, easing: d.ease || 'ease-in', fill: 'forwards' })
+        : n.animate([{ opacity: opNow(n) }, { opacity: 0 }], { duration: ms, fill: 'forwards' }); // от текущей яркости: посреди наплыва не вспыхивает
       a.onfinish = () => dispose(n);
     });
   }
@@ -1905,5 +2041,5 @@ const Scene = (() => {
     for (const el of stage.querySelectorAll(':scope > .slot, :scope > .layer, :scope > svg.ink')) viewOn(stage, el, Math.max(0, Number(ms) || 0));
   }
 
-  return { TRANS, animIn, animOut, animSwap, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
+  return { TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
 })();

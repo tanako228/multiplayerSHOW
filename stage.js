@@ -268,10 +268,14 @@ function stSend() {
   if (!lib || !lib.screens) return;
   const info = stCollect();
   stKindAuto(info.st);
+  if (typeof wpSyncStage === 'function') wpSyncStage(); // удалённый режим: таймеры, сообщения, макет — другому окну (wpsync.js)
   const j = JSON.stringify(info);
   if (j === stLast) return;
   stLast = j;
-  if (window.api.screensStage) window.api.screensStage(info);
+  // Управляющее окно (ноутбук B, планшет) сценам не шлёт: их ведёт окно A (у него те же таймеры и сообщения — wpsync.js).
+  // Иначе два окна перебивали бы друг друга, а время планшета (свои часы) сбивало таймеры
+  const client = !!(window.wpIsClient && window.wpIsClient());
+  if (window.api.screensStage && !client) window.api.screensStage(info);
   Compose.progInfo(info);
   stBtnPaint();
 }

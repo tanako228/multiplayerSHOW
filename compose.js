@@ -18,6 +18,8 @@ const Compose = (() => {
   // экран целиком — тексты песен и надписи макета остаются как есть), в окне оператора переводит i18n.js
   const L = (t) => (window.I18n && I18n.manual ? I18n.t(t) : t);
   const NONE = { type: 'none', ms: 0 };
+  // Блок или экран подключился посреди показа: без перехода, видео — туда же, где оно идёт сейчас (scene.js: catchUp)
+  const CATCH = { type: 'none', ms: 0, catchUp: true };
 
   const css = document.createElement('style');
   css.textContent = `
@@ -248,13 +250,17 @@ const Compose = (() => {
     }
     // Устройство звука видео: value = { id, label }; id у окон может отличаться — ищем ещё и по названию
     if (cmd === 'sink') { setSink(value || {}); return; }
-    for (const p of progs) {
-      const v = [...p.el.querySelectorAll('.layer:not(.live) > video.media')].pop();
-      if (!v) continue;
+    // Пуск, пауза, перемотка — всем копиям этого видео в окне: экранам, блокам сцены («Текущий слайд» и др.), предпросмотрам.
+    // Раньше команда шла только в последний видеослой экранов — видео в блоках сцены продолжало идти после паузы
+    const vids = new Set();
+    for (const p of progs) { const v = [...p.el.querySelectorAll('.layer:not(.live) > video.media')].pop(); if (v) vids.add(v); }
+    if (m.src) Scene.videosOf(m.src).forEach((v) => vids.add(v));
+    for (const v of vids) {
       if (cmd === 'play') v.play().catch(() => {});
       if (cmd === 'pause') v.pause();
       if (cmd === 'seek' && Number.isFinite(value)) v.currentTime = value;
     }
+    Scene.followNow(); // сверить со звуком зала сразу, не дожидаясь очередной проверки
   }
   // Сцена и инфоблоки (сценический экран): текущий и следующий слайд, «только для сцены» (only)
   // и данные блоков st: { cur, next: { text, label }, notes, opnote, plCur, plNext, i, n, chords: { cur, next },
@@ -279,7 +285,7 @@ const Compose = (() => {
     // «Далее: название следующей песни» вместо пустоты (endName)
     if (x.nm) { const nm = end && P.info.st.nextName ? (x.nmPre != null ? x.nmPre : L('Далее: ')) + P.info.st.nextName : ''; x.nm.textContent = nm; x.nm.style.display = nm ? '' : 'none'; }
     if (!c) { Scene.clear(x.el, instant ? NONE : { type: 'fade', ms: 200 }); return; }
-    Scene.show(x.el, { ...c, sound: false }, instant ? NONE : { type: 'fade', ms: 200 });
+    Scene.show(x.el, { ...c, sound: false }, instant ? CATCH : { type: 'fade', ms: 200 });
   }
 
   async function setSink(want) {
@@ -300,7 +306,7 @@ const Compose = (() => {
     el._baseVol = P.baseVol;
     if (P.sink != null) el._sink = P.sink;
     Scene.setLayers(el, progDefs(p));
-    for (const [id, c] of Object.entries(P.on)) if (allowed(p, id)) Scene.show(el, forP(p, c), NONE, id || undefined);
+    for (const [id, c] of Object.entries(P.on)) if (allowed(p, id)) Scene.show(el, forP(p, c), CATCH, id || undefined);
     p.inkFit = inkFits(p);
     if (p.inkFit && P.ink) setInk(el, P.ink, false);
     if (p.inkFit && P.view) Scene.setView(el, P.view, 0);
@@ -612,6 +618,7 @@ const Compose = (() => {
         v.play().catch(() => {});
         c.append(v);
         n._video = v;
+        Scene.catchUp(v); // макет включили посреди показа — его видео идёт вместе с тем же видео на других экранах
       }
     } else if (it.type === 'source') {
       n._W = 1920; n._H = 1080;

@@ -240,7 +240,8 @@ function srcShow(s) {
   live = -1;
   bShown = null;
   plShown = null;
-  present(() => Slides.content(slide, styleOf('media'), { fit: settings.fit }), s.label);
+  const id = present(() => Slides.content(slide, styleOf('media'), { fit: settings.fit }), s.label, false, undefined, mediaTr(null, slide)); // переход медиапула
+  mediaTrOut(id, null, slide);
 }
 
 // Источник — отдельной презентацией в плейлист/библиотеку x (перед пунктом beforeKey или в конец)

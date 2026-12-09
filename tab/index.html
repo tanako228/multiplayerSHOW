@@ -20,7 +20,11 @@
     <section class="card">
       <img class="logo" src="/tab/ui/brand/icon-256.png" alt="" width="72" height="72">
       <h1 data-t>Подключение к компьютеру</h1>
-      <p class="pc"><span data-t>Компьютер</span>: <b id="pcName">—</b></p>
+      <p class="pc" id="pcOne"><span data-t>Компьютер</span>: <b id="pcName">—</b></p>
+      <div id="pcBox" hidden>
+        <div class="pc-head"><span data-t>Каким компьютером управлять</span><button id="pcFind" class="pc-find" type="button" data-t>Обновить</button></div>
+        <div id="pcList" class="pc-list" role="listbox"></div>
+      </div>
       <label class="fld"><span data-t>Имя планшета</span><input id="nameIn" type="text" maxlength="40" autocomplete="off" spellcheck="false"></label>
       <div id="known" hidden>
         <p class="hint" data-t>Этот планшет уже знаком компьютеру — код не нужен.</p>

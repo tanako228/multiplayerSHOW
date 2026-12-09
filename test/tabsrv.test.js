@@ -22,7 +22,7 @@ test('tabsrv: окно программы со своим мостом, чужи
   try {
     const ui = await get(port, '/tab/ui/index.html');
     assert.strictEqual(ui.code, 200);
-    assert.ok(ui.body.indexOf('/tab/shim.js') < ui.body.indexOf('src="i18n.js"'), 'мост — первым скриптом');
+    assert.ok(ui.body.indexOf('src="../shim.js') >= 0 && ui.body.indexOf('../shim.js') < ui.body.indexOf('src="i18n.js"'), 'мост — первым скриптом, путь от окна (через дверь — тот же компьютер)');
     assert.ok(ui.body.includes('__preload.js'));
     assert.ok(!/img-src[^;]*file:/.test(ui.body), 'CSP окна — без file:');
     const pre = await get(port, '/tab/ui/__preload.js');

@@ -12,6 +12,8 @@
 
 const Songs = (() => {
   const MARK_RE = /^\[([^\]\n]+)\]$/;
+  // [Verse 1], [Salm 1] (ответ ИИ по английскому или эстонскому заданию) → [Куплет 1]; остальное как есть
+  const normPart = (x) => (typeof SongImport !== 'undefined' && SongImport.normLabel(x)) || x;
   const TITLE_RE = /^(?:@@|title\s*:)\s*(.+)$/i;
   const ARR_RE = /^(?:arrangement|аранжировка)\s*:\s*(.+?)\s*=\s*(.*)$/i;
   const GENRE_RE = /^(?:genre|жанр)\s*:\s*(.+)$/i;
@@ -223,9 +225,9 @@ const Songs = (() => {
         const c = l.trim().match(CCLI_RE);
         if (c) { ccli = c[1].trim(); return false; }
         const a = l.trim().match(ARR_RE);
-        if (a) arrangements.push({ id: Slides.newId(), name: a[1], order: a[2].split(a[2].includes('|') ? '|' : ',').map((x) => x.trim()).filter(Boolean) });
+        if (a) arrangements.push({ id: Slides.newId(), name: a[1], order: a[2].split(a[2].includes('|') ? '|' : ',').map((x) => x.trim()).filter(Boolean).map(normPart) });
         return !a;
-      });
+      }).map((l) => { const k = l.trim().match(MARK_RE); return k ? `[${normPart(k[1])}]` : l; });
       const body = lines.join('\n').replace(/^\s*\n/, '').trim();
       if (!body) continue;
       const tt = part.title !== null ? splitTitle(part.title) : null;
@@ -296,6 +298,29 @@ function partTypes() {
 const partColor = (label) => { const t = lib && label ? Songs.typeOf(label, partTypes()) : null; return t ? t.color : ''; };
 
 /* ===== Окно песни: текст с разметкой и аранжировки ===== */
+
+// «Куплет 1», «Припев:», «Chorus», «Verse 2» отдельной первой строкой строфы — обозначение части, а не слова на экране:
+// → [Куплет 1], [Припев]. Так же понимает импорт текстовых файлов (SongImport.labelOf); свои типы частей — по названию.
+// Однобуквенные («C», «V») не трогаем — это может быть аккорд или слово
+function songMarkHeads(text) {
+  const types = partTypes().map((t) => t && t.name).filter(Boolean);
+  const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+  let n = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i].trim();
+    if (!raw || /^\[.*\]$/.test(raw)) continue;
+    if (i > 0 && lines[i - 1].trim()) continue; // только первая строка строфы
+    const m = raw.replace(/\s*[:.]$/, '').match(/^([^\d\[\]]+?)\s*(\d+)?$/);
+    if (!m || m[1].trim().length < 3) continue;
+    const word = m[1].trim();
+    let name = types.find((t) => t.toLowerCase() === word.toLowerCase());
+    if (!name && typeof SongImport !== 'undefined') { const lb = SongImport.labelOf(word); if (lb) name = lb.type; }
+    if (!name) continue;
+    lines[i] = `[${name}${m[2] ? ' ' + m[2] : ''}]`;
+    n++;
+  }
+  return { text: lines.join('\n'), n };
+}
 
 let songEditing = null; // презентация, которую правим, или null для новой
 let songDraft = null;   // { arrangements, arr, number, sheets } — правки до «Сохранить»
@@ -611,7 +636,7 @@ function followRenames(oldText, newText, arrangements) {
 
 function songSave() {
   const name = $('songName').value.trim();
-  const text = $('songText').value.replace(/\s+$/, '');
+  const text = songMarkHeads($('songText').value).text.replace(/\s+$/, '');
   if (!name) { $('songName').focus(); return; }
   if (!Songs.parse(text).groups.size) { $('songText').focus(); return; }
   const song = { text, arrangements: songDraft.arrangements, arr: curArr() ? songDraft.arr : '' };
@@ -693,6 +718,22 @@ $('songSheetsAdd').addEventListener('click', async () => {
 });
 
 $('songText').addEventListener('input', updateSongView);
+// Вставили текст песни с сайта («Куплет 1:», «Припев») — обозначения частей сразу в скобки
+$('songText').addEventListener('paste', (e) => {
+  const t = e.clipboardData && e.clipboardData.getData('text/plain');
+  if (!t) return;
+  const ta = $('songText');
+  const before = ta.value.slice(0, ta.selectionStart);
+  // Вставка с начала строфы — первая строка вставки тоже может быть обозначением
+  const lead = !before || /\n\s*\n\s*$/.test(before) || /^\s*$/.test(before) ? '' : 'x\n';
+  const r = songMarkHeads(lead + t);
+  if (!r.n) return;
+  e.preventDefault();
+  const ins = lead ? r.text.slice(lead.length) : r.text;
+  // insertText — вставку можно отменить Ctrl+Z, как обычную
+  if (!document.execCommand('insertText', false, ins)) { ta.setRangeText(ins, ta.selectionStart, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input')); }
+  flashStatus(`Обозначения частей: ${r.n} — взяты в скобки`);
+});
 // Курсор перешёл в другую часть — подсветка за ним
 ['keyup', 'mouseup', 'focus', 'select'].forEach((ev) => $('songText').addEventListener(ev, paintSongText));
 $('songText').addEventListener('scroll', syncSongBack);

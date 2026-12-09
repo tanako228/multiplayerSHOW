@@ -751,7 +751,8 @@ function replayList() {
   if (screensCfg) out.push(['screen:config', screensCfg]);
   if (screenStage) out.push(['screen:stage', screenStage]);
   if (currentLayers) out.push(['output:layers', { defs: currentLayers }]);
-  for (const [layer, content] of Object.entries(current)) out.push(['output:show', { content, layer, transition: { type: 'none', ms: 0 } }]);
+  // catchUp: видео — с того места, где оно идёт в других окнах (scene.js), а не с начала
+  for (const [layer, content] of Object.entries(current)) out.push(['output:show', { content, layer, transition: { type: 'none', ms: 0, catchUp: true } }]);
   if (currentInk) out.push(['output:ink', currentInk]);
   if (currentView) out.push(['output:view', { view: currentView, ms: 0 }]);
   // Громкость и устройство звука видео — новому окну вывода тоже
@@ -1469,6 +1470,26 @@ app.whenReady().then(() => {
     return toOutputs('output:video', msg);
   });
 
+  /* Видео в новом окне или в только что включённом экране (сцена, «Сцена» по макросу) догоняет то же видео,
+     что уже идёт в других окнах (scene.js: catchUp/videoAt) — экраны идут вместе, а не с начала. Сначала окна вывода, потом окно оператора */
+  ipcMain.handle('video:clock', async (e, src, mode) => {
+    // 'follow' — постоянная подстройка (scene.js: followTick): образец только зал (output), список адресов → { map }
+    // Образец — окно зала, а если его нет (один монитор) — «Предпросмотр» окна оператора (оттуда звук и проигрыватель)
+    if (mode === 'follow') {
+      const m = output && !output.isDestroyed() ? output : control && !control.isDestroyed() ? control : null;
+      if (!m) return { none: true };
+      if (e.sender === m.webContents) return { self: true };
+      const code = `(typeof Scene !== 'undefined' && Scene.videoTimes) ? Scene.videoTimes(${JSON.stringify((Array.isArray(src) ? src : []).map(String))}) : null`;
+      const map = await Promise.race([m.webContents.executeJavaScript(code, false).catch(() => null), new Promise((ok) => setTimeout(() => ok(null), 400))]);
+      return map ? { map } : { none: true };
+    }
+    const code = `(typeof Scene !== 'undefined' && Scene.videoAt) ? Scene.videoAt(${JSON.stringify(String(src || ''))}) : null`;
+    const wins = [...outWins(), control].filter((w) => w && !w.isDestroyed() && w.webContents !== e.sender);
+    const ask = (w) => Promise.race([w.webContents.executeJavaScript(code, false).catch(() => null), new Promise((ok) => setTimeout(() => ok(null), 400))]);
+    const res = await Promise.all(wins.map(ask));
+    return res.find((r) => r && Number.isFinite(r.t)) || null;
+  });
+
   // opts.animFrom — с какой фигуры начинается новое (его выводят с анимацией прорисовки)
   ipcMain.handle('output:ink', (_e, shapes, opts) => {
     currentInk = Array.isArray(shapes) && shapes.length ? shapes : null;
@@ -1483,7 +1504,8 @@ app.whenReady().then(() => {
   });
 
   // Стоп-кадр: on — включить/отменить (null — только узнать), by — кто ('' — сама программа, 'op' — пульт на планшете)
-  ipcMain.handle('output:freeze', (_e, on, by) => (on == null ? frozen : freezeSet(on, by)));
+  // by: '' — окно этого компьютера; с управляющего ноутбука или планшета — 'wp' (окну A — сказать, кто включил)
+  ipcMain.handle('output:freeze', (_e, on, by) => (on == null ? frozen : freezeSet(on, by || (wp.fromPeer() ? 'wp' : ''))));
   ipcMain.handle('output:freezeSnap', (e, sid, fresh, alpha) => freezeSnap(e, sid, fresh, alpha));
   // «Предпросмотр» в окне оператора тоже замирает: снимок его места в окне (r — прямоугольник в CSS-пикселях)
   ipcMain.handle('output:freezePrev', async (e, r) => {
@@ -1760,7 +1782,7 @@ app.whenReady().then(() => {
     { id: 'files' },
     { id: 'themes', lib: ['themes', 'themesLive', 'themeFor', 'tplFor', 'extThemes'] },
     { id: 'macros', lib: ['macros', 'fileMacros'] },
-    { id: 'screens', lib: ['screens', 'scenes', 'scenePresets', 'timers', 'scBlocks', 'stMics', 'stEnd'], ls: ['cp.sceneEditor'] },
+    { id: 'screens', lib: ['screens', 'scenes', 'scenePresets', 'scenesLive', 'timers', 'scBlocks', 'stMics', 'stEnd'], ls: ['cp.sceneEditor'] },
     { id: 'bibles' },
     { id: 'bibleSet', lib: ['verseSplits'], set: ['bibleId', 'bSlots', 'vSplit', 'vMinFont', 'vMaxChars', 'vMaxParts', 'trShort', 'showTr', 'refShort', 'textFont', 'textScale', 'textColor', 'textBg'] },
     { id: 'bookmarks', ls: ['cp.bookmarks'] },
@@ -2461,6 +2483,35 @@ app.whenReady().then(() => {
     } catch { return []; }
   });
 
+  /* Есть ли сейчас экран или окно src (scene.js — перед захватом). Захват по несуществующему id роняет весь Electron
+     (Chromium 130: FATAL NOTREACHED) — например, в плейлисте сохранён «Экран 2», а монитор отключили или окно закрыли.
+     Ответ — id, который можно открыть: прежний; если его нет — тот же экран по номеру из подписи («Экран 2» — второй,
+     «Весь экран» — первый) или окно с тем же названием; '' — нет такого. Список — без миниатюр, общий на 1 с
+     (предпросмотр, окна вывода и миниатюры спрашивают почти разом) */
+  let srcList = null;
+  const srcNow = () => {
+    if (srcList && Date.now() - srcList.t < 1000) return srcList.p;
+    const p = desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
+    srcList = { t: Date.now(), p };
+    return p;
+  };
+  ipcMain.handle('sources:alive', async (_e, id, label) => {
+    id = String(id || '');
+    if (!/^(screen|window):/.test(id)) return '';
+    const list = await srcNow();
+    if (list.some((s) => s.id === id)) return id;
+    const name = String(label || '');
+    if (id.startsWith('window:')) {
+      const own = new Set(BrowserWindow.getAllWindows().map((w) => w.getMediaSourceId()));
+      const w = name && list.find((s) => s.id.startsWith('window:') && !own.has(s.id) && s.name === name);
+      return w ? w.id : '';
+    }
+    const screens = list.filter((s) => s.id.startsWith('screen:'));
+    const m = /(\d+)\s*$/.exec(name);
+    const s = m ? screens[Number(m[1]) - 1] : screens[0];
+    return s ? s.id : '';
+  });
+
   // NDI в локальной сети: источники объявляют себя через mDNS (_ndi._tcp.local) — спрашиваем и ждём ответов
   ipcMain.handle('sources:ndi', () => ndiFind(1500));
   // Есть NDI Runtime (NDI Tools) — поиск и показ через него (ndi.js); окну вывода — полное качество
@@ -2472,7 +2523,7 @@ app.whenReady().then(() => {
   // Токен DNS-провайдера — зашифрован Windows (safeStorage), без шифрования — только если его нет в системе
   team.setup(ipcMain, {
     dir: app.getPath('userData'), appDir: path.join(__dirname, 'app'), ips: rmIps, handler: rmHandle,
-    wpUpgrade: (req, sock, head) => wp.upgrade(req, sock, head), // планшет (tab/) по https
+    wpUpgrade: (req, sock, head) => tab.upgrade(req, sock, head) || wp.upgrade(req, sock, head), // планшет (tab/) по https; другой компьютер — через дверь
     name: () => devName(), // имя в списке компьютеров на телефоне (teampeers.js), как в удалённом управлении
     libFile: () => profiles.libFile(), ver: app.getVersion(), // файл открытого профиля (общие песни приходят через libSaved)
     want: () => rmWant(), http: () => ({ running: !!rmSrv && !!rmPort, port: rmPort, err: rmErr }),
@@ -3202,7 +3253,9 @@ function wpWatchSend(ch, d) {
 
 function wpSetup() {
   const isOp = () => !!control && !control.isDestroyed() && /\/index\.html$/i.test(new URL(control.webContents.getURL() || 'file:///x').pathname);
-  tab.setup({ hostOk: (req) => team.hostOk(req), ver: app.getVersion(), name: devName, on: () => wp.hostOn() });
+  tab.setup({ hostOk: (req) => team.hostOk(req), ver: app.getVersion(), name: devName, on: () => wp.hostOn(),
+    // планшет выбирает компьютер в сети: этот — «дверь» к остальным (tabsrv.js: /tab/pcs, /tab/pc/<id>/…)
+    pcs: (fresh) => wp.pcs(fresh), pcAddr: (id) => wp.pcAddr(id), pcSelf: () => wp.pcSelf(), selfId: () => wp.pcSelf().id });
   wp.setup({
     name: devName,
     originOk: (req) => tab.originOk(req), // планшет (tab/) с этого же адреса — можно из браузера
@@ -3231,6 +3284,8 @@ function wpSetup() {
     live: (s) => controlSend0('wp:live', s),
     // B нажал в проигрывателе — исполняет окно A (музыка звучит в зале)
     mu: (x) => controlSend0('wp:mu', x),
+    // B поменял общие настройки или сцены — окну A (wpsync.js)
+    sync: (x) => controlSend0('wp:sync', x),
     lsRead: () => { try { return JSON.parse(fs.readFileSync(lsBackupFile(), 'utf8')); } catch { return null; } },
     lsWrite: (data) => {
       try {
@@ -3269,7 +3324,8 @@ function wpSetup() {
   ipcMain.handle('wp:find', () => wp.discover(1500)); // B: компьютеры A в сети
   ipcMain.handle('wp:show', () => wp.takeShow()); // R5: окно оператора загрузилось — что на экране (один раз)
   ipcMain.on('wp:showPut', (_e, x) => wp.showPut(x)); // R5: B — свежий снимок показа на A
-  ipcMain.on('wp:muPut', (_e, x) => wp.muPut(x)); // музыка: B — команда проигрывателю A, A — что играет (music.js)
+  ipcMain.on('wp:muPut', (_e, x) => wp.muPut(x));
+  ipcMain.on('wp:syncPut', (_e, x) => wp.syncPut(x)); // общие настройки и сцены двух окон (wpsync.js) // музыка: B — команда проигрывателю A, A — что играет (music.js)
   ipcMain.handle('wp:watchStop', () => wp.watchStop()); // R5: перестать смотреть экран A
   ipcMain.handle('wp:forget', (_e, id) => wp.hostForget(String(id || ''))); // A: забыть запомненный компьютер
   ipcMain.handle('wp:flushed', (_e, r) => { if (wpFlushWait) wpFlushWait(r); return true; });
@@ -3334,7 +3390,7 @@ function rmStart() {
   });
   rmSrv.on('listening', () => { rmPort = port; rmNotify(); });
   // WebSocket группы /ws и управляющего компьютера /wp (workplace.js)
-  rmSrv.on('upgrade', (req, sock, head) => { if (!wp.upgrade(req, sock, head) && !team.upgrade(req, sock, head)) sock.destroy(); });
+  rmSrv.on('upgrade', (req, sock, head) => { if (!tab.upgrade(req, sock, head) && !wp.upgrade(req, sock, head) && !team.upgrade(req, sock, head)) sock.destroy(); });
   rmSrv.listen(port, '0.0.0.0');
 }
 function rmStop() {

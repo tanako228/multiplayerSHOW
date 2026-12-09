@@ -77,12 +77,30 @@ test('куда смотрит карта: панель справа сужает
 
 // ----- Нейросеть: инструкция, разбор ответа, расстановка по координатам (mapsai.js) -----
 const MapsAI = require('../mapsai.js');
-const { skillFromMd } = require('../prompts/maps-sync.js');
+const PromptSync = require('../prompts/sync.js');
 
-test('инструкция в mapsai.js совпадает с prompts/PROMPT-MAPS.md', () => {
-  assert.equal(MapsAI.SKILL, skillFromMd());
-  assert.match(MapsAI.prompt('pt', 'Вифлеем', 'Палестина'), /ЗАПРОС: карточка места «Вифлеем» \(для карты «Палестина»\)/);
-  assert.match(MapsAI.prompt('list', 'Путешествия Павла'), /places/);
+test('инструкция в mapsai.js совпадает с prompts/PROMPT-MAPS.md (en, ru, et), по умолчанию английская', () => {
+  assert.deepEqual(MapsAI.SKILL, PromptSync.sections('PROMPT-MAPS.md'));
+  assert.match(MapsAI.prompt('pt', 'Bethlehem', 'Palestine'), /^You are an assistant[\s\S]*REQUEST: place card “Bethlehem” \(for the map “Palestine”\)/);
+  assert.match(MapsAI.prompt('pt', 'Вифлеем', 'Палестина', 'ru'), /ЗАПРОС: карточка места «Вифлеем» \(для карты «Палестина»\)/);
+  assert.match(MapsAI.prompt('list', 'Pauluse rännakud', '', 'et'), /^Sa oled[\s\S]*PÄRING: kõik kohad kaardile „Pauluse rännakud“[\s\S]*places/);
+  assert.match(MapsAI.prompt('list', 'x', '', 'xx'), /^You are/);
+});
+
+test('задание «пакет языка» в voicepack.js совпадает с prompts/PROMPT-LANGUAGE-PACK.md', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'voicepack.js'), 'utf8');
+  const m = src.match(/const VP_PROMPT = (.*); \/\/ @prompt/);
+  assert.ok(m, 'нет строки VP_PROMPT');
+  const vp = JSON.parse(m[1]);
+  assert.deepEqual(vp, PromptSync.sections('PROMPT-LANGUAGE-PACK.md'));
+  assert.match(vp.en, /^# Task/);
+});
+
+test('у всех заданий для ИИ три части: en, ru, et', () => {
+  for (const f of require('fs').readdirSync(require('path').join(__dirname, '..', 'prompts')).filter((n) => /^PROMPT-.*\.md$/.test(n))) {
+    const s = PromptSync.sections(f);
+    for (const l of PromptSync.LANGS) assert.ok(s[l].length > 500, `${f}: часть ${l} пуста`);
+  }
 });
 
 test('ответ нейросети: JSON в тексте, кавычки, лишние запятые, список мест', () => {

@@ -154,7 +154,8 @@ const I18n = (() => {
     }
     if (fragRe) {
       let hit = false, short = false;
-      const out = k.replace(fragRe, (m) => { const v = frags.get(m); if (v && v[i]) { hit = true; if (m.length < 6) short = true; return v[i]; } return m; });
+      // В «кавычках» — имена пользователя («Новая сцена»): их куски не переводим
+      const out = k.split(/(«[^»]*»|"[^"]*"|“[^”]*”)/).map((seg, n) => (n % 2 ? seg : seg.replace(fragRe, (m) => { const v = frags.get(m); if (v && v[i]) { hit = true; if (m.length < 6) short = true; return v[i]; } return m; }))).join('');
       // Осталось русское (имя пользователя — можно), но переведены короткие слова вроде «для» —
       // это смесь языков посреди фразы («темы for песен»): лучше оставить строку как есть
       // Можно оставить русское только в «кавычках» или после «Заголовок: » (имена пользователя)

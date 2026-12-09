@@ -107,11 +107,13 @@ contextBridge.exposeInMainWorld('api', {
   wpShow: () => ipcRenderer.invoke('wp:show'), // R5: что на экране — окну после перехвата или возврата
   wpShowPut: (s) => ipcRenderer.send('wp:showPut', s),
   wpMuPut: (x) => ipcRenderer.send('wp:muPut', x), // музыка: B → команда проигрывателю A, A → что играет (music.js)
+  wpSyncPut: (x) => ipcRenderer.send('wp:syncPut', x), // общие настройки и сцены — другому окну (wpsync.js)
   wpWatchStop: () => ipcRenderer.invoke('wp:watchStop'),
   wpBye: () => ipcRenderer.invoke('wp:bye'),
   onWpState: (cb) => on('wp:state', cb),
   onWpFlush: (cb) => on('wp:flush', cb),
   onWpNotice: (cb) => on('wp:notice', cb),
+  onWpSync: (cb) => on('wp:sync', cb), // другое окно поменяло общие настройки или сцены (wpsync.js)
   onWpMu: (cb) => on('wp:mu', cb), // музыка другого окна: команда (на A) или что играет (на B)
   onWpLive: (cb) => on('wp:live', cb), // другое окно (A или B) сменило показ — что на экране (renderer.js: liveFollow)
   onLibRemote: (cb) => on('lib:remote', cb), // правки библиотеки из другого окна (main.js: libmerge.js → playlist.js)
@@ -122,6 +124,7 @@ contextBridge.exposeInMainWorld('api', {
   setInk: (shapes, opts) => ipcRenderer.invoke('output:ink', shapes, opts),
   setView: (view, ms) => ipcRenderer.invoke('output:view', view, ms),
   videoCtl: (msg) => ipcRenderer.invoke('output:video', msg),
+  videoClock: (src, mode) => ipcRenderer.invoke('video:clock', src, mode), // где сейчас идёт это видео в других окнах (scene.js: catchUp)
   // Стоп-кадр в зале (main.js: freezeSet): on — включить/отменить, null — узнать; окну вывода — свой кадр
   freeze: (on, by) => ipcRenderer.invoke('output:freeze', on == null ? null : !!on, by || ''),
   onFrozen: (cb) => on('output:frozen', cb),
@@ -207,6 +210,7 @@ contextBridge.exposeInMainWorld('api', {
   musicCover: (file) => ipcRenderer.invoke('music:cover', file),
   startDrag: (file) => ipcRenderer.send('drag:start', file), // путь или массив путей
   sourcesScreens: () => ipcRenderer.invoke('sources:screens'),
+  srcAlive: (id, label) => ipcRenderer.invoke('sources:alive', id, label), // экран или окно ещё есть? → id для захвата или '' (scene.js)
   sourcesNdi: () => ipcRenderer.invoke('sources:ndi'),
   ndiFind: () => ipcRenderer.invoke('ndi:find'),
   ndiOpen: (name) => ipcRenderer.invoke('ndi:open', name),

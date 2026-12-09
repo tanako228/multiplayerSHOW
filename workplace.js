@@ -38,7 +38,7 @@ const LOCAL = new Set(['app:close-ok', 'app:closing', 'app:version', 'clip:get',
   'editor:open', 'editor:save', 'editor:themes']);
 // События окну оператора A, которые B не пересылаются: команды с телефонов, планшетов и пульта — их выполняет
 // одно окно (A), иначе «дальше» сработало бы дважды; правки библиотеки и показ — свои, адресные (toPeer)
-const SOLO = new Set(['remote:cmd', 'team:cmd', 'team:chords', 'team:song', 'team:edit', 'team:op', 'team:opWant', 'team:rtc', 'lib:remote', 'wp:live', 'wp:mu']);
+const SOLO = new Set(['remote:cmd', 'team:cmd', 'team:chords', 'team:song', 'team:edit', 'team:op', 'team:opWant', 'team:rtc', 'lib:remote', 'wp:live', 'wp:mu', 'wp:sync']);
 const isLocal = (ch) => LOCAL.has(ch) || ch.startsWith('update:') || ch.startsWith('wp:') || ch.startsWith('perf:'); // perf: — железо и режим своего ПК
 // Нельзя с B: смена профиля и восстановление (перезаписывают данные A и перезагружают окно), облако,
 // окна Проводника на A (их никто не видит), выбор папки репозитория
@@ -223,6 +223,22 @@ function discover(ms = 1500) {
     });
   });
 }
+
+// Планшет выбирает компьютер (tabsrv.js: /tab/pcs, /tab/pc/<id>/…): этот компьютер — «дверь», остальные — по UDP.
+// Ответ сети держим 15 с, чтобы каждая картинка через дверь не ждала поиска
+let pcsCache = { at: 0, list: [], wait: null };
+function pcs(fresh) {
+  if (!fresh && Date.now() - pcsCache.at < 15000) return Promise.resolve(pcsCache.list);
+  if (pcsCache.wait) return pcsCache.wait;
+  pcsCache.wait = discover(1200).then((l) => { pcsCache = { at: Date.now(), list: l, wait: null }; return l; }, () => { pcsCache.wait = null; return pcsCache.list; });
+  return pcsCache.wait;
+}
+async function pcAddr(id) {
+  let f = (await pcs(false)).find((x) => x.id === id);
+  if (!f) f = (await pcs(true)).find((x) => x.id === id);
+  return f ? f.addr : '';
+}
+const pcSelf = () => ({ id: myId(), name: myName(), on: !!host.on, busy: !!(host.peer && !host.peer.lost) });
 
 // A: «Забыть» запомненный компьютер — дальше только по коду
 function hostForget(id) {
@@ -492,6 +508,13 @@ const muPut = (x) => {
   const p = host.peer;
   if (p && p.ready && !p.lost) say(p.ws, { t: 'ev', ch: 'wp:mu', d: x });
 };
+// Общие настройки и сцены двух окон (wpsync.js): B → окну A, A → окну B
+const syncPut = (x) => {
+  if (!x || typeof x !== 'object') return;
+  if (cli.on) { if (!cli.lost) say(cli.ws, { t: 'sync', d: x }); return; }
+  const p = host.peer;
+  if (p && p.ready && !p.lost) say(p.ws, { t: 'ev', ch: 'wp:sync', d: x });
+};
 // Адресное событие окну B (main.js: правки библиотеки libmerge.js). Связь оборвалась — копятся до переподключения
 const toPeer = (ch, d) => {
   const p = host.peer;
@@ -554,6 +577,7 @@ function hostMsg(peer, m) {
   if (m.t === 'ls') return; // настройки окна A пишет само окно A (оно работает); у B — свои на время сеанса
   if (m.t === 'show') { if (m.data && typeof m.data === 'object' && m.data.layers && typeof m.data.layers === 'object') { host.show = m.data; if (o.live) o.live(m.data); } return; }
   if (m.t === 'mu') { if (m.d && typeof m.d === 'object' && o.mu) o.mu(m.d); return; }
+  if (m.t === 'sync') { if (m.d && typeof m.d === 'object' && o.sync) o.sync(m.d); return; }
   if (m.t === 'bye') { peer.bye = true; try { peer.ws.close(1000, 'bye'); } catch { /* уже */ } }
 }
 
@@ -975,7 +999,7 @@ const watchFile = (req) => files.watch.handle(req); // окно зрителя B
 module.exports = {
   serveFile, fileRequest, remoteDialog, dialogDone, uploadMap, dialogPending: () => dlg.size > 0, fileStats: () => (files.cli ? files.cli.stats() : null),
   hook, setup, shutdown, upgrade, state, setName, hostSet, hostEvent, hostTakeBack, hostForget, connect, disconnect, sendLs, discover,
-  takeShow, showPut, muPut, toPeer, fromPeer: () => !!fromB.getStore(), watchEvent, watchStop, watchFile, isWatching: () => !!wt.ws,
+  takeShow, showPut, muPut, syncPut, pcs, pcAddr, pcSelf, toPeer, fromPeer: () => !!fromB.getStore(), watchEvent, watchStop, watchFile, isWatching: () => !!wt.ws,
   isClient: () => cli.on, clientName: () => cli.name, clientLs: () => cli.ls, clientProfile: () => cli.profile,
   hostPeer: () => !!(host.peer && host.peer.ready), hostOn: () => host.on, changed: () => notify(),
   clientOwn: (ch) => CLIENT_OWN.has(ch),

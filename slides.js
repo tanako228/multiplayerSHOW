@@ -25,7 +25,7 @@ const Slides = (() => {
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
   const SLIDE_NAMES = { text: 'Текст', bible: 'Библия', image: 'Картинка', video: 'Видео', audio: 'Музыка', custom: 'Свой слайд', live: 'Источник', map: 'Карта' };
-  const PRES_NAMES = { song: 'Песня', bible: 'Библия', media: 'Медиа', deck: 'Презентация', audio: 'Музыка', custom: 'Слайды', mixed: 'Презентация', map: 'Карта' };
+  const PRES_NAMES = { song: 'Песня', bible: 'Библия', media: 'Медиа', deck: 'Презентация', audio: 'Музыка', custom: 'Слайды', mixed: 'Презентация', map: 'Карта', block: 'Блок' };
 
   // Какая «общая» тема действует для слайда этого вида (Настройки темы по умолчанию)
   const themeKind = (s) => ({ text: 'song', bible: 'bible', custom: 'custom', image: 'media', video: 'media', live: 'media' })[s.k] || '';

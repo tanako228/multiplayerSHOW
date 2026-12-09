@@ -1,3 +1,111 @@
+# AI prompt: language pack for “Bible by voice” in multiplayerSHOW
+
+One file — three languages: **English (default)** · **Русский** · **Eesti**. Each part is complete: use only the part you need (the text after `<!-- prompt -->` up to the next language).
+In the program: voice panel → “Languages…” → “AI instruction — copy” copies the English part unless you pick another language next to the button; “Save the instruction to a file…” saves this whole file with all three parts.
+
+---
+
+<!-- lang:en -->
+# English (default)
+
+<!-- prompt -->
+# Task
+
+Make a **language pack** for the “Bible by voice” feature of the church program multiplayerSHOW.
+
+The program listens to the preacher through Vosk speech recognition. Vosk outputs **only lowercase words, without punctuation and almost always without digits** — numbers come as words (“three”, “twenty one”). In these words the program looks for a Scripture reference: book name + chapter number + verse number (sometimes “to” a verse — a range). The pack is a dictionary that lets it understand such references in the needed language.
+
+**Language of the pack: [WRITE THE LANGUAGE, e.g. “Estonian”]**
+
+# What to output
+
+Only one JSON object in a ```json code block — no explanations before or after (brief notes are allowed after the block). The format is strictly this:
+
+```json
+{
+  "format": "mpshow-voice-pack",
+  "version": 1,
+  "name": "Eesti keel",
+  "lang": "et",
+  "model": { "name": "Eesti", "url": "https://…/model.zip", "mb": 0 },
+  "chapter": ["peatükk", "peatüki", "peatükis"],
+  "verse": ["salm", "salmi", "salmis"],
+  "range": ["kuni"],
+  "filler": ["ja", "number"],
+  "prefix": ["raamatust", "evangeeliumist"],
+  "bookWords": ["raamat", "kiri", "kirjast"],
+  "numberJoin": [],
+  "same": ["samas", "selles", "sama"],
+  "next": ["järgmine", "järgmises"],
+  "numbers": { "üks": 1, "kaks": 2, "kakskümmend": 20, "sada": 100 },
+  "ordinals": { "esimene": 1, "teine": 2, "kolmas": 3 },
+  "books": [
+    { "canon": 1, "names": ["moosese", "genesis"], "ordinal": 1 },
+    { "canon": 43, "names": ["johannese", "johannes"] },
+    { "canon": 62, "names": ["johannese", "johannes"], "ordinal": 1 }
+  ]
+}
+```
+
+# Fields
+
+| Field | What it is |
+|---|---|
+| `name` | the name of the pack (in this language) |
+| `lang` | ISO 639-1 language code: et, uk, lv, lt, fi, pl… |
+| `model` | the Vosk model for this language, if there is one at https://alphacephei.com/vosk/models — a direct link to the .zip (preferably “small”), approximate size in MB. **Do not invent the link**: if you are not sure such a model exists, do not write the `model` field at all and say so after the JSON |
+| `chapter` | the word “chapter” in **all** forms (cases, number) |
+| `verse` | the word “verse” in all forms |
+| `range` | range words “to”, “through”, “until” (verses 3 to 12) |
+| `filler` | short function words that can stand between the book name and the numbers: “and”, “in”, “number” |
+| `prefix` | words that stand right **before the book name** when the numbers are said before the book: “(from the) book (of)”, “gospel (of)”, “letter (to)”, “prophet” — in all forms |
+| `bookWords` | words between the ordinal number of a book and its name: “(first) **letter to the** Corinthians”, “(second) **book of** Kings” |
+| `numberJoin` | the connector inside a compound number if it is a separate word (“ein **und** zwanzig”); otherwise empty |
+| `same` | the words “this same / the same / this”, which stand before “chapter” and mean “the current chapter” (“in the same chapter verse 17” — the program takes the book and chapter of the last reference) |
+| `next` | “next” before the word “verse” (“next verse” → the verse after the last one) |
+| `numbers` | cardinal numbers in words → value |
+| `ordinals` | ordinal numbers in words (first, third, sixteenth…) → value, in all forms |
+| `books` | the books of the Bible: number `canon` 1–66 and all variants of the name |
+
+# Rules
+
+1. **All words in lowercase**, without full stops, hyphens and apostrophes (as speech recognition outputs them). Letters with diacritics — as the language writes them (in Russian “ё” → “е”).
+2. **Word forms.** The preacher speaks in different cases and forms: “in the Gospel of John”, “John three sixteen”, “from the book of Isaiah”. List all the forms that are really heard. You may put `*` at the end — “the word starts with”: `"korintla*"` (at least 3 letters before the asterisk; do not make the stem so short that it catches ordinary words).
+3. **Numbers.** Values from 1 to 176 are needed (the longest chapter — Psalm 119 (118 in the Synodal Bible) — has 176 verses).
+   - If numbers in the language are **separate words** (“one hundred twenty five” = hundred + twenty + five), it is enough to list 1–19, the tens 20–90 and the hundreds 100, 200 (in all forms) — the program will add them up by itself: a smaller number is added to a round hundred, units to a round ten.
+   - If a compound number is written as **one word** (German “einundzwanzig”; Estonian “kakskümmend” is separate, but “kaksteist” is one word), list **every** single-word number from 1 to 176 with its value.
+   - Ordinals (“first chapter”, “sixteenth verse”, “kuueteistkümnes salm”) — into `ordinals`, also up to 176 and in all cases that are heard in a reference.
+4. **Books.** All 66 books, the `canon` number strictly as in the list below (Protestant canon, 66 books). In `names` — all forms and common variants of the name in this language (full, short, colloquial), each as it is pronounced. A name may consist of several words: `"laulude laul"`.
+5. **Numbered books** (1–2 Samuel, 1–2 Corinthians, etc.): a separate entry for each, with the field `"ordinal": 1` or `2` (3 — for 3 John) and **identical** `names` without the number. The program will find the ordinal word before the name by itself (“first letter to the corinthians”, “2 Korintlastele”). For a book with the same name without a number (the Gospel of John, canon 43) — an entry **without** `ordinal`. The ordinal words “first/second/third” must be in `ordinals`.
+6. Do not skip anything and do not shorten the lists with “etc.” — the program sees only what is written.
+7. After the JSON, briefly list what a person who knows the language should check.
+
+# Book numbers (canon)
+
+1 Genesis · 2 Exodus · 3 Leviticus · 4 Numbers · 5 Deuteronomy · 6 Joshua · 7 Judges · 8 Ruth · 9 1 Samuel · 10 2 Samuel · 11 1 Kings · 12 2 Kings · 13 1 Chronicles · 14 2 Chronicles · 15 Ezra · 16 Nehemiah · 17 Esther · 18 Job · 19 Psalms · 20 Proverbs · 21 Ecclesiastes · 22 Song of Songs · 23 Isaiah · 24 Jeremiah · 25 Lamentations · 26 Ezekiel · 27 Daniel · 28 Hosea · 29 Joel · 30 Amos · 31 Obadiah · 32 Jonah · 33 Micah · 34 Nahum · 35 Habakkuk · 36 Zephaniah · 37 Haggai · 38 Zechariah · 39 Malachi · 40 Matthew · 41 Mark · 42 Luke · 43 John · 44 Acts · 45 Romans · 46 1 Corinthians · 47 2 Corinthians · 48 Galatians · 49 Ephesians · 50 Philippians · 51 Colossians · 52 1 Thessalonians · 53 2 Thessalonians · 54 1 Timothy · 55 2 Timothy · 56 Titus · 57 Philemon · 58 Hebrews · 59 James · 60 1 Peter · 61 2 Peter · 62 1 John · 63 2 John · 64 3 John · 65 Jude · 66 Revelation
+
+If in the tradition of the language 1–2 Samuel and 1–2 Kings are called “1–4 Kingdoms” (“1–4 Царств”), give the entries like this: “1 Kingdoms” → canon 9 (ordinal 1), “2 Kingdoms” → 10 (ordinal 2), “3 Kingdoms” → 11 (ordinal 3), “4 Kingdoms” → 12 (ordinal 4).
+
+# How the program will understand (check on these examples)
+
+All the variants below must give the same reference — Joshua 1:8 (canon 6, chapter 1, verse 8):
+- “[book] one eight” — the book, then chapter and verse;
+- “one eight [book]” — the numbers before the book;
+- “[book] chapter one verse eight”;
+- “first chapter eighth verse of the book of [book]” — the labels after the numbers, the word “book” — from `prefix`;
+- “chapter one verse eight from the book of [book]”.
+
+Without a book, the reference is taken from the last one named (say “Proverbs 8:5” was heard before): “in the same chapter the seventeenth verse” → 20 8:17; “verse twenty” → 20 8:20; “next verse” → 20 8:6; “ninth chapter first verse” → 20 9:1.
+
+And also: “[John] three sixteen” → 43 3:16; “first letter to the corinthians thirteen four to seven” → 46 13:4–7; “psalm one hundred nineteen” → 19, chapter 119.
+Translate these examples into your language and make sure that every word from them is in the pack.
+
+---
+
+<!-- lang:ru -->
+# Русский
+
+<!-- prompt -->
 # Задача
 
 Сделай **пакет языка** для функции «Библия по голосу» церковной программы multiplayerSHOW.
@@ -88,3 +196,100 @@
 
 И ещё: «[Иоанн] три шестнадцать» → 43 3:16; «первое послание к коринфянам тринадцать четыре по семь» → 46 13:4–7; «псалом сто восемнадцать» → 19, глава 118.
 Переведи эти примеры на свой язык и убедись, что каждое слово из них есть в пакете.
+
+---
+
+<!-- lang:et -->
+# Eesti
+
+<!-- prompt -->
+# Ülesanne
+
+Tee **keelepakett** kirikuprogrammi multiplayerSHOW funktsiooni „Piibel hääle järgi“ jaoks.
+
+Programm kuulab jutlustajat Vosk-kõnetuvastuse kaudu. Vosk annab **ainult väiketähtedega sõnad, ilma kirjavahemärkideta ja peaaegu alati ilma numbriteta** — arvud tulevad sõnadena („kolm“, „kakskümmend üks“). Nendest sõnadest otsib programm viidet kirjakohale: raamatu nimi + peatüki number + salmi number (mõnikord „kuni“ salm — vahemik). Pakett on sõnastik, mille abil ta mõistab selliseid viiteid vajalikus keeles.
+
+**Paketi keel: [KIRJUTA KEEL, nt „läti“]**
+
+# Mida väljastada
+
+Ainult üks JSON-objekt koodiplokis ```json — ilma selgitusteta enne ja pärast (lühikesed selgitused on lubatud pärast plokki). Vorming on rangelt selline:
+
+```json
+{
+  "format": "mpshow-voice-pack",
+  "version": 1,
+  "name": "Eesti keel",
+  "lang": "et",
+  "model": { "name": "Eesti", "url": "https://…/model.zip", "mb": 0 },
+  "chapter": ["peatükk", "peatüki", "peatükis"],
+  "verse": ["salm", "salmi", "salmis"],
+  "range": ["kuni"],
+  "filler": ["ja", "number"],
+  "prefix": ["raamatust", "evangeeliumist"],
+  "bookWords": ["raamat", "kiri", "kirjast"],
+  "numberJoin": [],
+  "same": ["samas", "selles", "sama"],
+  "next": ["järgmine", "järgmises"],
+  "numbers": { "üks": 1, "kaks": 2, "kakskümmend": 20, "sada": 100 },
+  "ordinals": { "esimene": 1, "teine": 2, "kolmas": 3 },
+  "books": [
+    { "canon": 1, "names": ["moosese", "genesis"], "ordinal": 1 },
+    { "canon": 43, "names": ["johannese", "johannes"] },
+    { "canon": 62, "names": ["johannese", "johannes"], "ordinal": 1 }
+  ]
+}
+```
+
+# Väljad
+
+| Väli | Mis see on |
+|---|---|
+| `name` | paketi nimi (selles keeles) |
+| `lang` | keele kood ISO 639-1: et, uk, lv, lt, fi, pl… |
+| `model` | selle keele Vosk-mudel, kui see on olemas aadressil https://alphacephei.com/vosk/models — otselink .zip-failile (eelistatult „small“), ligikaudne suurus MB-des. **Ära mõtle linki välja**: kui pole kindel, et selline mudel on olemas, jäta väli `model` üldse kirjutamata ja ütle seda pärast JSON-it |
+| `chapter` | sõna „peatükk“ **kõigis** vormides (käänded, arv) |
+| `verse` | sõna „salm“ kõigis vormides |
+| `range` | vahemiku sõnad „kuni“, „-ni“ (salmid 3 kuni 12) |
+| `filler` | lühikesed abisõnad, mis võivad olla raamatu nime ja arvude vahel: „ja“, „number“ |
+| `prefix` | sõnad, mis on otse **raamatu nime ees**, kui arvud öeldakse enne raamatut: „raamatust“, „evangeeliumist“, „kirjast“, „prohveti“ — kõigis vormides |
+| `bookWords` | sõnad raamatu järjenumbri ja nime vahel: „(esimene) **kiri** korintlastele“, „(teine) **raamat**“ |
+| `numberJoin` | ühend liitarvu sees, kui see on eraldi sõna („ein **und** zwanzig“); muidu tühi |
+| `same` | sõnad „samas / selles / sama“, mis on sõna „peatükk“ ees ja tähendavad „praegune peatükk“ („samas peatükis 17. salm“ — programm võtab viimase kirjakoha raamatu ja peatüki) |
+| `next` | „järgmine“ sõna „salm“ ees („järgmine salm“ → viimasele järgnev salm) |
+| `numbers` | põhiarvsõnad → väärtus |
+| `ordinals` | järgarvsõnad (esimene, kolmas, kuueteistkümnes…) → väärtus, kõigis vormides |
+| `books` | Piibli raamatud: number `canon` 1–66 ja kõik nimevariandid |
+
+# Reeglid
+
+1. **Kõik sõnad väiketähtedega**, ilma punktide, sidekriipsude ja ülakomadeta (nagu kõnetuvastus need annab). Täpitähed — nagu keeles kirjutatakse (vene keeles „ё“ → „е“).
+2. **Sõnavormid.** Jutlustaja räägib eri käänetes: „Johannese evangeeliumis“, „Johannese kolm kuusteist“, „Jesaja raamatust“. Loetle kõik vormid, mis tegelikult kõlavad. Lõppu võib panna `*` — „sõna algab nii“: `"korintla*"` (tärni ees vähemalt 3 tähte; ära tee tüve nii lühikeseks, et see püüaks tavalisi sõnu).
+3. **Arvud.** Vaja on väärtusi 1 kuni 176 (kõige pikem peatükk — Psalm 119 (Sinodaaltõlkes 118) — on 176 salmi).
+   - Kui keeles on arvud **eraldi sõnad** („sada kakskümmend viis“ = sada + kakskümmend + viis), piisab, kui loetled 1–19, kümned 20–90 ja sajad 100, 200 (kõigis vormides) — programm liidab ise: ümmargusele sajale liidab väiksema arvu, ümmargusele kümnele ühelised.
+   - Kui liitarv kirjutatakse **ühe sõnana** (saksa „einundzwanzig“; eesti „kakskümmend“ on eraldi, kuid „kaksteist“ kokku), loetle **iga** kokkukirjutatud sõna 1 kuni 176 koos väärtusega.
+   - Järgarvud („esimene peatükk“, „kuueteistkümnes salm“) — välja `ordinals`, samuti kuni 176 ja kõigis käänetes, mis viitamisel kõlavad.
+4. **Raamatud.** Kõik 66 raamatut, number `canon` rangelt allpool oleva loendi järgi (protestantlik kaanon, 66 raamatut). Väljal `names` — kõik vormid ja levinud nimevariandid selles keeles (täielik, lühike, kõnekeelne), igaüks nii, nagu seda hääldatakse. Nimi võib koosneda mitmest sõnast: `"laulude laul"`.
+5. **Nummerdatud raamatud** (1.–2. Saamueli, 1.–2. Korintlastele jne): igaühe jaoks eraldi kirje väljaga `"ordinal": 1` või `2` (3 — Johannese 3. kirja jaoks) ja **ühesuguste** `names` ilma numbrita. Programm leiab ise järgarvsõna nime eest („esimene kiri korintlastele“, „2 Korintlastele“). Sama nimega numbrita raamatu jaoks (Johannese evangeelium, canon 43) — kirje **ilma** `ordinal`-ita. Järgarvsõnad „esimene/teine/kolmas“ peavad olema väljal `ordinals`.
+6. Ära jäta midagi vahele ega lühenda loendeid sõnadega „jne“ — programm näeb ainult seda, mis on kirjutatud.
+7. Pärast JSON-it loetle lühidalt, mida peaks kontrollima keelt oskav inimene.
+
+# Raamatute numbrid (canon)
+
+1 Genesis · 2 Exodus · 3 Leviticus · 4 Numbers · 5 Deuteronomy · 6 Joshua · 7 Judges · 8 Ruth · 9 1 Samuel · 10 2 Samuel · 11 1 Kings · 12 2 Kings · 13 1 Chronicles · 14 2 Chronicles · 15 Ezra · 16 Nehemiah · 17 Esther · 18 Job · 19 Psalms · 20 Proverbs · 21 Ecclesiastes · 22 Song of Songs · 23 Isaiah · 24 Jeremiah · 25 Lamentations · 26 Ezekiel · 27 Daniel · 28 Hosea · 29 Joel · 30 Amos · 31 Obadiah · 32 Jonah · 33 Micah · 34 Nahum · 35 Habakkuk · 36 Zephaniah · 37 Haggai · 38 Zechariah · 39 Malachi · 40 Matthew · 41 Mark · 42 Luke · 43 John · 44 Acts · 45 Romans · 46 1 Corinthians · 47 2 Corinthians · 48 Galatians · 49 Ephesians · 50 Philippians · 51 Colossians · 52 1 Thessalonians · 53 2 Thessalonians · 54 1 Timothy · 55 2 Timothy · 56 Titus · 57 Philemon · 58 Hebrews · 59 James · 60 1 Peter · 61 2 Peter · 62 1 John · 63 2 John · 64 3 John · 65 Jude · 66 Revelation
+
+Kui keele traditsioonis nimetatakse 1.–2. Saamueli ja 1.–2. Kuningate raamatut „1.–4. Kuningriikide raamatuks“ („1–4 Царств“), anna kirjed nii: „1 Kuningriikide“ → canon 9 (ordinal 1), „2 Kuningriikide“ → 10 (ordinal 2), „3 Kuningriikide“ → 11 (ordinal 3), „4 Kuningriikide“ → 12 (ordinal 4).
+
+# Kuidas programm aru saab (kontrolli nende näidete peal)
+
+Kõik allolevad variandid peavad andma sama kirjakoha — Joosua 1:8 (canon 6, peatükk 1, salm 8):
+- „[raamat] üks kaheksa“ — raamat, siis peatükk ja salm;
+- „üks kaheksa [raamat]“ — arvud enne raamatut;
+- „[raamat] peatükk esimene salm kaheksas“;
+- „esimene peatükk kaheksas salm [raamat] raamatust“ — sildid pärast arve, sõna „raamatust“ — väljalt `prefix`;
+- „peatükk üks salm kaheksa [raamat] raamatust“.
+
+Ilma raamatuta võetakse kirjakoht viimati nimetatust (olgu enne kõlanud „Õpetussõnad 8:5“): „samas peatükis seitsmeteistkümnes salm“ → 20 8:17; „salm kakskümmend“ → 20 8:20; „järgmine salm“ → 20 8:6; „üheksas peatükk esimene salm“ → 20 9:1.
+
+Ja veel: „[Johannes] kolm kuusteist“ → 43 3:16; „esimene kiri korintlastele kolmteist neli kuni seitse“ → 46 13:4–7; „psalm sada üheksateist“ → 19, peatükk 119.
+Tõlgi need näited oma keelde ja veendu, et iga sõna neist on paketis olemas.

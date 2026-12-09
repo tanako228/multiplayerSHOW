@@ -490,7 +490,8 @@ function videoCtl(cmd, value) {
   if (cmd === 'seek') pv.currentTime = value;
   if (cmd === 'volume') { videoVol = settings.videoVol = value; sendVideoAudio(); } // с учётом Mute
   else {
-    window.api.videoCtl({ cmd, value });
+    window.api.videoCtl({ cmd, value, src: pv.src });
+    if (typeof Compose !== 'undefined') Compose.progVideo({ cmd, value, src: pv.src }); // сцена и экраны в «Предпросмотре» этого окна
     // Удалённый режим: видео в «Предпросмотре» другого окна (A или B) — так же (на экраны его уже отправили)
     if (window.api.wpMuPut && (muRemote() || (window.wpHasPeer && window.wpHasPeer()))) muSend({ vc: cmd, t: cmd === 'seek' ? value : pv.currentTime });
   }

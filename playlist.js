@@ -91,7 +91,7 @@ function flushLib() {
 
 /* ----- Отмена и повтор (Ctrl+Z, Ctrl+Shift+Z): снимки содержимого при каждом сохранении ----- */
 // Правки за 0,3 с до сохранения — один шаг. Открытый список (view) не входит: отмена не переключает вид.
-const HIST_KEYS = ['items', 'libraries', 'playlists', 'themes', 'themeFor', 'tplFor', 'themesLive', 'macros', 'fileMacros', 'screens', 'scenes', 'scenePresets', 'timers', 'verseSplits', 'lowerThirds', 'maps'];
+const HIST_KEYS = ['items', 'libraries', 'playlists', 'themes', 'themeFor', 'tplFor', 'themesLive', 'macros', 'fileMacros', 'screens', 'scenes', 'scenePresets', 'scenesLive', 'timers', 'verseSplits', 'lowerThirds', 'maps', 'blkIcons'];
 const HIST_MAX = 30;           // шагов назад
 const HIST_CHARS = 80e6;       // и не больше ~80 млн символов на всю историю (большие библиотеки), но не меньше 5 шагов
 let histCur = null;            // снимок того, что сохранено сейчас
@@ -112,8 +112,39 @@ function histSnap() {
     if (old === s) items.set(id, old);
     else { items.set(id, s); size += s.length; }
   }
-  const rest = JSON.stringify(HIST_KEYS.map((k) => (k === 'items' ? null : lib[k])));
+  const rest = histRest(lib);
   return { items, rest, size: size + rest.length };
+}
+// Включён ли вывод (экран — enabled, сцена — on) — живое состояние, а не правка: в снимки не входит,
+// отмена его не трогает (иначе Ctrl+Z после правки песни гасил зал, включённый после прошлой правки)
+const HIST_LIVE = { screens: 'enabled', scenes: 'on' };
+function histRest(src) {
+  return JSON.stringify(HIST_KEYS.map((k) => {
+    if (k === 'items') return null;
+    const v = src[k];
+    const f = HIST_LIVE[k];
+    if (!f || !Array.isArray(v)) return v;
+    return v.map((x) => {
+      if (!x || typeof x !== 'object' || !(f in x)) return x;
+      const { [f]: _live, ...r } = x;
+      return r;
+    });
+  }));
+}
+// Текущее состояние вывода — до применения снимка; вернуть после
+function histLiveTake() {
+  const keep = {};
+  for (const [k, f] of Object.entries(HIST_LIVE)) keep[k] = new Map((Array.isArray(lib[k]) ? lib[k] : []).filter((x) => x && x.id).map((x) => [x.id, x[f]]));
+  return keep;
+}
+function histLivePut(keep) {
+  for (const [k, f] of Object.entries(HIST_LIVE)) {
+    for (const x of Array.isArray(lib[k]) ? lib[k] : []) {
+      if (!x || !x.id) continue;
+      const v = keep[k].get(x.id);
+      if (v === undefined) delete x[f]; else x[f] = v;
+    }
+  }
 }
 function snapSame(a, b) {
   if (!a || !b || a.rest !== b.rest || a.items.size !== b.items.size) return false;
@@ -185,7 +216,7 @@ function libSnapFix(sn, ents) {
     if (!head) { head = {}; JSON.parse(sn.rest).forEach((v, n) => { if (HIST_KEYS[n] !== 'items' && v != null) head[HIST_KEYS[n]] = v; }); }
     if (HIST_KEYS.includes(LibMerge.keyOf(u))) LibMerge.applyUnit(head, u, s);
   }
-  return { items, rest: head ? JSON.stringify(HIST_KEYS.map((k) => (k === 'items' ? null : head[k]))) : sn.rest, size: sn.size };
+  return { items, rest: head ? histRest(head) : sn.rest, size: sn.size };
 }
 // Перерисовать затронутое; пока человек печатает в поле — после того, как уйдёт из него (иначе поле перерисуется под ним)
 let libRemoteTodo = null;
@@ -201,11 +232,12 @@ function libRemoteRepaint() {
   }
   if ((todo.has('themes') || todo.has('themeFor') || todo.has('tplFor') || todo.has('themesLive')) && typeof teAfterUndo === 'function') teAfterUndo();
   if ((todo.has('macros') || todo.has('fileMacros')) && typeof mcAfterUndo === 'function') mcAfterUndo();
-  if ((todo.has('screens') || todo.has('scenes') || todo.has('scenePresets') || todo.has('timers')) && typeof scAfterUndo === 'function') scAfterUndo();
+  if ((todo.has('screens') || todo.has('scenes') || todo.has('scenePresets') || todo.has('scenesLive') || todo.has('timers')) && typeof scAfterUndo === 'function') scAfterUndo();
   if (todo.has('lowerThirds') && typeof ltAfterUndo === 'function') ltAfterUndo();
   if (todo.has('maps') && typeof mpAfterUndo === 'function') mpAfterUndo();
   if (todo.has('themesLive')) refreshLive();
   if (todo.has('verseSplits')) bibleLookChanged();
+  if (typeof scStage === 'function') scStage(); // микрофоны, конец служения, очередь — сценам (stage.js; не поменялось — не уйдёт)
 }
 const libTyping = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && a.type !== 'checkbox' && a.type !== 'range' && a.type !== 'button'; };
 function libRemote(m) {
@@ -233,7 +265,9 @@ if (window.api.onLibRemote) window.api.onLibRemote(libRemote);
 function histApply(snap) {
   const liveWas = JSON.stringify(lib.themesLive || null);
   const splitsWas = JSON.stringify(lib.verseSplits || null);
+  const live = histLiveTake();
   JSON.parse(snap.rest).forEach((v, i) => { if (HIST_KEYS[i] === 'items') return; if (v === undefined || v === null) delete lib[HIST_KEYS[i]]; else lib[HIST_KEYS[i]] = v; });
+  histLivePut(live); // зал и сцены остаются включёнными или выключенными, как сейчас
   // Презентации: неизменные остаются теми же объектами (на них ссылается то, что на экране), остальные — из снимка
   const was = histCur && histCur.items;
   const items = {};
@@ -516,6 +550,8 @@ function ico(name) {
 }
 // Иконка пункта плейлиста по его виду (песня, Библия, фото, видео…)
 function itemIcon(item) {
+  // Блок — своя иконка его цветом (plblock.js); заполненный блок без своей иконки — как его содержимое
+  if (typeof isBlock === 'function' && isBlock(item) && (item.blk.icon || !item.slides.length)) return blockIconEl(item);
   const k = item.kind;
   if (k === 'media') return ico(item.slides.some((s) => s.k === 'video' || s.k === 'live') ? 'video' : 'image');
   return ico(ICONS[k] && k !== 'lib' && k !== 'pl' ? k : 'custom');
@@ -652,6 +688,7 @@ function contentMenu(e) {
   if (!v) return;
   const set = (fn) => () => { fn(); saveLib(); renderContent(); };
   showMenu(e, [
+    ...(lib.view.kind === 'pl' ? [{ label: '＋ Пустой блок', title: 'Место под будущее содержимое: перетащите в него фото, видео, музыку, песню, место Писания или презентацию', fn: () => addEmptyBlock(null) }, '-'] : []),
     { label: (v.todo ? '✓ ' : '') + 'Режим задач (галочки)', fn: set(() => { v.todo = !v.todo; }) },
     { label: 'Снять все галочки', disabled: !v.todo || !(v.done || []).length, fn: set(() => { v.done = []; }) },
   ]);
@@ -679,6 +716,14 @@ function renderContent() {
     const b = Object.assign(document.createElement('button'), { className: 'svc-sub', title: `${item.name} — ${Slides.PRES_NAMES[item.kind] || 'Презентация'}\nЩелчок или Enter — открыть в ленте`, draggable: true });
     b.dataset.key = key;
     markEl(b, item);
+    if (isBlock(item)) {
+      // Пустой блок: подпись «пусто», щелчок по середине при перетаскивании — внутрь (plblock.js)
+      b.classList.add('blk');
+      b.classList.toggle('blk-empty', !item.slides.length);
+      if (!item.slides.length) b.title = `${item.name} — пустой блок
+Перетащите сюда фото, видео, музыку, песню, место Писания или презентацию.
+Правая кнопка — название, цвет, иконка`;
+    }
     // Режим задач: вместо номера — квадратик, щелчок ставит/снимает галочку
     if (v.todo) {
       const done = (v.done || []).includes(key);
@@ -688,6 +733,7 @@ function renderContent() {
       b.append(chk);
     }
     b.append(itemIcon(item), Object.assign(document.createElement('span'), { className: 't', textContent: item.name }), noteBtn(item), layerBtn(x, 'span'));
+    if (blockEmpty(item)) b.querySelector('.t').after(Object.assign(document.createElement('span'), { className: 'blk-tag', textContent: 'пусто' }));
     if (typeof mcItemBadge === 'function') mcItemBadge(b, x);
     b.addEventListener('click', (e) => contentClick(e, key));
     // Двойной щелчок или Enter — открыть в ленте (в «Библии» — с переходом на «Экран»)
@@ -699,22 +745,25 @@ function renderContent() {
     b.addEventListener('dragstart', (e) => itemDragStart(e, key, item, viewKey(), kind === 'pl'));
     // В плейлисте пункт можно перетащить на другое место; стихи из «Библии» и пункты из другого списка, брошенные на пункт,
     // встают перед ним; слайды — в конец этой презентации (копией)
+    // Линия-индикатор — куда встанет (перед/после строки); у блока середина подсвечивает его — бросить внутрь
     const vk = viewKey();
+    const view = { ...lib.view };
     b.addEventListener('dragover', (e) => {
-      if ((kind === 'pl' && isOwnEntryDrag(e, vk)) || isListDrag(e) || isForeignItemDrag(e, vk) || isSlidesDrag(e)) { e.preventDefault(); e.stopPropagation(); b.classList.add('drop'); }
-    });
-    b.addEventListener('dragleave', () => b.classList.remove('drop'));
-    b.addEventListener('drop', (e) => {
-      b.classList.remove('drop');
-      $('contentBox').classList.remove('drop');
-      if (isListDrag(e)) { e.preventDefault(); e.stopPropagation(); dropList(e, kind, v, key); return; }
-      if (isSlidesDrag(e)) { e.preventDefault(); e.stopPropagation(); dropSlides(e.dataTransfer.getData('application/x-cp-slides'), item, null); return; }
-      if (isForeignItemDrag(e, vk)) { e.preventDefault(); e.stopPropagation(); putItems(kind, v, draggedItemIds(e), key); return; }
-      const from = kind === 'pl' && e.dataTransfer.getData('application/x-cp-entry');
-      if (!from) return;
+      if (isSlidesDrag(e)) { e.preventDefault(); e.stopPropagation(); dropMark(b, null); b.classList.add('drop'); return; }
+      const at = entryDropAt(e, b, kind, vk, x);
+      if (!at) return;
       e.preventDefault();
-      e.stopPropagation();
-      reorderEntry(draggedEntryKeys(e), key);
+      $('contentBox').classList.remove('drop');
+      if (at.what !== 'pool') e.stopPropagation(); // файл из медиапула — пусть и «Содержание» знает, что над ним тянут
+      dropMark(b, at.zone);
+    });
+    b.addEventListener('dragleave', (e) => { if (!b.contains(e.relatedTarget)) b.classList.remove('drop', ...INS_MARKS); });
+    b.addEventListener('drop', (e) => {
+      b.classList.remove('drop', ...INS_MARKS);
+      $('contentBox').classList.remove('drop');
+      if (isSlidesDrag(e)) { e.preventDefault(); e.stopPropagation(); dropSlides(e.dataTransfer.getData('application/x-cp-slides'), item, null); return; }
+      const at = entryDropAt(e, b, kind, vk, x);
+      if (at) entryDrop(e, at, kind, v, x, view);
     });
     return b;
   };
@@ -843,24 +892,6 @@ function selectAllItems() {
 // Выделенные пункты (презентации) открытого плейлиста или библиотеки, по порядку
 const selectedItems = () => viewEntries().filter((x) => isItemSelected(x.key));
 
-// Поменять порядок в плейлисте: запись from (или несколько — по порядку) встаёт на место записи to
-function reorderEntry(from, to, view = lib.view) {
-  itemDrag = null;
-  const v = findView(view);
-  const keys = new Set(Array.isArray(from) ? from : [from]);
-  const list = v.entries;
-  const a = list.findIndex((x) => keys.has(x.eid));
-  const b = list.findIndex((x) => x.eid === to);
-  if (a < 0 || b < 0 || keys.has(to)) return updatePlaylistLive();
-  const moved = list.filter((x) => keys.has(x.eid));
-  const rest = list.filter((x) => !keys.has(x.eid));
-  // Тянут вниз — встают после to, вверх — перед ним (как раньше для одной записи)
-  rest.splice(rest.findIndex((x) => x.eid === to) + (a < b ? 1 : 0), 0, ...moved);
-  v.entries = rest;
-  saveLib();
-  renderService();
-}
-
 /* ----- Перетаскивание пунктов: выделенные в «Содержании» тянутся все сразу, по порядку списка ----- */
 
 let itemDrag = null; // { from: ключ списка, ids: [id презентаций], keys: [ключи пунктов] }
@@ -901,6 +932,101 @@ function putItems(kind, x, ids, beforeKey) {
   flashStatus(add.length > 1 ? `${add.length} шт. → «${x.name}»` : `«${lib.items[add[0]].name}» → «${x.name}»`);
   return add.length;
 }
+
+/* ----- Куда встанет брошенное: между пунктами (линия) или внутрь блока (подсветка) -----
+   Строка «Содержания» и пункт ленты делятся по высоте: верхняя половина — перед ним, нижняя — после.
+   У блока (plblock.js) середина — «внутрь»: содержимое заполняет блок; у краёв — между пунктами. */
+const INS_MARKS = ['ins-before', 'ins-after', 'drop-into'];
+function dropMarksOff(except) {
+  document.querySelectorAll('.ins-before, .ins-after, .drop-into').forEach((el) => { if (el !== except) el.classList.remove(...INS_MARKS); });
+}
+function insZone(e, el, into) {
+  const r = el.getBoundingClientRect();
+  const y = e.clientY - r.top;
+  if (into) {
+    const edge = Math.min(r.height * 0.28, 14);
+    return y < edge ? 'before' : y > r.height - edge ? 'after' : 'into';
+  }
+  return y < r.height / 2 ? 'before' : 'after';
+}
+function dropMark(el, zone) {
+  dropMarksOff(el);
+  el.classList.remove(...INS_MARKS);
+  if (zone) el.classList.add(zone === 'into' ? 'drop-into' : 'ins-' + zone);
+}
+// Ключ пункта, перед которым встанет брошенное (null — в конец); moving — ключи, которые сейчас переносят
+function dropBeforeKey(entries, key, zone, moving) {
+  const keys = entries.map((x) => x.key);
+  let i = keys.indexOf(key) + (zone === 'after' ? 1 : 0);
+  while (i < keys.length && moving && moving.includes(keys[i])) i++;
+  return i < keys.length ? keys[i] : null;
+}
+// Что тянут и можно ли это бросить между пунктами / внутрь блока этого списка
+function dropKind(e, kind, vk) {
+  if (kind === 'pl' && isOwnEntryDrag(e, vk)) return 'own';
+  if (isListDrag(e)) return 'list';
+  if (isForeignItemDrag(e, vk)) return 'item';
+  if (isPoolDrag(e)) return 'pool';
+  if (e.dataTransfer.types.includes('Files')) return 'files'; // из Проводника — только внутрь блока (plblock.js)
+  return '';
+}
+// Где окажется брошенное над пунктом x (строка или пункт ленты el); null — бросить нельзя
+function entryDropAt(e, el, kind, vk, x) {
+  const what = dropKind(e, kind, vk);
+  if (!what) return null;
+  // Файлы с диска в плейлист не встают (новое — в библиотеку), а в блок — можно: весь блок — «внутрь»
+  if (what === 'files') return typeof isBlock === 'function' && isBlock(x.item) ? { what, zone: 'into' } : null;
+  const into = typeof isBlock === 'function' && isBlock(x.item) && !(what === 'own' && draggedEntryKeys(e).includes(x.key))
+    && !(what === 'item' && itemDrag && itemDrag.ids.includes(x.item.id));
+  return { what, zone: insZone(e, el, into) };
+}
+// Бросили над пунктом x списка v: внутрь блока или перед/после пункта
+function entryDrop(e, at, kind, v, x, view) {
+  // Файлы из медиапула разбирает poolDrop (tools.js): он сам найдёт место по этой же строке (poolDropAt)
+  if (at.what === 'pool') return;
+  const entries = viewEntries(view);
+  if (at.zone === 'into') return blockDrop(e, at.what, x, view);
+  e.preventDefault();
+  e.stopPropagation();
+  if (at.what === 'own') {
+    const keys = draggedEntryKeys(e);
+    return moveEntries(keys, dropBeforeKey(entries, x.key, at.zone, keys), view);
+  }
+  const before = dropBeforeKey(entries, x.key, at.zone);
+  if (at.what === 'list') return dropList(e, kind, v, before);
+  return putItems(kind, v, draggedItemIds(e), before);
+}
+// Файл из медиапула отпустили над пунктом «Содержания» или ленты: { before } — встать перед пунктом (null — в конец),
+// { into: x } — заполнить блок. null — отпустили не над пунктом (тогда в конец списка)
+function poolDropAt(e) {
+  const el = e.target.closest && e.target.closest('#contentList .svc-sub[data-key], #svcFeed .svc-item[data-key]');
+  if (!el) return null;
+  const view = el.closest('#svcFeed') ? work : lib.view;
+  const entries = viewEntries(view);
+  const x = entries.find((y) => y.key === el.dataset.key);
+  if (!x) return null;
+  const zone = insZone(e, el, typeof isBlock === 'function' && isBlock(x.item));
+  return zone === 'into' ? { into: x } : { before: dropBeforeKey(entries, x.key, zone) };
+}
+// Переставить записи плейлиста: встают перед before (null — в конец), по порядку списка
+function moveEntries(keys, before, view = lib.view) {
+  itemDrag = null;
+  const v = findView(view);
+  if (!v || !v.entries) return;
+  const set = new Set(keys);
+  const moved = v.entries.filter((x) => set.has(x.eid));
+  if (!moved.length) return;
+  const rest = v.entries.filter((x) => !set.has(x.eid));
+  const at = before ? rest.findIndex((x) => x.eid === before) : -1;
+  rest.splice(at < 0 ? rest.length : at, 0, ...moved);
+  if (rest.every((x, i) => x === v.entries[i])) return; // на своём же месте
+  v.entries = rest;
+  saveLib();
+  renderService();
+}
+// Перетаскивание пункта списка закончилось (бросили мимо, Esc) — линия и подсветка не остаются
+window.addEventListener('dragend', () => dropMarksOff(), true);
+window.addEventListener('drop', () => setTimeout(() => dropMarksOff()), true);
 
 /* ----- Лента: презентации по порядку, у каждой её слайды ----- */
 
@@ -951,6 +1077,7 @@ function renderFeed() {
     const box = Object.assign(document.createElement('div'), { className: 'svc-item' });
     box.dataset.key = key;
     markEl(box, item);
+    if (isBlock(item)) { box.classList.add('blk'); box.classList.toggle('blk-empty', !item.slides.length); }
     const head = Object.assign(document.createElement('div'), { className: 'svc-ihead', draggable: true, title: 'Правая кнопка — меню' });
     head.append(
       itemIcon(item),
@@ -1006,23 +1133,25 @@ function renderFeed() {
       dropSlides(data, item, null);
     });
     const grid = Object.assign(document.createElement('div'), { className: 'svc-slides' });
-    // Стихи, источник или пункты из другого списка, брошенные на пункт ленты, встают перед ним
+    // Стихи, источник, файлы медиапула, пункты из другого списка или этого же плейлиста — линия перед/после пункта;
+    // у блока середина подсвечивает его: брошенное заполняет блок
     const wk = workKey();
-    box.addEventListener('dragover', (e) => { if (isListDrag(e) || isForeignItemDrag(e, wk)) { e.preventDefault(); e.stopPropagation(); box.classList.add('drop-item'); } });
-    if (!isPl) box.addEventListener('dragleave', () => box.classList.remove('drop-item'));
-    box.addEventListener('drop', (e) => {
-      if (isForeignItemDrag(e, wk)) {
-        box.classList.remove('drop-item');
-        e.preventDefault();
-        e.stopPropagation();
-        putItems(work.kind, findView(work), draggedItemIds(e), key);
-        return;
-      }
-      if (!isListDrag(e)) return;
-      box.classList.remove('drop-item');
+    const wview = { ...work };
+    box.addEventListener('dragover', (e) => {
+      if (isSlidesDrag(e)) return;
+      const at = entryDropAt(e, box, work.kind, wk, x);
+      if (!at) return;
       e.preventDefault();
-      e.stopPropagation();
-      dropList(e, work.kind, findView(work), key);
+      $('svcFeed').classList.remove('drop');
+      if (at.what !== 'pool') e.stopPropagation();
+      dropMark(box, at.zone);
+    });
+    box.addEventListener('dragleave', (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove(...INS_MARKS); });
+    box.addEventListener('drop', (e) => {
+      box.classList.remove(...INS_MARKS);
+      if (isSlidesDrag(e)) return;
+      const at = entryDropAt(e, box, work.kind, wk, x);
+      if (at) entryDrop(e, at, work.kind, findView(wview), x, wview);
     });
     // Слайды, брошенные на свободное место презентации (между слайдами, под ними), встают в её конец
     box.addEventListener('dragover', (e) => { if (isSlidesDrag(e)) { e.preventDefault(); e.stopPropagation(); box.classList.add('drop-slides'); } });
@@ -1036,20 +1165,8 @@ function renderFeed() {
     });
     // Правая кнопка по свободному месту презентации — её меню («Вставить слайды в конец» и др.)
     grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.sl')) return; e.preventDefault(); browseWork(); presMenu(e, key, item, isPl); });
-    if (isPl) {
-      box.addEventListener('dragover', (e) => { if (isOwnEntryDrag(e, wk)) { e.preventDefault(); e.stopPropagation(); box.classList.add('drop-item'); } });
-      box.addEventListener('dragleave', () => box.classList.remove('drop-item'));
-      box.addEventListener('drop', (e) => {
-        box.classList.remove('drop-item');
-        const from = e.dataTransfer.getData('application/x-cp-entry');
-        if (!from || !isOwnEntryDrag(e, wk)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        reorderEntry(draggedEntryKeys(e), key, work);
-      });
-    }
-
-    if (!item.slides.length) grid.append(Object.assign(document.createElement('div'), { className: 'svc-noslides', textContent: 'Слайдов нет — вставьте (Ctrl+V) или перетащите сюда' }));
+    if (blockEmpty(item)) grid.append(Object.assign(document.createElement('div'), { className: 'svc-noslides blk-hint', textContent: 'Пустой блок — на экран ничего не выводится. Перетащите сюда фото, видео, музыку, песню, место Писания или презентацию' }));
+    else if (!item.slides.length) grid.append(Object.assign(document.createElement('div'), { className: 'svc-noslides', textContent: 'Слайдов нет — вставьте (Ctrl+V) или перетащите сюда' }));
     item.slides.forEach((slide) => {
       const el = slideThumb(item, slide, true);
       el.dataset.key = key;
@@ -1230,7 +1347,8 @@ function showSlide(key, sid, vk = workKey()) {
   // Пункт со слоем Overlay: показ поверх, выделение и лента основной презентации не меняются
   const ly = pickedLayer(entry);
   if (slide.k !== 'audio' && isOverlay(ly)) {
-    present(() => contentOf(item, slide), item.name + (item.slides.length > 1 ? ` — ${slide.label || si + 1}` : ''), false, ly, ownTransition(item, slide));
+    const oid = present(() => contentOf(item, slide), item.name + (item.slides.length > 1 ? ` — ${slide.label || si + 1}` : ''), false, ly, mediaTr(item, slide));
+    mediaTrOut(oid, item, slide); // фото, видео, источник — переход медиапула
     ovShown[ly] = { view: vk, key, sid };
     plLastOv = ly; // пробел и стрелки дальше листают этот пункт
     if (vk === workKey()) { sel = [{ key, sid }]; selAnchor = { key, sid }; selFocus = 'slides'; } // выделение — за показом
@@ -1241,14 +1359,16 @@ function showSlide(key, sid, vk = workKey()) {
   plLastOv = '';
   const moved = !plShown || plShown.view !== vk || plShown.key !== key || plShown.sid !== sid;
   if (slide.k === 'audio') {
-    // Музыкальный слайд: экран не меняется, включается музыка
-    playAudioItem(slide);
+    // Музыкальный слайд: экран не меняется, включается музыка; дальше и назад — песни этого плейлиста
+    playAudioItem(slide, plAudioList(vk));
     plShown = { view: vk, key, sid };
   } else {
     live = -1;
     bShown = null;
     const many = item.slides.length > 1;
-    present(() => contentOf(item, slide), item.name + (many ? ` — ${slide.label || si + 1}` : ''), false, pickedLayer(entry), ownTransition(item, slide)); // слой, выбранный у пункта; свой переход
+    // слой, выбранный у пункта; свой переход, а у фото, видео и источников без своего — переход медиапула
+    const id = present(() => contentOf(item, slide), item.name + (many ? ` — ${slide.label || si + 1}` : ''), false, pickedLayer(entry), mediaTr(item, slide));
+    mediaTrOut(id, item, slide);
     plShown = { view: vk, key, sid };
   }
   // Выделение в ленте — всегда на показанном слайде: пробел, стрелки, автосмена, макросы, пульт, телефон.
@@ -1445,17 +1565,29 @@ $('fxDialog').addEventListener('close', () => {
   flashStatus((on ? `Авто-переключение: ${fmtSec(sec)}` : 'Без авто-переключения') + (type ? ` · переход «${(Scene.TRANS.find(([v]) => v === type) || [, ''])[1]}»` : '') + ' · Ctrl+Z — вернуть');
 });
 
-// Музыкальный слайд: песня встаёт в быструю очередь (если её там нет) и играет
-function playAudioItem(a) {
-  // Эта песня уже в слое «Аудио» — не начинать сначала (как видео в «Медиа»); на паузе — продолжить
+/* Музыкальный слайд (файл из медиапула, макрос): играет, а «вперёд/назад» и автопереход идут по тому списку,
+   откуда её включили (list — песни плейлиста или медиапула по порядку). Без списка — только она сама.
+   Раньше всё складывалось в одну общую очередь tracks — и «следующая» бралась непонятно откуда */
+const audioSong = (a) => ({ type: 'audio', name: a.name || 'Музыка', path: a.path, url: a.url });
+function playAudioItem(a, list) {
+  const songs = (Array.isArray(list) && list.length ? list : [a]).filter((x) => x && x.url).map(audioSong);
+  let i = songs.findIndex((t) => t.url === a.url);
+  if (i < 0) { songs.unshift(audioSong(a)); i = 0; }
+  // Эта песня уже в слое «Аудио» — не начинать сначала (как видео в «Медиа»); на паузе — продолжить. Очередь — уже новая
   const s = curSong();
-  if (s && s.url === a.url && auState()) { if (auState().paused) musicToggle(); return; }
-  let i = tracks.findIndex((t) => t.url === a.url);
-  if (i < 0) {
-    queueAdd([{ type: 'audio', name: a.name || 'Музыка', path: a.path, url: a.url }]);
-    i = tracks.length - 1;
+  if (s && s.url === a.url && auState()) {
+    if (!muRemote()) { playList = songs; curTrack = i; updateAudioUi(); }
+    if (auState().paused) musicToggle();
+    return;
   }
-  playTrack(i, tracks);
+  playTrack(i, songs);
+}
+// Музыкальные слайды открытого плейлиста по порядку ленты — очередь для песни, включённой из него
+function plAudioList(vk = workKey()) {
+  const v = keyView(vk);
+  const out = [];
+  if (v) for (const { item } of viewEntries(v)) for (const s of item.slides) if (s.k === 'audio' && s.url) out.push(s);
+  return out;
 }
 
 /* ----- Копировать, вырезать, вставить, дублировать, удалить ----- */
@@ -1675,8 +1807,37 @@ function showMenu(e, items) {
       ctxMenu.append(row);
       continue;
     }
+    if (it.el) { ctxMenu.append(it.el); continue; } // свой элемент (шкала ExpSlider и т. п.)
+    if (it.icons) {
+      // Набор иконок блока (plblock.js): сетка по центру; много своих — прокрутка внутри сетки, «＋ Своя» всегда видна в заголовке
+      const row = Object.assign(document.createElement('div'), { className: 'ctx-colors ctx-icons' });
+      const title = Object.assign(document.createElement('div'), { className: 'ctx-title' });
+      title.append(Object.assign(document.createElement('span'), { textContent: it.label }));
+      if (it.add) {
+        const a = Object.assign(document.createElement('button'), { className: 'add', textContent: '＋ Своя', title: 'Своя иконка: картинка с компьютера (PNG, JPG, SVG, ICO)' });
+        a.addEventListener('click', () => { closeMenu(); it.add(); });
+        title.append(a);
+      }
+      const grid = Object.assign(document.createElement('div'), { className: 'ctx-icon-grid' });
+      for (const ic of blockIconChoices()) {
+        const b = Object.assign(document.createElement('button'), { className: (ic.k === it.value ? 'on' : '') + (ic.own ? ' own' : ''), title: ic.t });
+        b.innerHTML = ic.html;
+        b.addEventListener('click', () => { closeMenu(); it.fn(ic.k); });
+        // своя иконка: правая кнопка — удалить из набора
+        if (ic.own && it.remove) b.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); closeMenu(); it.remove(ic.k); });
+        grid.append(b);
+      }
+      row.append(title, grid);
+      ctxMenu.append(row);
+      // выбранная своя иконка далеко внизу — прокрутить к ней
+      const on = grid.querySelector('button.on');
+      if (on) requestAnimationFrame(() => { if (on.offsetTop + on.offsetHeight > grid.scrollTop + grid.clientHeight) grid.scrollTop = on.offsetTop - grid.clientHeight / 2; });
+      continue;
+    }
     const b = Object.assign(document.createElement('button'), { textContent: it.label, disabled: !!it.disabled });
     if (it.title) b.title = it.title;
+    // check: true/false — пункт выбора с местом под галочку (выбранный — ✓)
+    if ('check' in it) { b.classList.add('ctx-chk'); if (it.check) b.classList.add('on'); b.replaceChildren(Object.assign(document.createElement('span'), { className: 'ctx-tick', textContent: it.check ? '✓' : '' }), Object.assign(document.createElement('span'), { className: 'ctx-lbl', textContent: it.label })); }
     if (it.icon && typeof Icons !== 'undefined') { const l = Object.assign(document.createElement('span'), { className: 'ctx-ic', textContent: it.label }); l.prepend(Icons.el(it.icon)); b.replaceChildren(l); }
     if (it.key) b.append(Object.assign(document.createElement('span'), { className: 'ctx-key', textContent: it.key }));
     b.addEventListener('click', () => { closeMenu(); it.fn(); });
@@ -1691,8 +1852,11 @@ function showMenu(e, items) {
   ctxMenu.style.left = '0px';
   ctxMenu.style.top = '0px';
   const r = ctxMenu.getBoundingClientRect();
-  const x = Math.max(6, Math.min(e.clientX, window.innerWidth - r.width - 6));
-  const y = Math.max(6, Math.min(e.clientY, window.innerHeight - r.height - 6));
+  // e.anchor — прямоугольник кнопки: меню под ней, а не помещается — над ней (кнопки нижней строки)
+  const a = e.anchor;
+  const ey = !a ? e.clientY : a.bottom + 4 + r.height <= window.innerHeight - 6 ? a.bottom + 4 : a.top - 4 - r.height;
+  const x = Math.max(6, Math.min(a ? a.left : e.clientX, window.innerWidth - r.width - 6));
+  const y = Math.max(6, Math.min(ey, window.innerHeight - r.height - 6));
   ctxMenu.style.left = x - r.left + 'px';
   ctxMenu.style.top = y - r.top + 'px';
   // Всё меню помещается — прокрутки нет вовсе. Иначе полоса на миг вылезала сама: подсветка пункта, вытянутая
@@ -1701,7 +1865,7 @@ function showMenu(e, items) {
   // кружки цветов выскакивают по очереди и приподнимаются под мышью (colorfly.js)
   if (typeof ColorFly !== 'undefined') ctxMenu.querySelectorAll('.ctx-colors').forEach((row) => ColorFly.enter(row, 'button'));
   if (window.Glide) Glide.menu(ctxMenu); // подсветка пункта едет за мышью и стрелками (glide.js)
-  if (window.UiMotion) UiMotion.drop(ctxMenu, { up: y < e.clientY - 1 }); // раскрывается шторкой, пункты падают по очереди (motion.js)
+  if (window.UiMotion) UiMotion.drop(ctxMenu, { up: a ? y < a.top : y < e.clientY - 1 }); // раскрывается шторкой, пункты падают по очереди (motion.js)
 }
 let menuClosed = { tag: '', t: 0 }; // какое меню закрыли и когда — повторный щелчок по «＋» закрывает, а не открывает снова
 function closeMenu() { if (ctxMenu) { menuClosed = { tag: ctxMenu.dataset.tag || '', t: Date.now() }; ctxMenu.remove(); ctxMenu = null; } }
@@ -1711,6 +1875,7 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ctxMenu) {
 window.addEventListener('keydown', (e) => {
   const g = ctxMenu && ctxMenu._glide;
   if (!g || !g.move) return;
+  if (e.target.closest && e.target.closest('.es-tick')) return; // стрелки двигают шкалу (expslider.js), а не пункты
   const d = { ArrowDown: 1, ArrowUp: -1, Home: 'home', End: 'end' }[e.key];
   if (d === undefined) return;
   e.preventDefault(); e.stopPropagation();
@@ -1758,14 +1923,16 @@ function presMenu(e, key, item, isPl) {
   const liveSl = item.slides.find((s) => s.k === 'live');
   const x = entryByKey(key) || { key, item };
   const inFeed = workIsView() && (feedAll() || key === openKey);
+  const blk = isBlock(item);
   showMenu(e, [
     ...(inFeed ? [] : [{ label: 'Открыть в ленте', key: 'Enter', fn: () => openEntry(key) }, '-']),
+    ...(blk ? blockMenuItems(e, item) : []),
     ...(liveSl ? [{ label: 'Предпросмотр', fn: () => srcPopup(liveSl.src, e) }, '-'] : []),
     ...(n > 1 ? [{ label: `Тема для выделенных (${n})…`, fn: () => openThemeForSelected() }, '-'] : []),
     ...songMenuItems(item, selectedItems().map((x) => x.item)),
     { label: 'Вставить слайды в конец', key: 'Ctrl+V', fn: () => svcPaste({ item, after: item.slides.length ? item.slides[item.slides.length - 1].id : null }) },
-    { label: 'Выделить все слайды', key: 'Ctrl+A', fn: () => { sel = item.slides.map((s) => ({ key, sid: s.id })); updatePlaylistLive(); } },
-    { label: 'Копировать все слайды', fn: () => copySlides(item.slides).then((ok) => ok && flashStatus(`Скопировано слайдов: ${item.slides.length}`)) },
+    ...(blockEmpty(item) ? [] : [{ label: 'Выделить все слайды', key: 'Ctrl+A', fn: () => { sel = item.slides.map((s) => ({ key, sid: s.id })); updatePlaylistLive(); } },
+    { label: 'Копировать все слайды', fn: () => copySlides(item.slides).then((ok) => ok && flashStatus(`Скопировано слайдов: ${item.slides.length}`)) }]),
     '-',
     { label: 'Открыть в редакторе тем', disabled: !item.slides.some((s) => ['text', 'bible', 'custom'].includes(s.k)), fn: () => openSlideLook(item) },
     ...((() => { const a = item.slides.find((s) => s.k === 'audio' && s.path); return a ? [{ label: 'Открыть в аудиоредакторе', fn: () => openAudioEditor({ name: item.name, path: a.path, url: a.url }, { kind: 'item', itemId: item.id, slideId: a.id }) }] : []; })()),
@@ -1774,7 +1941,7 @@ function presMenu(e, key, item, isPl) {
     ...(itemPath(item) ? [{ label: 'Показать в проводнике', fn: () => revealFile(itemPath(item)) }] : []),
     { label: 'Переход и авто-переключение' + (n > 1 ? ` (${n})` : '') + '…' + (item.trans || item.auto ? ' ✓' : ''), fn: () => openFx('item', n > 1 ? selectedItems().map((y) => y.item) : [item]) },
     { label: n > 1 ? 'Тема только этого…' : 'Тема…', fn: () => openThemePicker({ kind: 'item', item, name: item.name }) },
-    { label: 'Переименовать…', fn: () => renamePres(item) },
+    ...(blk ? [] : [{ label: 'Переименовать…', fn: () => renamePres(item) }]),
     { label: `Слой: ${layerById(pickedLayer(x)) ? layerName(layerById(pickedLayer(x))) : 'сам'}…`, fn: () => layerPickMenu(e, n > 1 ? selectedItems() : [x]) },
     ...(lib.macros && lib.macros.length && entryByKey(key) ? [{ label: 'Привязать макрос…', fn: () => mcAttachMenu(e, { kind: 'entry', key }) }] : []),
     ...(typeof stPresMenu === 'function' ? stPresMenu(e, item) : []), // сценический макет при показе (stage.js)
@@ -1782,8 +1949,8 @@ function presMenu(e, key, item, isPl) {
     { label: n > 1 ? `Экспорт презентаций (${n})…` : 'Экспорт презентации…', title: 'В файл вместе с её темами — на другом компьютере покажется так же', fn: () => exportPres(n > 1 ? selectedItems().map((y) => y.item) : [item]) },
     { label: 'Копия презентации', fn: () => addItems([{ ...JSON.parse(JSON.stringify(item)), id: newId(), name: item.name + ' (копия)', slides: Slides.copy(item.slides) }], false) },
     '-',
-    { label: 'Цвет в списке', colors: MARKS, value: item.color, fn: (c) => setMark(item, c) },
-    '-',
+    ...(blk ? [] : [{ label: 'Цвет в списке', colors: MARKS, value: item.color, fn: (c) => setMark(item, c) }, '-']),
+    ...(isPl && entryByKey(key) ? [{ label: '＋ Пустой блок после этого', fn: () => addEmptyBlock(dropBeforeKey(viewEntries(), key, 'after')) }, '-'] : []),
     n > 1 ? { label: (isPl ? 'Убрать из плейлиста' : 'Удалить из библиотеки') + ` (${n})`, key: 'Delete', fn: () => deleteSelItems() }
       : isPl ? { label: 'Убрать из плейлиста', key: 'Delete', fn: () => removeEntry(key) } : { label: 'Удалить из библиотеки', key: 'Delete', fn: () => removeFromLibrary(item) },
   ]);
@@ -1986,7 +2153,8 @@ function removeFromLibrary(item) {
 // Добавить новые презентации в то, что открыто: в плейлист — в конец, в библиотеку — в список.
 // how: 'pool' — файл из медиапула (в плейлист можно); 'rescue' — уже сделанная работа (песня, редактор):
 // открыт плейлист — сохраняется в библиотеку, чтобы не пропала; иначе в плейлисте новое не создаётся (plNoCreate)
-function addItems(items, alsoToLibrary, how) {
+// before — ключ пункта, перед которым поставить (перетащили из медиапула между пунктами); не задан — в конец
+function addItems(items, alsoToLibrary, how, before) {
   let v = findView();
   if (!v) { showNotice('Сначала создайте плейлист или библиотеку', true); return; }
   if (lib.view.kind === 'pl' && how !== 'pool') {
@@ -2005,9 +2173,14 @@ function addItems(items, alsoToLibrary, how) {
     lib.items[it.id] = it;
     if (lib.view.kind === 'pl') {
       lastKey = newId();
-      v.entries.push({ eid: lastKey, item: it.id });
+      const at = before ? v.entries.findIndex((x) => x.eid === before) : -1;
+      v.entries.splice(at < 0 ? v.entries.length : at, 0, { eid: lastKey, item: it.id });
       if (alsoToLibrary && lib.libraries[0] && !lib.libraries[0].items.includes(it.id)) lib.libraries[0].items.push(it.id);
-    } else { v.items.push(it.id); lastKey = it.id; }
+    } else if (!v.items.includes(it.id)) {
+      const at = before ? v.items.indexOf(before) : -1;
+      v.items.splice(at < 0 ? v.items.length : at, 0, it.id);
+      lastKey = it.id;
+    }
   }
   // В ленте ничего не открыто — сразу открыть добавленное; иначе рабочее не меняем, добавленное — в «Содержании»
   openIfIdle(lastKey);
@@ -2019,14 +2192,14 @@ function addItems(items, alsoToLibrary, how) {
   if (tab !== 'service') setTab('service');
   renderService();
   const feed = $('svcFeed');
-  if (feedAll() && workIsView()) feed.scrollTop = feed.scrollHeight;
+  if (feedAll() && workIsView() && !before) feed.scrollTop = feed.scrollHeight;
 }
 
 const fromFileItem = (f) => Slides.fromFile(f);
 
-function addFileResult({ items, errors }, fromPool) {
+function addFileResult({ items, errors }, fromPool, before) {
   if (!fromPool && items.length && plNoCreate()) return; // файлы с диска — только в библиотеку
-  if (items.length) addItems(items.map(fromFileItem), false, fromPool ? 'pool' : undefined);
+  if (items.length) addItems(items.map(fromFileItem), false, fromPool ? 'pool' : undefined, before);
   showNotice(errors.length ? 'Не удалось добавить: ' + errors.join('; ') : '', errors.length > 0);
 }
 
@@ -2035,14 +2208,14 @@ async function svcAddFiles() {
   await addAll();
 }
 
-async function svcAddPaths(paths, fromPool) {
+async function svcAddPaths(paths, fromPool, before) {
   if (!findView()) return;
   // Из Проводника — как «Добавить…» (песни, презентации и темы тоже); в плейлист — нельзя, из медиапула — можно
   if (!fromPool) { await addAnything(await window.api.addRead(paths, { slideWidth: slideWidth(), groupDecks: true }), true); return; }
   const res = await window.api.describeFiles(paths, { slideWidth: slideWidth(), groupDecks: true });
   if (fromPool) res.items.forEach((i) => { if (i.type === 'image' || i.type === 'video') i.fit = poolFitValue(); });
   else markPoolFit(res.items);
-  addFileResult(res, fromPool);
+  addFileResult(res, fromPool, before);
 }
 
 /* ----- Библия → слайды ----- */
@@ -2363,16 +2536,30 @@ function dropList(e, kind, x, beforeKey) {
 
 // Пустое место «Содержания» и ленты — стихи, источник или готовая презентация в конец списка
 // («Содержание» — открытый слева список, лента — рабочий: можно тянуть из библиотеки прямо в ленту плейлиста)
+// Над пустым местом под пунктами — линия после последнего пункта (встанет в конец); пустой список — рамка вокруг
 for (const id of ['contentBox', 'svcFeed']) {
   const el = $(id);
-  const target = () => (id === 'svcFeed' && work && findView(work) ? { kind: work.kind, v: findView(work) } : findView() ? { kind: lib.view.kind, v: findView() } : null);
+  const target = () => (id === 'svcFeed' && work && findView(work) ? { kind: work.kind, v: findView(work), view: { ...work } } : findView() ? { kind: lib.view.kind, v: findView(), view: { ...lib.view } } : null);
   const tk = (t) => t.kind + ':' + t.v.id;
-  el.addEventListener('dragover', (e) => { const t = target(); if (t && (isListDrag(e) || isPoolDrag(e) || isForeignItemDrag(e, tk(t)))) { e.preventDefault(); el.classList.add('drop'); } });
-  el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); });
+  const rowSel = id === 'svcFeed' ? '.svc-item[data-key]' : '.svc-sub[data-key]';
+  const lastRow = () => { const rows = el.querySelectorAll(rowSel); return rows[rows.length - 1] || null; };
+  const accepts = (e, t) => isListDrag(e) || isPoolDrag(e) || isForeignItemDrag(e, tk(t)) || (t.kind === 'pl' && isOwnEntryDrag(e, tk(t)));
+  el.addEventListener('dragover', (e) => {
+    const t = target();
+    if (!t || !accepts(e, t)) return;
+    e.preventDefault();
+    if (e.target.closest && e.target.closest(rowSel)) return; // над пунктом — линию ставит сам пункт
+    const last = viewEntries(t.view).length ? lastRow() : null;
+    if (last) { el.classList.remove('drop'); dropMark(last, 'after'); } else { dropMarksOff(); el.classList.add('drop'); }
+  });
+  el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) { el.classList.remove('drop'); dropMarksOff(); } });
   el.addEventListener('drop', (e) => {
     el.classList.remove('drop');
+    dropMarksOff();
     const t = target();
     if (!t) return;
+    // Свой пункт плейлиста — в конец
+    if (t.kind === 'pl' && isOwnEntryDrag(e, tk(t))) { e.preventDefault(); moveEntries(draggedEntryKeys(e), null, t.view); return; }
     // Пункты из другого списка (библиотека → плейлист, плейлист → библиотека, между плейлистами) — все выделенные
     if (isForeignItemDrag(e, tk(t))) {
       const ids = draggedItemIds(e);

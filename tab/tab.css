@@ -21,6 +21,19 @@ body.live { background: #000; }
 h1 { font-size: 21px; font-weight: 600; text-align: center; margin: 0 0 4px; }
 .pc { text-align: center; color: var(--muted); margin: 0 0 18px; }
 .pc b { color: var(--text); font-weight: 600; }
+/* Выбор компьютера (несколько компьютеров с программой в сети) */
+#pcBox { margin: 0 0 16px; }
+#pcBox[hidden], #pcOne[hidden] { display: none; }
+.pc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+button.pc-find { flex: 0 0 auto; min-height: 32px; padding: 4px 12px; font-size: 13px; font-weight: 500; }
+.pc-list { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow: auto; }
+.pc-item { display: flex; align-items: center; gap: 10px; text-align: left; font-weight: 500; min-height: 52px; padding: 8px 14px; }
+.pc-item .pc-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); }
+.pc-item .pc-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-item .pc-s { flex: 0 0 auto; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.pc-item.on { border-color: var(--live); box-shadow: 0 0 0 1px var(--live) inset; }
+.pc-item.on .pc-dot { border-color: var(--live); background: var(--live); }
+.pc-item.off { opacity: .6; }
 .fld { display: block; margin: 0 0 12px; }
 .fld span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
 input { width: 100%; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; outline: none; }
@@ -41,6 +54,8 @@ button:disabled { opacity: .55; }
 .ui-frame[hidden] { display: none; }
 /* Обёртка: рамка не может растянуть страницу ни на долю пикселя (иначе Chrome отдаляет её и окно прыгает) */
 #uiWrap { position: fixed; inset: 0; overflow: hidden; contain: strict; }
+/* Пока виден вход — обёртка (она поверх) не перехватывает касания: иначе кнопки входа не нажимались */
+body:not(.live) #uiWrap { visibility: hidden; pointer-events: none; }
 #edWrap { position: fixed; inset: 0; z-index: 5; background: rgba(0, 0, 0, .5); overflow: hidden; contain: strict; }
 #edWrap[hidden] { display: none; }
 #lostBar { position: fixed; z-index: 10; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 9px;

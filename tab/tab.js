@@ -27,6 +27,10 @@
       'Отключено': 'Disconnected', 'Связь с компьютером прервалась': 'Connection to the computer was lost', 'Неверный код': 'Wrong code',
       'Громкость на компьютере': 'Volume on the computer', 'Громкость компьютера': 'Computer volume', 'без звука': 'muted', 'Нет связи с компьютером A': 'No connection to computer A',
       'Отказано': 'Refused', 'Картинка': 'Picture', 'Планшет': 'Tablet', 'MP Планшет': 'MP Tablet',
+      'Каким компьютером управлять': 'Which computer to control', 'Обновить': 'Refresh', 'этот': 'this one', 'управляют': 'in use',
+      'управление выключено': 'control is off', 'нет в сети': 'not on the network', 'Ищу компьютеры…': 'Looking for computers…',
+      'Выберите компьютер': 'Choose a computer',
+      'На этом компьютере не разрешено управление: Настройки → Удалённое управление → «Разрешить управление этим компьютером».': 'Control is not allowed on this computer: Settings → Remote control → “Allow control of this computer”.',
     },
     et: {
       'Подключение к компьютеру': 'Ühendus arvutiga', 'Код с компьютера': 'Arvuti kood', 'Имя планшета': 'Tahvelarvuti nimi',
@@ -38,6 +42,10 @@
       'Отключено': 'Ühendus lõpetatud', 'Связь с компьютером прервалась': 'Ühendus arvutiga katkes', 'Неверный код': 'Vale kood',
       'Громкость на компьютере': 'Helitugevus arvutis', 'Громкость компьютера': 'Arvuti helitugevus', 'без звука': 'helita', 'Нет связи с компьютером A': 'Arvutiga A pole ühendust',
       'Отказано': 'Keeldutud', 'Картинка': 'Pilt', 'Планшет': 'Tahvel', 'MP Планшет': 'MP Tahvel',
+      'Каким компьютером управлять': 'Millist arvutit juhtida', 'Обновить': 'Värskenda', 'этот': 'see', 'управляют': 'kasutusel',
+      'управление выключено': 'juhtimine väljas', 'нет в сети': 'pole võrgus', 'Ищу компьютеры…': 'Otsin arvuteid…',
+      'Выберите компьютер': 'Valige arvuti',
+      'На этом компьютере не разрешено управление: Настройки → Удалённое управление → «Разрешить управление этим компьютером».': 'Selle arvuti juhtimine pole lubatud: Seaded → Kaugjuhtimine → „Luba selle arvuti juhtimine“.',
     },
   };
   const lang = (() => {
@@ -57,7 +65,13 @@
     ws: null, on: false, name: '', id: '', sid: '', fkey: '', upDir: '', ls: null, show: null, profile: '', fresh: false,
     lost: 0, bye: null, seq: 0, calls: new Map(), q: [], last: 0, retry: 0, ver: '', hostName: '', relogin: false, connecting: false,
   };
-  const auth = () => store.get('auth:' + location.host) || null; // { key, id, name } — ключ этого планшета на компьютере
+  /* Какой компьютер: приложение открыто по адресу одного («дверь»), другие в сети — через него (tabsrv.js: /tab/pc/<id>/…).
+     pc — id выбранного другого компьютера ('' — сама дверь). Ключ и сеанс у каждого компьютера свои */
+  const PC_KEY = 'pc:' + location.host;
+  const pcSel = () => { const v = store.get(PC_KEY); return v && typeof v.id === 'string' && /^[0-9a-f]{4,32}$/.test(v.id) ? v : null; };
+  const base = () => { const p = pcSel(); return p ? '/tab/pc/' + p.id : ''; };
+  const ak = () => location.host + (pcSel() ? '|' + pcSel().id : ''); // auth:, sess: — у каждого компьютера свои
+  const auth = () => store.get('auth:' + ak()) || null; // { key, id, name } — ключ этого планшета на компьютере
   const memo = new Map(); // /wpf/ base64 → исходный file:///… (обратно — то же самое)
 
   const frames = { main: null, editor: null }; // { win, ready, q: [] }
@@ -72,7 +86,7 @@
     document.body.classList.add('live');
     frames.main = null;
     S.early = [];
-    frameEl.src = '/tab/ui/index.html?v=' + encodeURIComponent(S.ver || '');
+    frameEl.src = base() + '/tab/ui/index.html?v=' + encodeURIComponent(S.ver || '');
     frameEl.hidden = false;
     fit();
   }
@@ -94,7 +108,7 @@
   };
 
   /* ----- Связь ----- */
-  const wsUrl = () => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/wp';
+  const wsUrl = () => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + base() + '/wp';
   function sendRaw(txt) { try { if (S.ws && S.ws.readyState === 1) { S.ws.send(txt); return true; } } catch { /* закрылось */ } return false; }
   function hello(extra) { return JSON.stringify({ t: 'hello', v: 1, fmt: 'json', name: store.get('name') || defName(), ...extra }); }
   function stateNotify() {
@@ -152,7 +166,7 @@
         let m = null;
         try { m = JSON.parse(txt); } catch { return; }
         if (m.t === 'bye') {
-          if (m.code === 'key') store.set('auth:' + location.host, null);
+          if (m.code === 'key') store.set('auth:' + ak(), null);
           finish(false, t(String(m.text || m.code || 'Отказано')), m.code === 'key' || m.code === 'code');
           try { w.close(); } catch { /* уже */ }
           return;
@@ -169,14 +183,14 @@
     S.calls.clear();
     S.q = [];
     S.ws = ws; S.on = true; S.lost = 0; S.bye = null; S.relogin = false;
-    S.hostName = String(m.name || location.hostname); S.id = String(m.id || ''); S.sid = String(m.sid || '');
+    S.hostName = String(m.name || (pcSel() || {}).name || location.hostname); S.id = String(m.id || ''); S.sid = String(m.sid || '');
     S.fkey = /^[0-9a-f]{32}$/.test(m.fkey) ? m.fkey : ''; S.upDir = String(m.upDir || ''); S.profile = String(m.profile || '');
     S.ls = m.ls && typeof m.ls === 'object' ? m.ls : null; S.show = m.show && typeof m.show === 'object' ? m.show : null; S.fresh = true;
     memo.clear();
     const a = auth() || {};
     if (typeof m.key === 'string' && /^[0-9a-f]{64}$/.test(m.key)) a.key = m.key;
-    if (a.key) store.set('auth:' + location.host, { ...a, id: S.id, name: S.hostName });
-    store.set('sess:' + location.host, { sid: S.sid, fkey: S.fkey, upDir: S.upDir, name: S.hostName, id: S.id, profile: S.profile, at: Date.now() });
+    if (a.key) store.set('auth:' + ak(), { ...a, id: S.id, name: S.hostName });
+    store.set('sess:' + ak(), { sid: S.sid, fkey: S.fkey, upDir: S.upDir, name: S.hostName, id: S.id, profile: S.profile, at: Date.now() });
     openUi();
   }
   // Рабочее соединение закрылось: компьютер попрощался — конец; оборвалось — тем же сеансом обратно
@@ -212,7 +226,7 @@
           try { w.close(); } catch { /* уже */ }
           if (m.code === 'gone' && !S.relogin) { S.relogin = true; retry(100); return; } // компьютер перезапускали — войти ключом заново
           if (m.code === 'busy' || m.code === 'wait') { retry(2000); return; } // компьютер ещё сохраняет прошлое подключение — подождать
-          if (m.code === 'key') store.set('auth:' + location.host, null);
+          if (m.code === 'key') store.set('auth:' + ak(), null);
           end({ code: String(m.code || ''), text: String(m.text || t('Отключено')) });
         }
       },
@@ -237,12 +251,13 @@
     for (const [i, pg] of S.calls) { const f = frames[pg]; if (f) try { f.win.TabShim.fail(i, 'Связь с компьютером A прервалась'); } catch { /* закрыто */ } }
     S.calls.clear();
     S.q = [];
-    store.set('sess:' + location.host, null);
+    store.set('sess:' + ak(), null);
     try { if (ws && ws.readyState <= 1) ws.close(1000, 'bye'); } catch { /* уже */ }
     closeUi();
     stateNotify();
     showErr(bye && bye.text ? bye.text : '');
     setLogin();
+    pcLoad(true); // свежий список: «управляют» у только что отпущенного компьютера уже неправда
   }
   function disconnect() {
     if (!S.on) return;
@@ -345,7 +360,7 @@
       edEl.className = 'ui-frame';
       edEl.setAttribute('scrolling', 'no'); // iPad: рамка не растягивается под содержимое
       edEl.title = t('Картинка');
-      edEl.src = '/tab/ui/editor.html?v=' + encodeURIComponent(S.ver || '');
+      edEl.src = base() + '/tab/ui/editor.html?v=' + encodeURIComponent(S.ver || '');
       edWrap.appendChild(edEl);
       fitKey = ''; // новая рамка — размер ей задать заново
     }
@@ -368,7 +383,7 @@
       const name = String(file.name || 'file');
       const b = btoa(String.fromCharCode(...new TextEncoder().encode(name))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
       const x = new XMLHttpRequest();
-      x.open('PUT', '/wpu/' + S.fkey + '/' + tag + '/' + b);
+      x.open('PUT', base() + '/wpu/' + S.fkey + '/' + tag + '/' + b);
       x.upload.onprogress = (e) => { if (onp && e.lengthComputable) onp(e.loaded / e.total); };
       x.onload = () => {
         if (x.status !== 200) { no(new Error('Компьютер не принял файл (' + x.status + ')')); return; }
@@ -448,7 +463,7 @@
   document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false, capture: true });
   // Перезагрузка (жест вниз от верхней строки — ui-tab.js): тем же сеансом, без нового входа и загрузки данных
   function reload() {
-    if (S.on && S.sid) store.set('sess:' + location.host, { sid: S.sid, fkey: S.fkey, upDir: S.upDir, name: S.hostName, id: S.id, profile: S.profile, at: Date.now() });
+    if (S.on && S.sid) store.set('sess:' + ak(), { sid: S.sid, fkey: S.fkey, upDir: S.upDir, name: S.hostName, id: S.id, profile: S.profile, at: Date.now() });
     location.reload();
   }
 
@@ -529,7 +544,7 @@
     const d = w.document;
     if (!d || d.getElementById('tabScaleBtn')) return;
     const s = d.createElement('script');
-    s.src = '/tab/ui-tab.js?v=' + encodeURIComponent(S.ver || '');
+    s.src = base() + '/tab/ui-tab.js?v=' + encodeURIComponent(S.ver || '');
     d.head.appendChild(s);
   }
 
@@ -565,21 +580,84 @@
   $('codeIn').addEventListener('input', () => { const v = $('codeIn').value.replace(/\D/g, '').slice(0, 6); $('codeIn').value = v.length > 3 ? v.slice(0, 3) + ' ' + v.slice(3) : v; });
   $('codeIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(true); });
 
-  // Что за компьютер и версия файлов (кэш окна); знакомый планшет — сразу внутрь
-  async function boot() {
-    setLogin();
+  /* ----- Несколько компьютеров в сети: каким управлять (07.12.2026) -----
+     Список — у «двери» (GET /tab/pcs: этот компьютер и другие, где разрешено управление). Один компьютер — как раньше,
+     строкой «Компьютер: …»; несколько — кнопками, выбранный подсвечен и запоминается. */
+  const PCS = { self: null, list: [], busy: false };
+  function pcRender() {
+    const all = PCS.self ? [{ ...PCS.self, here: true }, ...PCS.list] : PCS.list;
+    const sel = pcSel();
+    const many = all.length > 1 || (!!sel && !all.some((x) => x.id === sel.id));
+    $('pcBox').hidden = !many;
+    $('pcOne').hidden = many;
+    if (!many) return;
+    const cur = sel ? sel.id : PCS.self ? PCS.self.id : '';
+    const rows = all.slice();
+    if (sel && !rows.some((x) => x.id === sel.id)) rows.push({ id: sel.id, name: sel.name || sel.id, gone: true });
+    $('pcList').replaceChildren(...rows.map((x) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pc-item' + (x.id === cur ? ' on' : '') + (x.gone || x.on === false ? ' off' : '');
+      b.setAttribute('role', 'option');
+      b.setAttribute('aria-selected', String(x.id === cur));
+      const dot = document.createElement('span'); dot.className = 'pc-dot';
+      const n = document.createElement('span'); n.className = 'pc-n'; n.textContent = x.name || x.id;
+      const s = document.createElement('span'); s.className = 'pc-s';
+      s.textContent = [x.here ? t('этот') : '', x.gone ? t('нет в сети') : x.on === false ? t('управление выключено') : x.busy ? t('управляют') : ''].filter(Boolean).join(' · ');
+      b.append(dot, n, s);
+      b.addEventListener('click', () => pcPick(x));
+      return b;
+    }));
+  }
+  async function pcLoad(fresh) {
+    if (PCS.busy) return;
+    PCS.busy = true;
+    $('pcFind').disabled = true;
+    if (fresh) $('state').textContent = t('Ищу компьютеры…');
     try {
-      const r = await fetch('/tab/ping', { cache: 'no-store' });
+      const r = await fetch('/tab/pcs' + (fresh ? '?fresh=1' : ''), { cache: 'no-store' });
+      const j = await r.json();
+      PCS.self = j.self && j.self.id ? j.self : null;
+      PCS.list = Array.isArray(j.list) ? j.list : [];
+    } catch { /* старая версия программы на двери — только она сама */ }
+    PCS.busy = false;
+    $('pcFind').disabled = false;
+    if (fresh && $('state').textContent === t('Ищу компьютеры…')) $('state').textContent = '';
+    pcRender();
+  }
+  // Выбрали компьютер: свой ключ и сеанс у него, своя версия файлов
+  async function pcPick(x) {
+    if (S.on || S.connecting) return;
+    store.set(PC_KEY, x.here ? null : { id: x.id, name: x.name || '' });
+    S.wantCode = false;
+    showErr('');
+    pcRender();
+    setLogin();
+    await pcPing();
+  }
+  // Выбранный компьютер: имя, версия файлов, разрешено ли управление
+  async function pcPing() {
+    try {
+      const r = await fetch(base() + '/tab/ping', { cache: 'no-store' });
       const j = await r.json();
       S.ver = String(j.ver || '');
       $('pcName').textContent = j.name || location.hostname;
-      if (!j.on) showErr(t('Код виден на компьютере: Настройки → Удалённое управление → «Разрешить управление этим компьютером».'));
-    } catch { showErr(t('Нет связи с компьютером')); }
+      if (!j.on) showErr(t('На этом компьютере не разрешено управление: Настройки → Удалённое управление → «Разрешить управление этим компьютером».'));
+      return true;
+    } catch { showErr(t('Нет связи с компьютером')); return false; }
+  }
+  $('pcFind').addEventListener('click', () => pcLoad(true));
+
+  // Что за компьютер и версия файлов (кэш окна); знакомый планшет — сразу внутрь
+  async function boot() {
+    setLogin();
+    await pcLoad(false);
+    const reach = await pcPing();
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/tab/sw.js', { scope: '/tab/' }).catch(() => {});
     const a = auth();
     if (!a || !a.key) return;
     // Окно приложения перезапустилось (iPad выгружает его в фоне): сначала — тем же сеансом, без новой загрузки данных
-    const ss = store.get('sess:' + location.host);
+    const ss = store.get('sess:' + ak());
     if (ss && ss.sid && Date.now() - ss.at < GRACE * 3) {
       S.on = true; S.lost = Date.now(); S.sid = ss.sid; S.fkey = ss.fkey; S.upDir = ss.upDir; S.hostName = ss.name; S.id = ss.id; S.profile = ss.profile; S.fresh = false;
       $('state').textContent = t('Подключаю…');
@@ -587,6 +665,8 @@
       resume();
       return;
     }
+    // Компьютеров несколько — сам не входит: человек выбирает (выбранный в прошлый раз уже подсвечен)
+    if (!$('pcBox').hidden || !reach) return;
     go(false);
   }
   boot();

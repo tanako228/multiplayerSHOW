@@ -86,6 +86,22 @@ const svCheckbox = (text, checked, on) => {
   return l;
 };
 // Путь файла из file:/// адреса (у старых слайдов может не быть path)
+// Видео или музыка открывается? Читаем только начало файла (metadata); долго думает — не считаем сломанным
+function svProbe(m) {
+  return new Promise((ok) => {
+    const url = m.url || 'file:///' + m.path.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:');
+    const el = document.createElement(m.kind === 'audio' ? 'audio' : 'video');
+    let done = false;
+    const end = (v) => { if (done) return; done = true; clearTimeout(t); el.removeAttribute('src'); el.load(); ok(v); };
+    const t = setTimeout(() => end(true), 5000);
+    el.muted = true;
+    el.preload = 'metadata';
+    el.addEventListener('loadedmetadata', () => end(true), { once: true });
+    el.addEventListener('error', () => end(false), { once: true });
+    el.src = url;
+  });
+}
+
 function svPathOf(x) {
   if (!x) return '';
   if (x.path) return x.path;
@@ -104,7 +120,7 @@ $('svcCheckBtn').addEventListener('click', () => svcCheck());
 // где встречается — для подписи
 function svcMediaUse() {
   const out = [];
-  const add = (x, where, kind) => { const p = svPathOf(x); if (p) out.push({ path: p, name: x.name || p.split(/[\\/]/).pop(), where, kind }); };
+  const add = (x, where, kind) => { const p = svPathOf(x); if (p) out.push({ path: p, url: /^file:/i.test(String(x.url || '')) ? x.url : '', name: x.name || p.split(/[\\/]/).pop(), where, kind }); };
   const used = new Set();
   for (const { item } of workEntries()) {
     for (const s of item.slides || []) {
@@ -173,6 +189,15 @@ async function svcCheck() {
   else if (!lost.length) note(gf, 'ok', `Все файлы на месте: ${media.length}.`);
   for (const m of lost.slice(0, 30)) note(gf, 'bad', `Нет файла <b>${escapeHtml(m.name)}</b> — ${escapeHtml(m.places.join(', '))}<div class="sv-files">${escapeHtml(m.path)}</div>`);
   if (lost.length > 30) note(gf, 'bad', `…и ещё ${lost.length - 30}`);
+  // Файл на месте, но не открывается (повреждён, не тот формат) — в зале был бы чёрный экран или тишина
+  const playable = media.filter((m, i) => have[i] && (m.kind === 'video' || m.kind === 'audio'));
+  const broken = [];
+  for (let i = 0; i < playable.length; i += 6) {
+    const part = playable.slice(i, i + 6);
+    (await Promise.all(part.map(svProbe))).forEach((ok, j) => { if (!ok) broken.push(part[j]); });
+  }
+  for (const m of broken.slice(0, 30)) note(gf, 'bad', `Файл <b>${escapeHtml(m.name)}</b> не открывается — повреждён или формат не поддерживается; в зале будет ${m.kind === 'audio' ? 'тишина' : 'чёрный экран'} — ${escapeHtml(m.places.join(', '))}<div class="sv-files">${escapeHtml(m.path)}</div>`);
+  if (broken.length > 30) note(gf, 'bad', `…и ещё ${broken.length - 30}`);
 
   // 2. Мониторы и выходы
   const gm = grp('Мониторы и вывод', 'output');

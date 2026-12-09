@@ -385,6 +385,22 @@
     .ctx-menu .ctx-colors button:hover { border-color: var(--text); background: inherit; }
     .ctx-menu .ctx-colors button.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--panel) inset; }
     .ctx-menu .ctx-colors button.none { background: linear-gradient(135deg, transparent 45%, var(--warn) 45%, var(--warn) 55%, transparent 55%); }
+    /* Набор иконок пустого блока (plblock.js): сетка по центру, много своих — прокрутка внутри (до 5 рядов) */
+    .ctx-menu .ctx-icons { display: block; padding: 4px 10px 8px; }
+    .ctx-menu .ctx-icons .ctx-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ctx-menu .ctx-icon-grid { display: grid; grid-template-columns: repeat(7, 28px); justify-content: center; gap: 6px; max-height: calc(28px * 5 + 6px * 4 + 4px); overflow-y: auto; overscroll-behavior: contain; padding: 2px; scrollbar-width: thin; scrollbar-gutter: stable both-edges; }
+    .ctx-menu .ctx-icons .ctx-icon-grid button { width: 28px; height: 28px; display: grid; place-items: center; place-content: center; padding: 0; border-radius: calc(7px * var(--rk, 1)); border: 1px solid var(--line); background: var(--field); color: var(--text); } /* place-content: у .ctx-menu button — space-between, он прижимал иконку влево */
+    .ctx-menu .ctx-icons .ctx-icon-grid button svg { width: 16px; height: 16px; display: block; }
+    .ctx-menu .ctx-icons .ctx-icon-grid button img { width: 20px; height: 20px; display: block; object-fit: contain; }
+    .ctx-menu .ctx-icons .ctx-icon-grid button:hover { border-color: var(--text); background: var(--field); }
+    .ctx-menu .ctx-icons .ctx-icon-grid button.on { border-color: var(--live); color: var(--live); box-shadow: 0 0 0 1px var(--live) inset; }
+    .ctx-menu .ctx-icons .ctx-title button.add { width: auto; height: auto; display: inline-flex; padding: 2px 8px; border-radius: calc(5px * var(--rk, 1)); border: 1px dashed var(--line); background: none; color: var(--muted); font-size: 12px; }
+    .ctx-menu .ctx-icons .ctx-title button.add:hover { color: var(--text); border-color: var(--text); }
+    .blk-ico.own img { width: 100%; height: 100%; display: block; object-fit: contain; }
+    /* Пункты выбора с галочкой (showMenu: check) */
+    .ctx-menu button.ctx-chk { justify-content: flex-start; gap: 6px; }
+    .ctx-menu .ctx-tick { width: 14px; flex: none; color: var(--live); font-weight: 700; }
+    .ctx-menu button.ctx-chk.on .ctx-lbl { color: var(--live); font-weight: 600; }
     #contentTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .svc-sub { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: calc(5px * var(--rk, 1)); padding: 6px 8px; font-size: 13px; }
     .svc-sub:hover { background: var(--field); }
@@ -448,7 +464,29 @@
 
     /* Пункт ленты: полоса-заголовок и под ней слайды, без подложки */
     .svc-item { padding-bottom: 16px; flex: none; }
-    .svc-item.drop-item .svc-ihead { box-shadow: 0 -3px 0 0 var(--live); }
+    /* Перетаскивание в список: линия с точкой — куда встанет (перед/после пункта); подсветка — внутрь блока (plblock.js) */
+    .svc-sub, .svc-item { position: relative; }
+    :is(.svc-sub, .svc-item):is(.ins-before, .ins-after)::after { content: ''; position: absolute; left: 6px; right: 2px; height: 2px; border-radius: 2px; background: var(--live); box-shadow: 0 0 6px color-mix(in srgb, var(--live) 60%, transparent); pointer-events: none; z-index: 3; }
+    :is(.svc-sub, .svc-item):is(.ins-before, .ins-after)::before { content: ''; position: absolute; left: 0; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--live); background: var(--ink); pointer-events: none; z-index: 4; }
+    .svc-sub.ins-before::after { top: -1.5px; }
+    .svc-sub.ins-before::before { top: -4.5px; }
+    .svc-sub.ins-after::after { bottom: -1.5px; }
+    .svc-sub.ins-after::before { bottom: -4.5px; }
+    .svc-item.ins-before::after { top: -9px; }
+    .svc-item.ins-before::before { top: -12px; }
+    .svc-item.ins-after::after { bottom: 7px; }
+    .svc-item.ins-after::before { bottom: 4px; }
+    .svc-sub.drop-into { border-color: var(--live); background: color-mix(in srgb, var(--live) 20%, transparent); }
+    .svc-item.drop-into { outline: 2px solid var(--live); outline-offset: 2px; border-radius: calc(6px * var(--rk, 1)); background: color-mix(in srgb, var(--live) 8%, transparent); }
+    /* Пустой блок: пунктирная рамка (его цветом), подпись «пусто» */
+    .svc-sub.blk-empty { border: 1px dashed color-mix(in srgb, var(--muted) 55%, transparent); }
+    .svc-sub.blk-empty.marked { border-color: color-mix(in srgb, var(--mark) 80%, var(--text)); }
+    .svc-sub.blk-empty .t { font-style: italic; }
+    .svc-sub.blk-empty.drop-into { border-style: solid; border-color: var(--live); }
+    .svc-sub .blk-tag { flex: none; font-size: 11px; color: var(--muted); }
+    .svc-item.blk-empty .blk-hint { padding: 22px 14px; font-size: 13px; line-height: 1.45; }
+    .svc-item.blk-empty.marked .blk-hint { border-color: color-mix(in srgb, var(--mark) 70%, transparent); }
+    .svc-item.blk-empty.drop-into .blk-hint { border-color: var(--live); color: var(--text); }
     /* Слайды бросают на свободное место презентации — встанут в её конец */
     .svc-item.drop-slides .svc-slides { outline: 2px dashed var(--live); outline-offset: 3px; border-radius: calc(6px * var(--rk, 1)); }
     .svc-ihead { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 10px; margin-bottom: 8px; cursor: pointer; user-select: none;
@@ -1161,6 +1199,75 @@
     #viewBar button { padding: 0 7px; line-height: 18px; font-size: 13px; }
     #viewBar output { min-width: 52px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
     #viewBar .off input, #viewBar .off button { opacity: .45; }
+    /* Кнопки строки и медиапула с выпадающим меню (vbpick.js): иконка, подпись, значение, стрелка */
+    .vb-pick { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px !important; border: 1px solid transparent; border-radius: calc(6px * var(--rk, 1)); background: none; color: var(--text); font-size: 12px; white-space: nowrap; cursor: pointer; }
+    .vb-pick:hover, .vb-pick[aria-expanded=true] { background: var(--field); border-color: var(--line); }
+    .vb-pick .vb-ic { width: 14px; height: 14px; flex: none; color: var(--live); }
+    .vb-pick .vb-caret { width: 10px; height: 10px; flex: none; color: var(--muted); transition: transform .2s; }
+    .vb-pick[aria-expanded=true] .vb-caret { transform: rotate(180deg); }
+    .vb-pick .vb-val { color: var(--text); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+    #viewBar .vb-pick output { min-width: 0; color: var(--text); }
+    #viewBar .off .vb-pick output { color: var(--muted); }
+    /* Кнопка «Переход» медиапула — сразу после пути папки; поиск и × — справа */
+    .pool-bar .pool-path { flex: 0 1 auto; }
+    .pool-bar #poolFilter { margin-left: auto; }
+    .pool-trbtn { flex: none; }
+    .pool-trbtn .vb-name { font-weight: 700; letter-spacing: .04em; color: var(--live); }
+    .pool-trbtn .vb-val { max-width: 230px; }
+    /* Меню перехода медиапула: галочки сверху, две колонки — появление и исчезание */
+    .ptr { display: flex; flex-direction: column; gap: 6px; padding: 4px 4px 2px; }
+    .ptr-sync { display: flex; gap: 14px; justify-content: center; padding: 2px 6px 6px; border-bottom: 1px solid var(--line); font-size: 12px; }
+    .ptr-sync label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); white-space: nowrap; }
+    .ptr-sync input { margin: 0; accent-color: var(--live); }
+    .ptr-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+    .ptr-col { display: flex; flex-direction: column; min-width: 0; padding: 0 4px; }
+    .ptr-col + .ptr-col { border-left: 1px solid var(--line); }
+    .ptr-h { display: flex; align-items: center; gap: 6px; justify-content: center; padding: 2px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    .ptr-h svg { width: 13px; height: 13px; color: var(--live); }
+    .ptr .es { width: 196px; gap: 8px; padding: 2px 0 4px; margin: 0 auto; }
+    .ptr .es-ring { width: 58px; height: 58px; }
+    .ptr .es-val { font-size: 12.5px; max-width: 50px; }
+    .ptr .es-tick { height: 30px; }
+    .ptr .es-bar { height: 30px; }
+    .ptr-tm { transition: opacity .15s; }
+    .ptr-tm.off { opacity: .35; pointer-events: none; }
+    .ptr-note { min-height: 15px; padding: 0 4px 4px; color: var(--muted); font-size: 11px; text-align: center; }
+    .ptr-list { max-height: 230px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-top: 1px solid var(--line); padding-top: 3px; }
+    .ctx-menu .ptr-list button { padding: 4px 8px; font-size: 12px; line-height: 16px; justify-content: flex-start; gap: 6px; }
+    .ctx-menu .ptr-list button.on { color: var(--live); font-weight: 600; }
+    .ctx-menu .ptr-list .ctx-tick { width: 12px; }
+    /* Шкала с рисками (expslider.js) — по образцу Exposure slider */
+    .es { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 280px; padding: 8px 4px 10px; color: var(--text); }
+    .es-ring { position: relative; width: 74px; height: 74px; display: grid; place-items: center; flex: none; }
+    .es-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+    .es-bg { fill: currentColor; fill-opacity: .067; stroke: currentColor; stroke-opacity: .3; stroke-width: 3; }
+    .es-arc { fill: none; stroke: var(--live); stroke-width: 3; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transform-box: fill-box; }
+    .es-val { position: relative; max-width: 62px; text-align: center; font-weight: 600; font-size: 14px; line-height: 1.15; color: var(--live); font-variant-numeric: tabular-nums; }
+    .es-tick { position: relative; width: 100%; height: 40px; outline: none; -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 20%, #000 80%, transparent 100%); mask-image: linear-gradient(to right, transparent 0%, #000 20%, #000 80%, transparent 100%); }
+    .es:focus-within .es-bg { stroke: var(--live); stroke-opacity: .55; }
+    .es-drag { box-sizing: border-box; width: 100%; height: 100%; padding: 0 calc(50% - 6.5px); overflow: hidden; cursor: grab; touch-action: pan-y; user-select: none; }
+    .es.grab .es-drag { cursor: grabbing; }
+    .es-ul { display: flex; align-items: center; height: 100%; margin: 0; padding: 0; list-style: none; will-change: transform; }
+    .es-ul li { flex: none; display: flex; align-items: center; height: 100%; padding: 0 5px; }
+    .es-bar { display: block; width: 3px; height: 40px; border-radius: 2px; background: var(--text); will-change: clip-path, opacity; }
+    .es-bar.on { background: var(--live); }
+    /* Меню «Переход» — компактное: только эффекты */
+    .ctx-menu.vb-compact { min-width: 150px; padding: 3px; }
+    .ctx-menu.vb-compact button { padding: 4px 8px; font-size: 12px; line-height: 16px; }
+    .ctx-menu.vb-compact .ctx-tick { width: 12px; }
+    .ctx-menu .es-hint { padding: 0 12px 6px; color: var(--muted); font-size: 11.5px; text-align: center; }
+    .vb-pick[data-es] { cursor: ew-resize; touch-action: none; }
+    .vb-pick[data-es].es-on { background: var(--field); border-color: var(--line); }
+    /* Шкала «Время» / «Scale» над нижней строкой (vbpick.js esFloat): без подложки, риски стоят на строке.
+       Появляясь — «отлипают» от неё (растут вверх с перелётом, от центра к краям), отпустили — «падают» обратно (с краёв) */
+    .es-float { position: fixed; z-index: 9000; pointer-events: none; }
+    .es-float .es { padding: 0; gap: 10px; }
+    .es-float .es-tick { pointer-events: auto; }
+    .es-float .es-bg { fill: var(--panel); fill-opacity: .94; stroke-opacity: .35; }
+    .es-float .es-ring { opacity: 0; transform: translateY(18px) scale(.8); transition: opacity .16s, transform .2s cubic-bezier(.5, 0, .9, .5); filter: drop-shadow(0 3px 8px rgba(0, 0, 0, .28)); }
+    .es-float.in .es-ring { opacity: 1; transform: none; transition: opacity .2s .06s, transform .42s .04s cubic-bezier(.3, 1.6, .5, 1); }
+    .es-float .es-ul li { transform: scaleY(0); transform-origin: 50% 100%; transition: transform .2s cubic-bezier(.55, 0, .9, .45) calc((12 - var(--d, 12)) * 9ms); }
+    .es-float.in .es-ul li { transform: none; transition: transform .46s cubic-bezier(.3, 1.7, .5, 1) calc(var(--d, 12) * 16ms); }
     #songPreview { --svc-tile: 170px; } /* окно песни масштабом не меняется */
 
     /* Уведомления-«островки» (notify.js): выпадают сверху по центру, как Dynamic Island. Контейнер — popover (верхний слой, поверх окон).
@@ -1327,6 +1434,7 @@
     /* Нейросеть: кнопки в свойствах и окно ответа */
     #mapsView .mp-outrow > button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #mapsView .mp-ai > button { flex: 1 1 0; font-size: 12px !important; padding: 5px 6px !important; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
+    #mapsView .mp-ai > select.ai-lang { flex: 0 0 auto; width: auto; font-size: 12px; padding: 4px; }
     #mapsView .mp-ai > button.on { border-color: var(--live); color: var(--text); }
     .mp-ai-dlg[open] { display: flex; flex-direction: column; width: min(760px, 94vw); }
     .mp-ai-dlg .dlg-body { display: flex; flex-direction: column; gap: 8px; }
@@ -3353,25 +3461,20 @@
     <!-- Тонкая строка под рабочим полем — одна на «Библию», «Экран» и «Музыку».
          Новый модуль: <div class="vb-mod" data-parts="bible screen">…</div> (data-parts — на каких вкладках виден) -->
     <div id="viewBar">
-      <!-- Scale: размер слайдов открытой вкладки; меняет только вид, не сами слайды -->
-      <div class="vb-mod vb-grow" id="scaleMod" data-parts="bible screen" title="Размер слайдов на вкладке. Ещё можно Ctrl + колёсико мыши над слайдами">
-        <span class="vb-name">Scale</span>
-        <span class="vb-muted" id="scaleWhere"></span>
-        <button id="scaleMinus" title="Мельче — больше слайдов в ряд">−</button>
-        <input type="range" id="scaleRange" min="110" max="640" step="10" aria-label="Размер слайдов">
-        <button id="scalePlus" title="Крупнее — меньше слайдов в ряд">+</button>
-        <output id="scaleVal"></output>
+      <!-- Scale: размер слайдов открытой вкладки; меняет только вид, не сами слайды. Наведение или зажатие — шкала над строкой (vbpick.js, expslider.js) -->
+      <div class="vb-mod" id="scaleMod" data-parts="bible screen">
+        <button id="scaleBtn" class="vb-pick" data-es="1" title="Размер слайдов на вкладке: наведите и подождите — появится шкала; или зажмите и тяните влево (крупнее) или вправо (мельче). Двойной щелчок — как было. Ещё можно Ctrl + колёсико мыши над слайдами"><svg class="vb-ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.2" fill="currentColor"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1.2" fill="currentColor" opacity=".55"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.2" fill="currentColor" opacity=".55"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.2" fill="currentColor"/></svg><span class="vb-name">Scale</span><span class="vb-muted" id="scaleWhere"></span><output id="scaleVal"></output></button>
+        <input type="range" id="scaleRange" min="110" max="640" step="10" hidden aria-hidden="true" tabindex="-1">
       </div>
-      <!-- Переход между слайдами: эффект и длительность (для вывода и предпросмотра) -->
-      <div class="vb-mod" id="transMod" data-parts="bible screen music" title="Как один слайд сменяет другой">
-        <span class="vb-name">Переход</span>
-        <!-- Пункты — из Scene.TRANS (renderer.js) -->
-        <select id="transType" aria-label="Эффект перехода"></select>
+      <!-- Переход между слайдами: эффект (меню) и длительность («Время» — шкала) для вывода и предпросмотра -->
+      <div class="vb-mod" id="transMod" data-parts="bible screen music">
+        <button id="transBtn" class="vb-pick" aria-haspopup="menu" title="Как один слайд сменяет другой: щелчок — выбрать эффект"><svg class="vb-ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="3" width="8" height="10" rx="1.4" fill="currentColor" opacity=".45"/><rect x="7" y="3" width="8" height="10" rx="1.4" fill="currentColor"/></svg><span class="vb-name">Переход</span><span id="transName" class="vb-val"></span><svg class="vb-caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8L5 6.3l2.5-2.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <!-- Пункты — из Scene.TRANS (renderer.js); поле скрыто, выбирают в меню кнопки -->
+        <select id="transType" hidden aria-hidden="true" tabindex="-1"></select>
       </div>
-      <div class="vb-mod" id="transMsMod" data-parts="bible screen music" title="Длительность перехода, секунд">
-        <span class="vb-muted">Время</span>
-        <input type="range" id="transMs" class="vb-short" min="100" max="3000" step="100" aria-label="Длительность перехода, секунд">
-        <output id="transMsVal"></output>
+      <div class="vb-mod" id="transMsMod" data-parts="bible screen music">
+        <button id="transMsBtn" class="vb-pick" data-es="1" title="Длительность перехода: наведите и подождите — появится шкала; или зажмите и тяните влево (дольше) или вправо (быстрее). Колёсико — по 0,1 с, двойной щелчок — как было"><svg class="vb-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8.6" r="5.9" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.3v3.4l2.2 1.4M6.3 1.2h3.4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg><span class="vb-muted">Время</span><output id="transMsVal"></output></button>
+        <input type="range" id="transMs" min="100" max="3000" step="100" hidden aria-hidden="true" tabindex="-1">
       </div>
       <!-- Сценический экран: макеты, сообщение, таймеры, «только для сцены» (stage.js) -->
       <div class="vb-mod" id="stMod" data-parts="bible screen music">
@@ -3526,6 +3629,8 @@
         <div class="pool-bar">
           <button id="poolUp" title="На папку выше">↑</button>
           <span id="poolPath" class="pool-path"></span>
+          <!-- Переход медиапула (vbpick.js poolTrMenu): появление и исчезание фото и видео из пула в одном меню, галочки «одинаковый эффект / время» -->
+          <button id="poolTrBtn" class="vb-pick pool-trbtn" aria-haspopup="menu" title="Переход для фото, видео и источников — из медиапула, плейлистов, библиотек и Проводника: как появляются и как уходят, когда слой очищают. Свой переход у пункта или слайда важнее"><svg class="vb-ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="3" width="8" height="10" rx="1.4" fill="currentColor" opacity=".45"/><rect x="7" y="3" width="8" height="10" rx="1.4" fill="currentColor"/></svg><span class="vb-name">Переход</span><span class="vb-val" id="poolTrVal"></span><svg class="vb-caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8L5 6.3l2.5-2.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <input type="text" id="poolFilter" placeholder="Найти файл" autocomplete="off">
           <button id="poolClose" title="Закрыть медиапул (F8)">×</button>
         </div>
@@ -4285,6 +4390,7 @@
   </dialog>
 
   <!-- Свой переход и авто-переключение у презентации или слайда (playlist.js: openFx) -->
+
   <dialog id="fxDialog">
     <form method="dialog">
       <div class="dlg-head"><h2 id="fxTitle"></h2></div>
@@ -4561,6 +4667,7 @@
   <script src="notify.js"></script>
   <script src="glide.js"></script>
   <script src="motion.js"></script>
+  <script src="expslider.js"></script>
   <script src="iconlib.js"></script>
   <script src="colorfly.js"></script>
   <script src="colorpicker.js"></script>
@@ -4581,6 +4688,8 @@
   <script src="cloud.js"></script>
   <script src="music.js"></script>
   <script src="sources.js"></script>
+  <script src="plblock.js"></script>
+  <script src="vbpick.js"></script>
   <script src="layers.js"></script>
   <script src="themeeditor.js"></script>
   <script src="quick.js"></script>
@@ -4596,12 +4705,14 @@
   <script src="opctl.js"></script>
   <script src="opcast.js"></script>
   <script src="voice.js"></script>
+  <script src="aiprompt.js"></script>
   <script src="voicepack.js"></script>
   <script src="mapsai.js"></script>
   <script src="maps.js"></script>
   <script src="session.js"></script>
   <script src="splash.js"></script>
   <script src="wpui.js"></script>
+  <script src="wpsync.js"></script>
   <script src="perfui.js"></script>
   <script src="wpbrowse.js"></script>
 </body>

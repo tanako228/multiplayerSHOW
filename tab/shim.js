@@ -19,7 +19,9 @@
   const b64urlUtf8 = (s) => new TextDecoder().decode(b64ToBytes(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)));
   const fileUrlOf = (p) => encodeURI('file:///' + String(p).replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
   const FILE_RE = /file:\/\/\/[^"'\s\\<>]+/g;
-  const WPF_RE = /(?:https?:\/\/[^/"'\s\\]+)?\/wpf\/[0-9a-f]{32}\/([A-Za-z0-9_-]+)/g;
+  // Окно другого компьютера в сети открыто через «дверь» (/tab/pc/<id>/tab/ui/…) — его файлы тоже через неё
+  const BASE = location.pathname.replace(/\/tab\/ui\/[^/]*$/, '');
+  const WPF_RE = /(?:https?:\/\/[^/"'\s\\]+)?(?:\/tab\/pc\/[0-9a-f]{4,32})?\/wpf\/[0-9a-f]{32}\/([A-Za-z0-9_-]+)/g;
   // file:///C:/a%20b.jpg → /wpf/<ключ>/<«C:/a b.jpg» в base64url>; что было — помним (обратно — то же самое)
   function toWpf(u) {
     const k = H.fkey();
@@ -29,7 +31,7 @@
     if (/^[A-Za-z]:/.test(p) === false && !p.startsWith('/')) p = '/' + p; // file:///home/… (не Windows)
     const b = utf8b64url(p);
     H.wpfMemo(b, u);
-    return '/wpf/' + k + '/' + b;
+    return BASE + '/wpf/' + k + '/' + b;
   }
   function fromWpf(_all, b) {
     const was = H.wpfMemo(b);
@@ -136,6 +138,7 @@
       ch = String(ch);
       if (ch === 'wp:showPut') { H.out(enc({ t: 'show', data: a[0] })); return; }
       if (ch === 'wp:muPut') { H.out(enc({ t: 'mu', d: a[0] })); return; }
+      if (ch === 'wp:syncPut') { H.out(enc({ t: 'sync', d: a[0] })); return; }
       if (ch === 'ndi:close' || ch === 'ndi:ack') { H.out(enc({ t: 'on', ch, a })); return; }
       // остальное — своё окно у компьютера (копия настроек, язык окон выбора файлов, фокус, перетаскивание) — не нужно
     },
