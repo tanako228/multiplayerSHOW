@@ -1038,6 +1038,7 @@ window.api.onFrozen(({ frozen, by }) => {
   const tail = outFrozen ? '. Отменить — кнопка «Стоп-кадр» над «Предпросмотром»' : '';
   const what = outFrozen ? 'Стоп-кадр в зале включён' : 'Стоп-кадр в зале отменён';
   if (by === 'op') flashStatus(`${what} с планшета${tail}`, true);
+  else if (by === 'dev') flashStatus(`${what} с внешнего устройства${tail}`, true); // ctlapi.js: Stream Deck, пульт
   else if (by === 'wp' && !(window.wpIsClient && window.wpIsClient())) flashStatus(`${what} с управляющего устройства${tail}`, true);
   else if (by.startsWith('phone:')) flashStatus(`${what} с телефона («${by.slice(6)}»)${tail}`, true);
 });
@@ -3556,6 +3557,7 @@ function showSettingsSection(sec) {
   if (sec === 'data') { renderRepo(); renderCloud(); } // «Данные и облако»: локальная копия — tools.js, облако — cloud.js
   if (sec === 'profiles') renderProfiles(); // profpanel.js
   if (sec === 'update') renderUpdate();     // tools.js
+  if (sec === 'dev' && typeof ctlShow === 'function') ctlShow(); // ctlapi.js: внешние устройства
   if (typeof perfShow === 'function') perfShow(sec === 'perf'); // perfui.js: замер — только пока раздел открыт
 }
 

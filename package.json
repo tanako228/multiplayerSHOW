@@ -42,6 +42,9 @@
       "!test/**",
       "!видео/**",
       "!presets/**",
+      "!companion-src/**",
+      "!streamdeck-src/**",
+      "!touchportal-src/**",
       "!.claude/**",
       "!*.md",
       "GUIDE-*.md",
@@ -50,7 +53,10 @@
       "!*.cmd"
     ],
     "asarUnpack": [
-      "node_modules/koffi/**"
+      "node_modules/koffi/**",
+      "companion/**",
+      "streamdeck/**",
+      "touchportal/**"
     ],
     "win": {
       "target": "nsis",

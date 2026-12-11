@@ -1,0 +1,15 @@
+{
+  "name": "multiplayershow-streamdeck",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "@elgato/streamdeck": "^3.0.7",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@elgato/cli": "^1.10.6",
+    "esbuild": "^0.25.0"
+  }
+}

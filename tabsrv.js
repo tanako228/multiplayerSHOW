@@ -20,7 +20,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
   '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.gif': 'image/gif' };
 // Из папки программы — только файлы окна: не служебные папки, не главный процесс (он и так открыт, но окну не нужен)
-const DENY_DIR = new Set(['node_modules', 'dist', 'test', '.git', '.claude', 'npm', 'sync', 'tab', 'app', 'prompts', 'видео', 'presets']);
+const DENY_DIR = new Set(['node_modules', 'dist', 'test', '.git', '.claude', 'npm', 'sync', 'tab', 'app', 'prompts', 'видео', 'presets', 'companion', 'companion-src', 'streamdeck', 'streamdeck-src', 'touchportal', 'touchportal-src']);
 const PAGES = new Set(['index.html', 'editor.html']); // окна, которые планшет открывает (окно оператора и «Картинка»)
 // Окнам планшета — свой CSP: файлы компьютера идут с этого же адреса (/wpf/…), а не file://
 const CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'";

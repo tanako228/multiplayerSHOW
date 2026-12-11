@@ -1,0 +1,22 @@
+{
+	"$schema": "../node_modules/@companion-module/base/assets/manifest.schema.json",
+	"id": "multiplayershow",
+	"name": "multiplayerSHOW",
+	"shortname": "mpshow",
+	"description": "Control multiplayerSHOW church presentation software: slides, Bible, freeze, outputs, macros, timers, lower thirds, music and video",
+	"version": "0.0.0",
+	"license": "MIT",
+	"repository": "https://github.com/tanako228/multiplayerSHOW",
+	"bugs": "https://github.com/tanako228/multiplayerSHOW/issues",
+	"maintainers": [{ "name": "multiplayerSHOW" }],
+	"legacyIds": [],
+	"runtime": {
+		"type": "node22",
+		"api": "nodejs-ipc",
+		"apiVersion": "0.0.0",
+		"entrypoint": "../main.js"
+	},
+	"manufacturer": "multiplayerSHOW",
+	"products": ["multiplayerSHOW"],
+	"keywords": ["presentation", "church", "lyrics", "bible", "worship", "slides"]
+}

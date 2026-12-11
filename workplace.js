@@ -38,12 +38,13 @@ const LOCAL = new Set(['app:close-ok', 'app:closing', 'app:version', 'clip:get',
   'editor:open', 'editor:save', 'editor:themes']);
 // События окну оператора A, которые B не пересылаются: команды с телефонов, планшетов и пульта — их выполняет
 // одно окно (A), иначе «дальше» сработало бы дважды; правки библиотеки и показ — свои, адресные (toPeer)
-const SOLO = new Set(['remote:cmd', 'team:cmd', 'team:chords', 'team:song', 'team:edit', 'team:op', 'team:opWant', 'team:rtc', 'lib:remote', 'wp:live', 'wp:mu', 'wp:sync']);
+const SOLO = new Set(['remote:cmd', 'team:cmd', 'team:chords', 'team:song', 'team:edit', 'team:op', 'team:opWant', 'team:rtc', 'lib:remote', 'wp:live', 'wp:mu', 'wp:sync', 'ctl:call', 'ctl:want']);
 const isLocal = (ch) => LOCAL.has(ch) || ch.startsWith('update:') || ch.startsWith('wp:') || ch.startsWith('perf:'); // perf: — железо и режим своего ПК
 // Нельзя с B: смена профиля и восстановление (перезаписывают данные A и перезагружают окно), облако,
 // окна Проводника на A (их никто не видит), выбор папки репозитория
 const BLOCK = new Set(['profile:do', 'cloud:sync', 'cloud:signin', 'cloud:signout', 'cloud:client', 'cloud:pickDir',
-  'repo:restore', 'backup:restore', 'repo:pick', 'repo:open', 'data:open', 'data:wipe', 'file:reveal', 'repo:reveal']);
+  'repo:restore', 'backup:restore', 'repo:pick', 'repo:open', 'data:open', 'data:wipe', 'file:reveal', 'repo:reveal',
+  'ctl:config', 'ctl:modDir', 'ctl:plugin']); // внешние устройства настраиваются на самом компьютере A
 const BLOCK_MSG = 'Недоступно при управлении другим компьютером';
 // ipcMain.on, которые B передаёт на A (остальные — свои: копия настроек, язык, перетаскивание, фокус)
 const FWD_ON = new Set(['ndi:close', 'ndi:ack']);

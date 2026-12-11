@@ -248,6 +248,16 @@ contextBridge.exposeInMainWorld('api', {
   remoteFwFix: () => ipcRenderer.invoke('remote:fwFix'),
   onRemoteInfo: (cb) => on('remote:info', cb),
   onRemoteCmd: (cb) => on('remote:cmd', cb),
+  // Внешние устройства (ctlapi.js ↔ ctlsrv.js): настройка { on, key, lan } → сведения; команды { rid, a, x } и ответ { rid, res }
+  ctlConfig: (c) => ipcRenderer.invoke('ctl:config', c),
+  ctlInfo: () => ipcRenderer.invoke('ctl:info'),
+  ctlState: (s) => ipcRenderer.invoke('ctl:state', s),
+  ctlDone: (r) => ipcRenderer.invoke('ctl:done', r),
+  ctlModDir: () => ipcRenderer.invoke('ctl:modDir'),
+  ctlPlugin: (kind, open) => ipcRenderer.invoke('ctl:plugin', kind, !!open),
+  onCtlCall: (cb) => on('ctl:call', cb),
+  onCtlWant: (cb) => on('ctl:want', cb), // true — подключено хоть одно устройство по WebSocket: слать состояние
+  onCtlInfo: (cb) => on('ctl:info', cb),
   // Сервер группы (teamsrv.js, окно «Группа» — team.js): адрес, токен, сертификат, запись в DNS, проверка.
   // set/token/cert/dns/check → { ok, error?, info }
   teamInfo: () => ipcRenderer.invoke('team:info'),

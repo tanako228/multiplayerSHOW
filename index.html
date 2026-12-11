@@ -1815,6 +1815,17 @@
     .set-sec[data-sec="perf"] .pf-row .pf-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .set-sec[data-sec="perf"] .pf-bar { height: 6px; border-radius: 3px; background: var(--field); overflow: hidden; margin: 2px 0 8px; }
     .set-sec[data-sec="perf"] .pf-bar > i { display: block; height: 100%; background: var(--live); }
+    .set-sec[data-sec="dev"] .ctl-line > span { flex: none; min-width: 60px; }
+    .set-sec[data-sec="dev"] .ctl-sel { flex: 1; min-width: 0; user-select: text; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    .set-sec[data-sec="dev"] .ctl-key { letter-spacing: .5px; }
+    .set-sec[data-sec="dev"] .ctl-steps { margin: 0 0 8px; padding-left: 20px; font-size: 13px; line-height: 1.45; }
+    .set-sec[data-sec="dev"] .ctl-steps li { margin-bottom: 4px; }
+    .set-sec[data-sec="dev"] .ctl-btns { justify-content: flex-start; gap: 8px; }
+    .set-sec[data-sec="dev"] .ctl-cmds { display: grid; gap: 3px; margin-top: 8px; }
+    .set-sec[data-sec="dev"] .ctl-cmd { display: grid; grid-template-columns: minmax(150px, auto) 1fr auto; gap: 10px; align-items: center; padding: 4px 6px 4px 10px; border-radius: calc(6px * var(--rk, 1)); background: var(--field); border: 1px solid var(--line); font-size: 12px; }
+    .set-sec[data-sec="dev"] .ctl-cmd code { font-size: 12px; color: var(--text); white-space: nowrap; user-select: text; }
+    .set-sec[data-sec="dev"] .ctl-cmd .ctl-d { color: var(--muted); line-height: 1.35; }
+    .set-sec[data-sec="dev"] .ctl-cmd button { padding: 2px 6px; }
     .set-sec[data-sec="wp"] .wp-code { font-size: 20px; letter-spacing: 2px; font-variant-numeric: tabular-nums; }
     .set-sec[data-sec="wp"] .wp-sel { user-select: text; }
     /* Приложение для планшета: QR-код адреса и подсказка */
@@ -3681,6 +3692,7 @@
         <button data-sec="profiles" data-icon="profile">Профили</button>
         <button data-sec="data" data-icon="cloud">Данные и облако</button>
         <button data-sec="wp" data-icon="screen">Удалённое управление</button>
+        <button data-sec="dev" data-icon="deck">Внешние устройства</button>
         <button data-sec="perf" data-icon="perf">Скорость работы</button>
         <button data-sec="update" data-icon="update">Обновление</button>
       </nav>
@@ -3997,6 +4009,58 @@
                 <p class="hint">Эти компьютеры входят без кода и сами переподключаются, если связь прервалась. «Забыть» — в следующий раз им снова понадобится код.</p>
               </div>
             </div>
+          </div>
+        </section>
+        <!-- Внешние устройства (ctlapi.js, сервер — ctlsrv.js): Stream Deck через Companion, пульты, свои программы -->
+        <section class="set-sec" data-sec="dev" hidden>
+          <div class="set-group">
+            <h2>Управление с устройств <span class="info-i" title="Программой можно управлять кнопками Stream Deck (через бесплатную программу Bitfocus Companion), MIDI-пультами и педалями через Companion, своими скриптами и веб-страницами.&#10;&#10;Каждая команда — адрес вида /ctl/next; без ключа устройство ничего не сделает.">i</span></h2>
+            <div class="field"><label class="check"><input type="checkbox" id="ctlOn"> Разрешить управление с внешних устройств</label></div>
+            <div class="field"><label class="check"><input type="checkbox" id="ctlLan"> С других устройств в сети (Companion на другом компьютере, Raspberry Pi, планшет)</label></div>
+            <p class="hint wp-err" id="ctlErr"></p>
+            <div id="ctlBox" hidden>
+              <div class="field ctl-line"><span>Адрес</span><b id="ctlAddr" class="ctl-sel" data-noi18n>—</b><button id="ctlAddrCopy" data-icon="copy" title="Копировать адрес" aria-label="Копировать адрес"></button></div>
+              <div class="field ctl-line"><span>Ключ</span><b id="ctlKey" class="ctl-sel ctl-key" data-noi18n>—</b><button id="ctlKeyNew" title="Старый ключ перестанет работать">Новый ключ</button><button id="ctlKeyCopy" data-icon="copy" title="Копировать ключ" aria-label="Копировать ключ"></button></div>
+              <p class="hint" id="ctlStat"></p>
+              <div id="ctlFw" class="rm-fw" hidden><span>Брандмауэр Windows не пускает устройства из сети к программе. Нажмите кнопку и подтвердите в окне Windows.</span> <button id="ctlFwFix" class="primary">Разрешить в брандмауэре</button></div>
+            </div>
+          </div>
+          <div class="set-group">
+            <h2>Stream Deck напрямую <span class="info-i" title="Плагин для программы Elgato Stream Deck: Companion не нужен. Клавиши показывают, что сейчас на экране, загораются при стоп-кадре, идущем таймере, играющей музыке; есть клавиша с живой картинкой зала.">i</span></h2>
+            <ol class="ctl-steps">
+              <li>Нужна программа Elgato Stream Deck 7.1 или новее (elgato.com/downloads).</li>
+              <li>Нажмите «Установить плагин» и подтвердите в окне Stream Deck. Управление с устройств включится само.</li>
+              <li>В Stream Deck справа появится раздел multiplayerSHOW — перетащите действия на клавиши: «Slide», «Freeze / outputs», «Clear screen», «Macro», «Timer», «Hall preview» и другие. Что делает клавиша — выберите внизу, в её настройках.</li>
+              <li>На этом компьютере плагин находит программу сам. Если Stream Deck подключён к другому компьютеру — включите «С других устройств в сети» и в настройках клавиши («Связь с multiplayerSHOW») укажите адрес, порт и ключ отсюда.</li>
+            </ol>
+            <div class="field ctl-btns"><button id="ctlSdInstall" class="primary" data-icon="deck">Установить плагин</button><button id="ctlSdDir" data-icon="pool">Папка плагина</button></div>
+          </div>
+          <div class="set-group">
+            <h2>Touch Portal <span class="info-i" title="Touch Portal превращает телефон или планшет в панель кнопок для компьютера (touch-portal.com). Программа подключается к Touch Portal на этом компьютере сама — как его плагин: кнопки переключают слайды, включают стоп-кадр, макросы, таймеры, музыку, а состояния (что на экране, номер слайда, время таймера) можно выводить на кнопки.">i</span></h2>
+            <div class="field"><label class="check"><input type="checkbox" id="ctlTp"> Подключаться к Touch Portal на этом компьютере</label></div>
+            <p class="hint" id="ctlTpStat"></p>
+            <ol class="ctl-steps">
+              <li>Установите Touch Portal (touch-portal.com) на этот компьютер и приложение Touch Portal — на телефон или планшет.</li>
+              <li>Нажмите «Установить плагин» — Touch Portal спросит, импортировать ли плагин. Галочка выше включится сама.</li>
+              <li>В Touch Portal на кнопку: «Add action» → раздел multiplayerSHOW. Состояния (что на экране, номер слайда, стоп-кадр, таймеры) — в «Dynamic text» и событиях кнопки.</li>
+            </ol>
+            <div class="field ctl-btns"><button id="ctlTpInstall" class="primary" data-icon="deck">Установить плагин</button><button id="ctlTpDir" data-icon="pool">Папка плагина</button></div>
+          </div>
+          <div class="set-group">
+            <h2>Stream Deck через Companion</h2>
+            <ol class="ctl-steps">
+              <li>Установите бесплатную программу Bitfocus Companion (bitfocus.io/companion) и подключите к ней Stream Deck.</li>
+              <li>Добавьте модуль multiplayerSHOW (кнопка «Папка модуля» ниже): в Companion на странице Modules — «Import module package» и файл multiplayershow-1.0.0.tgz. В старых версиях Companion — шестерёнка в окне запуска → Developer modules path → папка модуля.</li>
+              <li>В Connections добавьте «multiplayerSHOW» и вставьте адрес и ключ отсюда.</li>
+              <li>Перетащите на кнопки готовые кнопки (Presets): «Дальше», «Назад», «Очистить всё», «Стоп-кадр», макросы, таймеры. Кнопки сами показывают, что на экране, и загораются.</li>
+            </ol>
+            <p class="hint">Без модуля: в Companion добавьте модуль «Generic: HTTP Requests», а на кнопку — действие GET с адресом команды из списка ниже (кнопка копирования рядом с командой).</p>
+            <div class="field"><button id="ctlModDir" data-icon="pool">Папка модуля</button></div>
+          </div>
+          <div class="set-group">
+            <h2>Команды</h2>
+            <p class="hint">Адрес команды — GET или POST; ключ — параметр key, заголовок X-MP-Key или Authorization: Bearer. Состояние приходит само по WebSocket /ctl/ws. Подробно — в файле GUIDE-DEVICES.md.</p>
+            <div id="ctlCmds" class="ctl-cmds"></div>
           </div>
         </section>
         <section class="set-sec" data-sec="perf" hidden>
@@ -4704,6 +4768,7 @@
   <script src="service.js"></script>
   <script src="opctl.js"></script>
   <script src="opcast.js"></script>
+  <script src="ctlapi.js"></script>
   <script src="voice.js"></script>
   <script src="aiprompt.js"></script>
   <script src="voicepack.js"></script>

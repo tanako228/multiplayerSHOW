@@ -1,0 +1,18 @@
+/* Окно настроек в программе Stream Deck: её тёмный стиль (своих тем у неё нет) */
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 8px 10px 12px 0; background: #2d2d2d; color: #d8d8d8; font: 9pt "Segoe UI", -apple-system, Helvetica, Arial, sans-serif; }
+.row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin: 0 0 6px; min-height: 26px; }
+.row > label { text-align: right; color: #969696; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+input, select, button { width: 100%; min-height: 26px; padding: 3px 7px; border: 1px solid #3d3d3d; border-radius: 3px; background: #3d3d3d; color: #d8d8d8; font: inherit; outline: none; }
+input:focus, select:focus { border-color: #7a7a7a; }
+button { cursor: pointer; background: #4a4a4a; }
+button:hover { background: #585858; }
+.hint { margin: 2px 0 8px 104px; color: #8a8a8a; line-height: 1.35; }
+.link { display: flex; align-items: flex-start; gap: 7px; margin: 0 0 10px 104px; color: #b8b8b8; }
+.link .dot { width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #c58a1e; flex: none; }
+.link.ok .dot { background: #3fb950; }
+.link.bad .dot { background: #e5534b; }
+details { margin-top: 10px; border-top: 1px solid #3d3d3d; padding-top: 8px; }
+summary { margin-left: 104px; cursor: pointer; color: #969696; margin-bottom: 8px; }
+.hide { display: none; }

@@ -1,0 +1,19 @@
+{
+  "name": "multiplayershow",
+  "version": "1.0.0",
+  "description": "Companion module for multiplayerSHOW",
+  "main": "main.js",
+  "type": "commonjs",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "build": "companion-module-build"
+  },
+  "dependencies": {
+    "@companion-module/base": "~1.12.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@companion-module/tools": "^2.9.1"
+  }
+}

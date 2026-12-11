@@ -9,6 +9,8 @@ const cast = require('./cast');
 const team = require('./teamsrv');
 const sysvol = require('./sysvol'); // громкость Windows (кнопки громкости планшета)
 const tab = require('./tabsrv'); // приложение для планшета: окно программы по сети (tab/, /tab/…)
+const ctl = require('./ctlsrv'); // внешние устройства: API /ctl/… для Stream Deck (Companion), пультов, своих программ
+const tpb = require('./tpbridge'); // Touch Portal: программа подключается к нему сама как плагин
 const voice = require('./voicesrv'); // Библия по голосу: модели Vosk и окно распознавания
 voice.early(); // свой протокол mpsvoice: — до app.ready
 const path = require('path');
@@ -3390,24 +3392,25 @@ function rmStart() {
   });
   rmSrv.on('listening', () => { rmPort = port; rmNotify(); });
   // WebSocket группы /ws и управляющего компьютера /wp (workplace.js)
-  rmSrv.on('upgrade', (req, sock, head) => { if (!tab.upgrade(req, sock, head) && !wp.upgrade(req, sock, head) && !team.upgrade(req, sock, head)) sock.destroy(); });
+  rmSrv.on('upgrade', (req, sock, head) => { if (!ctl.upgrade(req, sock, head) && !tab.upgrade(req, sock, head) && !wp.upgrade(req, sock, head) && !team.upgrade(req, sock, head)) sock.destroy(); });
   rmSrv.listen(port, '0.0.0.0');
 }
 function rmStop() {
   if (!rmSrv) return;
   for (const w of rmWait) { clearTimeout(w.timer); try { w.res.end('{}'); } catch {} }
   rmWait.clear();
+  ctl.stop();
   rmSrv.close();
   rmSrv = null;
   rmPort = 0;
   rmMirrorClose();
   rmNotify();
 }
-const rmNotify = () => { if (control && !control.isDestroyed()) control.webContents.send('remote:info', rmInfo()); team.changed(); wp.changed(); };
+const rmNotify = () => { if (control && !control.isDestroyed()) control.webContents.send('remote:info', rmInfo()); team.changed(); wp.changed(); ctlChanged(); if (ctlCfgLast) ctlLocalWrite(ctlCfgLast); };
 // Сервер нужен, пока есть хоть один доступ к презентации или включён доступ для группы (простой адрес /app/ по Wi-Fi)
 let chordReq = 0;
 const chordWait = new Map(); // ответы окна оператора на аккорды с телефона
-const rmWant = () => { if (rmState.grants.length || team.on() || wp.hostOn()) rmStart(); else rmStop(); };
+const rmWant = () => { if (rmState.grants.length || team.on() || wp.hostOn() || ctl.on()) rmStart(); else rmStop(); };
 
 // Что видит телефон: только своя презентация
 function rmView(g) {
@@ -3426,6 +3429,7 @@ function rmSend(res, code, type, body, extra) {
 const rmJson = (res, x) => rmSend(res, 200, 'application/json; charset=utf-8', JSON.stringify(x));
 
 function rmHandle(req, res) {
+  if (ctl.route(req, res, new URL(req.url, 'http://x'))) return; // внешние устройства: /ctl/… (ctlsrv.js) — со своим ключом
   // Кто стучится: телефон (не этот компьютер) — запомнить и сказать окну оператора (не чаще раза в 3 с)
   const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   if (ip && ip !== '127.0.0.1' && ip !== '::1' && !rmIps().includes(ip)) {
@@ -3786,6 +3790,79 @@ function rmFlush() {
   }
 }
 ipcMain.handle('remote:info', () => rmInfo());
+
+/* ---------- Внешние устройства (ctlsrv.js ↔ ctlapi.js): команда — окну оператора (ctl:call), ответ — ctl:done ---------- */
+let ctlReq = 0;
+const ctlWait = new Map();
+function ctlCall(a, x) {
+  return new Promise((ok) => {
+    if (!control || control.isDestroyed()) return ok({ err: uiT('Окно программы закрыто') });
+    const rid = ++ctlReq;
+    const t = setTimeout(() => { ctlWait.delete(rid); ok({ err: uiT('Программа не ответила') }); }, 12000);
+    ctlWait.set(rid, { ok, t });
+    control.webContents.send('ctl:call', { rid, a, x });
+  });
+}
+const ctlInfo = () => ({ ...ctl.info(), tp: tpb.info(), running: !!rmSrv && !!rmPort, port: rmPort, ips: rmIps(), error: rmErr,
+  mod: path.join(__dirname, 'companion').replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked') });
+const ctlChanged = () => { if (control && !control.isDestroyed()) control.webContents.send('ctl:info', ctlInfo()); };
+ctl.setup({
+  call: ctlCall, t: (s) => uiT(s), ips: rmIps, changed: ctlChanged, name: () => os.hostname(),
+  want: (on) => { if (control && !control.isDestroyed()) control.webContents.send('ctl:want', on); },
+  // Клавиша-превью: кадр зеркала вывода (открывается само и закрывается через 15 с без запросов)
+  live: (w) => {
+    rmMirrorUsed = Date.now();
+    rmMirrorOpen(w > 480);
+    let img = rmMirrorFrame;
+    if (!img || img.isEmpty()) return null;
+    if (img.getSize().width > w) img = img.resize({ width: w, quality: 'good' });
+    return img.toJPEG(80);
+  },
+});
+// Плагин Stream Deck на этом же компьютере находит программу сам: порт и ключ — в папке данных (ctl-local.json).
+// Тот же пользователь и так может прочитать настройки программы; выключили управление — файла нет
+const CTL_LOCAL = path.join(app.getPath('userData'), 'ctl-local.json');
+function ctlLocalWrite(c) {
+  try {
+    if (c && c.on && c.key && rmPort) fs.writeFileSync(CTL_LOCAL, JSON.stringify({ app: 'multiplayerSHOW', port: rmPort, key: String(c.key), at: Date.now() }));
+    else if (fs.existsSync(CTL_LOCAL)) fs.unlinkSync(CTL_LOCAL);
+  } catch { /* не страшно: ключ можно вставить руками */ }
+}
+let ctlCfgLast = null;
+tpb.setup({ call: ctl.call, subscribe: ctl.subscribe, changed: () => ctlChanged(), log: (m) => console.log(m) });
+ipcMain.handle('ctl:config', (_e, c) => {
+  ctlCfgLast = c || {};
+  ctl.config(ctlCfgLast);
+  tpb.config({ on: !!ctlCfgLast.tp });
+  rmWant();
+  setTimeout(() => { ctlChanged(); ctlLocalWrite(ctlCfgLast); }, 300); // порт известен, когда сервер уже слушает
+  return ctlInfo();
+});
+ipcMain.handle('ctl:info', () => ctlInfo());
+ipcMain.handle('ctl:state', (_e, s) => { ctl.state(s); });
+ipcMain.handle('ctl:done', (_e, r) => {
+  const w = r && ctlWait.get(r.rid);
+  if (!w) return;
+  ctlWait.delete(r.rid);
+  clearTimeout(w.t);
+  w.ok(r.res && typeof r.res === 'object' ? r.res : { ok: true });
+});
+// Папка модуля Companion — в Проводнике (из установленной программы — распакованная копия, app.asar.unpacked)
+ipcMain.handle('ctl:modDir', () => shell.openPath(ctlInfo().mod));
+// Плагин Stream Deck (streamdeck/, собирается streamdeck-src/build.mjs): open — отдать файл программе Stream Deck, иначе — показать папку
+// Плагины устройств: kind 'sd' — Stream Deck (streamdeck/*.streamDeckPlugin), 'tp' — Touch Portal (touchportal/*.tpp)
+const CTL_PLUG = { sd: ['streamdeck', '.streamDeckPlugin'], tp: ['touchportal', '.tpp'] };
+ipcMain.handle('ctl:plugin', async (_e, kind, open) => {
+  const [sub, ext] = CTL_PLUG[kind] || CTL_PLUG.sd;
+  const dir = path.join(__dirname, sub).replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked');
+  let file = '';
+  try { file = fs.readdirSync(dir).find((f) => f.endsWith(ext)) || ''; } catch { /* нет папки */ }
+  if (!file) return { err: 'none' };
+  const full = path.join(dir, file);
+  if (!open) { shell.showItemInFolder(full); return { ok: true }; }
+  const err = await shell.openPath(full); // нет программы Stream Deck / Touch Portal — Windows не знает, чем открыть
+  return err ? { err } : { ok: true };
+});
 // Брандмауэр Windows: без правила телефон не достучится (особенно в «общественной» сети Wi-Fi).
 // Правило по портам пульта (8090–8110) и порту HTTPS группы (teamsrv.js, обычно 443), для любых сетей;
 // ставит его сам владелец кнопкой — Windows спрашивает разрешение (UAC). team — в правиле есть порт группы
