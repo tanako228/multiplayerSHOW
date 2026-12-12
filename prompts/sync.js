@@ -23,8 +23,8 @@ function sections(name) {
 }
 
 const TARGETS = [
-  { md: 'PROMPT-MAPS.md', file: 'mapsai.js', re: /const SKILL = .*; \/\/ @skill.*\n/, line: (j) => `const SKILL = ${j}; // @skill — копия из «prompts/PROMPT-MAPS.md» (node prompts/sync.js)\n` },
-  { md: 'PROMPT-LANGUAGE-PACK.md', file: 'voicepack.js', re: /const VP_PROMPT = .*; \/\/ @prompt.*\n/, line: (j) => `const VP_PROMPT = ${j}; // @prompt — копия из «prompts/PROMPT-LANGUAGE-PACK.md» (node prompts/sync.js)\n` },
+  { md: 'PROMPT-MAPS.md', file: 'mapsai.js', re: /const SKILL = .*; \/\/ @skill.*\r?\n/, line: (j) => `const SKILL = ${j}; // @skill — копия из «prompts/PROMPT-MAPS.md» (node prompts/sync.js)\n` },
+  { md: 'PROMPT-LANGUAGE-PACK.md', file: 'voicepack.js', re: /const VP_PROMPT = .*; \/\/ @prompt.*\r?\n/, line: (j) => `const VP_PROMPT = ${j}; // @prompt — копия из «prompts/PROMPT-LANGUAGE-PACK.md» (node prompts/sync.js)\n` },
 ];
 
 module.exports = { sections, LANGS, TARGETS };

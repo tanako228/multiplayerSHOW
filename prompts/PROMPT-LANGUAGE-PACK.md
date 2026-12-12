@@ -37,10 +37,14 @@ Only one JSON object in a ```json code block — no explanations before or after
   "numberJoin": [],
   "same": ["samas", "selles", "sama"],
   "next": ["järgmine", "järgmises"],
+  "from": ["alates"],
+  "first": ["esimesed", "esimest"],
+  "heard": { "chapter": [], "verse": [] },
   "numbers": { "üks": 1, "kaks": 2, "kakskümmend": 20, "sada": 100 },
   "ordinals": { "esimene": 1, "teine": 2, "kolmas": 3 },
   "books": [
     { "canon": 1, "names": ["moosese", "genesis"], "ordinal": 1 },
+    { "canon": 42, "names": ["luuka", "luukase"], "heard": ["luua"] },
     { "canon": 43, "names": ["johannese", "johannes"] },
     { "canon": 62, "names": ["johannese", "johannes"], "ordinal": 1 }
   ]
@@ -63,9 +67,12 @@ Only one JSON object in a ```json code block — no explanations before or after
 | `numberJoin` | the connector inside a compound number if it is a separate word (“ein **und** zwanzig”); otherwise empty |
 | `same` | the words “this same / the same / this”, which stand before “chapter” and mean “the current chapter” (“in the same chapter verse 17” — the program takes the book and chapter of the last reference) |
 | `next` | “next” before the word “verse” (“next verse” → the verse after the last one) |
+| `from` | the word that starts a range: “**from** the first verse to the sixth” |
+| `first` | “the **first** twelve verses” (= verses 1–12), in all forms |
+| `heard` | how speech recognition **mishears** the words “chapter” and “verse”: `{ "chapter": [...], "verse": [...] }` — see rule 8 |
 | `numbers` | cardinal numbers in words → value |
 | `ordinals` | ordinal numbers in words (first, third, sixteenth…) → value, in all forms |
-| `books` | the books of the Bible: number `canon` 1–66 and all variants of the name |
+| `books` | the books of the Bible: number `canon` 1–66 and all variants of the name; `heard` — how recognition distorts the name (rule 8) |
 
 # Rules
 
@@ -79,6 +86,7 @@ Only one JSON object in a ```json code block — no explanations before or after
 5. **Numbered books** (1–2 Samuel, 1–2 Corinthians, etc.): a separate entry for each, with the field `"ordinal": 1` or `2` (3 — for 3 John) and **identical** `names` without the number. The program will find the ordinal word before the name by itself (“first letter to the corinthians”, “2 Korintlastele”). For a book with the same name without a number (the Gospel of John, canon 43) — an entry **without** `ordinal`. The ordinal words “first/second/third” must be in `ordinals`.
 6. Do not skip anything and do not shorten the lists with “etc.” — the program sees only what is written.
 7. After the JSON, briefly list what a person who knows the language should check.
+8. **Speech recognition errors (`heard`).** A small Vosk model often hears a book name or the words “chapter”/“verse” as another, ordinary word of the language, or splits a name into two words (examples from Russian: “Луки” (Luke) → “руки” (hands), “рука”; “Неемия” (Nehemiah) → “не имя”; “Иоанна” (John) → “ивана”; “глава” (chapter) → “голова” (head)). For every book think which ordinary words of your language sound like its name (in all forms used in references) and put them in that book’s `heard`. Such a word counts as the book **only if a number follows right after it** (“руки двадцать три” → Luke 23, “умыл руки” (washed his hands) → nothing), so ordinary words are safe there; do not put them into `names`. Into `heard.chapter` / `heard.verse` — the words recognition outputs instead of “chapter”/“verse”. An extra variant only adds an extra card, a missing one loses a reference. After the JSON, list the variants you are least sure about.
 
 # Book numbers (canon)
 
@@ -98,6 +106,13 @@ All the variants below must give the same reference — Joshua 1:8 (canon 6, cha
 Without a book, the reference is taken from the last one named (say “Proverbs 8:5” was heard before): “in the same chapter the seventeenth verse” → 20 8:17; “verse twenty” → 20 8:20; “next verse” → 20 8:6; “ninth chapter first verse” → 20 9:1.
 
 And also: “[John] three sixteen” → 43 3:16; “first letter to the corinthians thirteen four to seven” → 46 13:4–7; “psalm one hundred nineteen” → 19, chapter 119.
+The program also understands the following (no fields beyond those above are needed, but the words must be in the pack):
+- a range in the same phrase: “[Mark] fifteen twenty one … from the first to the twenty first” → 41 15:21 and 41 15:1–21; “the first twelve verses” → verses 1–12;
+- numbers right after a chapter named a moment ago: “[Exodus] chapter nineteen” … “ten thirteen” → 2 19:10–13;
+- a verse before the book, the chapter from memory: “the sixteenth verse in the Gospel of [John]” → the last named chapter of John;
+- a reference split by a pause: “let us look at the third chapter” | “of the book of [Joshua]” → 6 3;
+- two contexts: the main passage of the sermon and the last passage mentioned in passing. “Verse two” without a book gives cards for both; a passage that was just “opened” (a chapter named without a verse) comes first for 2.5 minutes, a quotation with a full reference does not interrupt the main passage.
+
 Translate these examples into your language and make sure that every word from them is in the pack.
 
 ---
@@ -134,10 +149,14 @@ Translate these examples into your language and make sure that every word from t
   "numberJoin": [],
   "same": ["samas", "selles", "sama"],
   "next": ["järgmine", "järgmises"],
+  "from": ["alates"],
+  "first": ["esimesed", "esimest"],
+  "heard": { "chapter": [], "verse": [] },
   "numbers": { "üks": 1, "kaks": 2, "kakskümmend": 20, "sada": 100 },
   "ordinals": { "esimene": 1, "teine": 2, "kolmas": 3 },
   "books": [
     { "canon": 1, "names": ["moosese", "genesis"], "ordinal": 1 },
+    { "canon": 42, "names": ["luuka", "luukase"], "heard": ["luua"] },
     { "canon": 43, "names": ["johannese", "johannes"] },
     { "canon": 62, "names": ["johannese", "johannes"], "ordinal": 1 }
   ]
@@ -160,9 +179,12 @@ Translate these examples into your language and make sure that every word from t
 | `numberJoin` | связка внутри составного числа, если она бывает отдельным словом («ein **und** zwanzig»); иначе пусто |
 | `same` | слова «этой же / той же / этом», которые стоят перед «главой» и значат «текущая глава» («в этой же главе 17 стих» — программа берёт книгу и главу последнего места) |
 | `next` | «следующий» перед словом «стих» («следующий стих» → стих после последнего) |
+| `from` | слово начала диапазона: «**с** первого стиха по шестой» |
+| `first` | «**первые** двенадцать стихов» (= стихи 1–12), во всех формах |
+| `heard` | как распознавание **ошибается** в словах «глава» и «стих»: `{ "chapter": [...], "verse": [...] }` — см. правило 8 |
 | `numbers` | количественные числа словами → значение |
 | `ordinals` | порядковые числа словами (первый, третьей, шестнадцатый…) → значение, во всех формах |
-| `books` | книги Библии: номер `canon` 1–66 и все варианты названия |
+| `books` | книги Библии: номер `canon` 1–66 и все варианты названия; `heard` — как распознавание искажает название (правило 8) |
 
 # Правила
 
@@ -176,6 +198,7 @@ Translate these examples into your language and make sure that every word from t
 5. **Нумерованные книги** (1–2 Царств/Самуила, 1–2 Коринфянам и т. п.): отдельная запись на каждую с полем `"ordinal": 1` или `2` (3 — для 3 Иоанна) и **одинаковыми** `names` без номера. Программа сама найдёт порядковое слово перед названием («первое послание к коринфянам», «2 Korintlastele»). Для книги с тем же названием без номера (Евангелие от Иоанна, canon 43) — запись **без** `ordinal`. Порядковые слова «первый/второй/третий» должны быть в `ordinals`.
 6. Ничего не пропускай и не сокращай списки словами «и т. д.» — программа видит только то, что написано.
 7. После JSON коротко перечисли, что проверить человеку, знающему язык.
+8. **Ошибки распознавания (`heard`).** Маленькая модель Vosk часто слышит название книги или слова «глава»/«стих» как другое, обычное слово языка или разбивает название на два слова (примеры из русского: «Луки» → «руки», «рука»; «Неемия» → «не имя»; «Иоанна» → «ивана»; «глава» → «голова»). Для каждой книги подумай, какие обычные слова твоего языка звучат похоже на её название (во всех формах, которые бывают в ссылках), и запиши их в `heard` этой книги. Такое слово считается книгой, **только если сразу за ним стоит число** («руки двадцать три» → Луки 23, «умыл руки» — ничего), поэтому обычные слова там не опасны; в `names` их не клади. В `heard.chapter` / `heard.verse` — слова, которые распознавание выдаёт вместо «глава»/«стих». Лишний вариант даёт лишь лишнюю карточку, пропущенный — теряет место. После JSON перечисли варианты, в которых ты меньше всего уверен.
 
 # Номера книг (canon)
 
@@ -195,6 +218,13 @@ Translate these examples into your language and make sure that every word from t
 Без книги — место берётся из последнего названного (пусть до этого прозвучало «Притчи 8:5»): «в этой же главе семнадцатый стих» → 20 8:17; «стих двадцать» → 20 8:20; «следующий стих» → 20 8:6; «девятая глава первый стих» → 20 9:1.
 
 И ещё: «[Иоанн] три шестнадцать» → 43 3:16; «первое послание к коринфянам тринадцать четыре по семь» → 46 13:4–7; «псалом сто восемнадцать» → 19, глава 118.
+Программа понимает и такое (новых полей, кроме описанных выше, не нужно, но слова должны быть в пакете):
+- диапазон в той же фразе: «[Марка] пятнадцать двадцать один … с первого по двадцать первый» → 41 15:21 и 41 15:1–21; «первые двенадцать стихов» → стихи 1–12;
+- числа сразу после названной главы: «[Исход] девятнадцатая глава» … «десять тринадцать» → 2 19:10–13;
+- стих перед книгой, глава — из памяти: «шестнадцатый стих в евангелии от [Иоанна]» → последняя названная глава Иоанна;
+- место, разорванное паузой: «посмотрим третью главу» | «книги [Иисуса Навина]» → 6 3;
+- два контекста: основное место проповеди и последнее упомянутое мимоходом. «Второй стих» без книги даёт карточки по обоим; только что «открытое» место (глава без стиха) идёт первым 2,5 минуты, цитата с полным местом основное не перебивает.
+
 Переведи эти примеры на свой язык и убедись, что каждое слово из них есть в пакете.
 
 ---
@@ -231,10 +261,14 @@ Ainult üks JSON-objekt koodiplokis ```json — ilma selgitusteta enne ja päras
   "numberJoin": [],
   "same": ["samas", "selles", "sama"],
   "next": ["järgmine", "järgmises"],
+  "from": ["alates"],
+  "first": ["esimesed", "esimest"],
+  "heard": { "chapter": [], "verse": [] },
   "numbers": { "üks": 1, "kaks": 2, "kakskümmend": 20, "sada": 100 },
   "ordinals": { "esimene": 1, "teine": 2, "kolmas": 3 },
   "books": [
     { "canon": 1, "names": ["moosese", "genesis"], "ordinal": 1 },
+    { "canon": 42, "names": ["luuka", "luukase"], "heard": ["luua"] },
     { "canon": 43, "names": ["johannese", "johannes"] },
     { "canon": 62, "names": ["johannese", "johannes"], "ordinal": 1 }
   ]
@@ -257,9 +291,12 @@ Ainult üks JSON-objekt koodiplokis ```json — ilma selgitusteta enne ja päras
 | `numberJoin` | ühend liitarvu sees, kui see on eraldi sõna („ein **und** zwanzig“); muidu tühi |
 | `same` | sõnad „samas / selles / sama“, mis on sõna „peatükk“ ees ja tähendavad „praegune peatükk“ („samas peatükis 17. salm“ — programm võtab viimase kirjakoha raamatu ja peatüki) |
 | `next` | „järgmine“ sõna „salm“ ees („järgmine salm“ → viimasele järgnev salm) |
+| `from` | vahemiku alguse sõna: „**alates** esimesest salmist kuni kuuendani“ |
+| `first` | „**esimesed** kaksteist salmi“ (= salmid 1–12), kõigis vormides |
+| `heard` | kuidas kõnetuvastus **kuuleb valesti** sõnu „peatükk“ ja „salm“: `{ "chapter": [...], "verse": [...] }` — vt reegel 8 |
 | `numbers` | põhiarvsõnad → väärtus |
 | `ordinals` | järgarvsõnad (esimene, kolmas, kuueteistkümnes…) → väärtus, kõigis vormides |
-| `books` | Piibli raamatud: number `canon` 1–66 ja kõik nimevariandid |
+| `books` | Piibli raamatud: number `canon` 1–66 ja kõik nimevariandid; `heard` — kuidas tuvastus nime moonutab (reegel 8) |
 
 # Reeglid
 
@@ -273,6 +310,7 @@ Ainult üks JSON-objekt koodiplokis ```json — ilma selgitusteta enne ja päras
 5. **Nummerdatud raamatud** (1.–2. Saamueli, 1.–2. Korintlastele jne): igaühe jaoks eraldi kirje väljaga `"ordinal": 1` või `2` (3 — Johannese 3. kirja jaoks) ja **ühesuguste** `names` ilma numbrita. Programm leiab ise järgarvsõna nime eest („esimene kiri korintlastele“, „2 Korintlastele“). Sama nimega numbrita raamatu jaoks (Johannese evangeelium, canon 43) — kirje **ilma** `ordinal`-ita. Järgarvsõnad „esimene/teine/kolmas“ peavad olema väljal `ordinals`.
 6. Ära jäta midagi vahele ega lühenda loendeid sõnadega „jne“ — programm näeb ainult seda, mis on kirjutatud.
 7. Pärast JSON-it loetle lühidalt, mida peaks kontrollima keelt oskav inimene.
+8. **Kõnetuvastuse vead (`heard`).** Väike Vosk-mudel kuuleb raamatu nime või sõnu „peatükk“/„salm“ sageli mõne teise, tavalise sõnana või jagab nime kaheks sõnaks (näited vene keelest: „Луки“ (Luuka) → „руки“ (käed), „рука“; „Неемия“ (Nehemja) → „не имя“; „Иоанна“ (Johannese) → „ивана“; „глава“ (peatükk) → „голова“ (pea)). Mõtle iga raamatu puhul, millised sinu keele tavalised sõnad kõlavad selle nime moodi (kõigis vormides, mis viidetes esinevad), ja kirjuta need selle raamatu väljale `heard`. Selline sõna loetakse raamatuks **ainult siis, kui kohe selle järel on arv** („руки двадцать три“ → Luuka 23, „умыл руки“ (pesi käsi) — mitte midagi), nii et tavalised sõnad on seal ohutud; väljale `names` neid ära pane. Väljadele `heard.chapter` / `heard.verse` — sõnad, mida tuvastus annab „peatüki“/„salmi“ asemel. Liigne variant annab vaid ühe liigse kaardi, puuduv kaotab kirjakoha. Pärast JSON-it loetle variandid, milles oled kõige vähem kindel.
 
 # Raamatute numbrid (canon)
 
@@ -292,4 +330,11 @@ Kõik allolevad variandid peavad andma sama kirjakoha — Joosua 1:8 (canon 6, p
 Ilma raamatuta võetakse kirjakoht viimati nimetatust (olgu enne kõlanud „Õpetussõnad 8:5“): „samas peatükis seitsmeteistkümnes salm“ → 20 8:17; „salm kakskümmend“ → 20 8:20; „järgmine salm“ → 20 8:6; „üheksas peatükk esimene salm“ → 20 9:1.
 
 Ja veel: „[Johannes] kolm kuusteist“ → 43 3:16; „esimene kiri korintlastele kolmteist neli kuni seitse“ → 46 13:4–7; „psalm sada üheksateist“ → 19, peatükk 119.
+Programm saab aru ka järgmisest (uusi välju peale ülaltoodute pole vaja, kuid sõnad peavad paketis olemas olema):
+- vahemik samas lauses: „[Markuse] viisteist kakskümmend üks … alates esimesest kuni kahekümne esimeseni“ → 41 15:21 ja 41 15:1–21; „esimesed kaksteist salmi“ → salmid 1–12;
+- arvud kohe pärast äsja nimetatud peatükki: „[Teine Moosese] üheksateistkümnes peatükk“ … „kümme kolmteist“ → 2 19:10–13;
+- salm enne raamatut, peatükk mälust: „kuueteistkümnes salm [Johannese] evangeeliumis“ → viimati nimetatud Johannese peatükk;
+- pausiga katkenud kirjakoht: „vaatame kolmandat peatükki“ | „[Joosua] raamatust“ → 6 3;
+- kaks konteksti: jutluse põhikoht ja viimati möödaminnes mainitud koht. „Teine salm“ ilma raamatuta annab kaardid mõlema kohta; äsja „avatud“ koht (peatükk ilma salmita) on 2,5 minutit esimene, täieliku viitega tsitaat põhikohta ei katkesta.
+
 Tõlgi need näited oma keelde ja veendu, et iga sõna neist on paketis olemas.

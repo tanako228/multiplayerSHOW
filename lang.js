@@ -5216,6 +5216,8 @@ I18n.add({
 "Поиск по словам включён: стих, который читают, появится ниже с пометкой «по словам».":["Search by words is on: the verse being read will appear below marked “by words”.","Otsing sõnade järgi on sees: loetav salm ilmub allpool märkega „sõnade järgi“."],
 "по словам":["by words","sõnade järgi"],
 "Найдено по тексту, который читают":["Found by the text being read","Leitud loetava teksti järgi"],
+"или":["or","või"],
+"Запасной вариант: стих назван без книги — то же число в другом недавнем месте":["Alternative: the verse was named without a book — the same number in another recent passage","Varuvariant: salm nimetati ilma raamatuta — sama number teises hiljutises kohas"],
 "По словам: {0}":["By words: {0}","Sõnade järgi: {0}"],
 "Голос: места ещё не названы":["Voice: no passages named yet","Hääl: kohti pole veel nimetatud"],
 "Не включилось: {0}":["Did not start: {0}","Ei käivitunud: {0}"],
