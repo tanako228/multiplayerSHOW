@@ -1,7 +1,7 @@
 {
   "name": "mp-show",
   "productName": "multiplayerSHOW",
-  "version": "0.1.38",
+  "version": "0.1.39",
   "description": "Открытая программа для показа фото и видео на экранах в церкви",
   "main": "main.js",
   "scripts": {
