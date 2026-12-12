@@ -60,11 +60,13 @@ function renderThemeCards(curId, kind, withTpl) {
         e.stopPropagation();
         const r = tb.getBoundingClientRect();
         const cur = tpl ? tpl.id : '';
+        const peek = tplPeek(kind, style, mini.getBoundingClientRect().width);
         showMenu({ clientX: r.left, clientY: r.bottom + 2 }, [
-          { label: (cur ? '' : '✓ ') + 'Сам — по виду слайда', fn: () => applyTheme(id, '') },
+          { label: (cur ? '' : '✓ ') + 'Сам — по виду слайда', fn: () => applyTheme(id, ''), hover: (el) => peek.show(el, '') },
           '-',
-          ...list.map((x) => ({ label: (cur === x.id ? '✓ ' : '') + x.name + (Themes.USES[x.use] && x.use !== 'any' && Themes.USES[x.use] !== x.name ? ` · ${Themes.USES[x.use]}` : ''), fn: () => applyTheme(id, x.id) })),
+          ...list.map((x) => ({ label: (cur === x.id ? '✓ ' : '') + x.name + (Themes.USES[x.use] && x.use !== 'any' && Themes.USES[x.use] !== x.name ? ` · ${Themes.USES[x.use]}` : ''), fn: () => applyTheme(id, x.id), hover: (el) => peek.show(el, x.id) })),
         ]);
+        if (ctxMenu) ctxMenu._onClose = peek.close;
       });
       b.append(tb);
     }
@@ -82,6 +84,42 @@ function renderThemeCards(curId, kind, withTpl) {
   Icons.apply(box);
   themeCurId = curId || '';
   requestAnimationFrame(() => box.querySelectorAll('.mini').forEach((m) => Scene.refit(m)));
+}
+
+/* Окошко предпросмотра шаблона рядом с меню «Шаблон ▾»: размер как у миниатюры карточки, сбоку от меню
+   на уровне пункта под мышью (или под стрелками). Закрывается вместе с меню. */
+function tplPeek(kind, style, w) {
+  let box = null, stage = null, curTpl = null;
+  const W = Math.max(160, Math.round(w || 190));
+  const close = () => { if (box) box.remove(); box = stage = null; curTpl = null; };
+  const show = (el, tplId) => {
+    if (!ctxMenu) return;
+    if (!box) {
+      box = Object.assign(document.createElement('div'), { className: 'tpl-peek ui-pop' });
+      stage = Object.assign(document.createElement('div'), { className: 'mini' });
+      stage.style.width = W + 'px';
+      box.append(stage);
+      ctxMenu.parentElement.append(box);
+      if (box.showPopover && ctxMenu.popover) { box.popover = 'manual'; box.showPopover(); }
+    }
+    if (curTpl !== tplId) {
+      curTpl = tplId;
+      // Образец под назначение шаблона: «Библия» и «Ссылка» — стих с местом, «Заголовок» — название песни
+      const use = ((style.tpls || []).find((x) => x.id === tplId) || {}).use;
+      const k = use === 'bible' || use === 'ref' ? 'bible' : use === 'song' ? 'song' : kind;
+      const c = { ...themeSample(k, { ...style, bgVideo: false }), tpl: tplId || undefined, translation: 'Синодальный', meta: { title: 'Велик наш Бог', ccli: 'CCLI 1234567' } };      stage.replaceChildren(Scene.build(c));
+      Scene.refit(stage);
+    }
+    // Справа от меню, не помещается — слева; по высоте — у пункта, но целиком в окне
+    const m = ctxMenu.getBoundingClientRect(), r = el.getBoundingClientRect();
+    box.style.left = '0px'; box.style.top = '0px';
+    const b = box.getBoundingClientRect();
+    const x = m.right + 8 + b.width <= window.innerWidth - 6 ? m.right + 8 : Math.max(6, m.left - 8 - b.width);
+    const y = Math.max(6, Math.min(r.top + r.height / 2 - b.height / 2, window.innerHeight - b.height - 6));
+    box.style.left = x - b.left + 'px';
+    box.style.top = y - b.top + 'px';
+  };
+  return { show, close };
 }
 
 // tpl: шаблон темы, выбранный вручную ('' — сам по виду слайда; не передан — шаблон не трогаем)
@@ -231,6 +269,8 @@ let inkPending = [];  // подготовлено в окне рисования
 let inkTool = 'pen';
 let inkColor = '#ff3b30';
 let mkColor = '#ffe600'; // у маркера свой цвет
+// Прозрачность (окно «Цвета», ползунок «Непрозрачность»): у ручки и фигур — своя, у маркера — своя
+const inkOpOf = (mk) => { const v = Number(mk ? settings.mkOp : settings.inkOp); return v >= 0.05 && v <= 1 ? v : mk ? 0.7 : 1; };
 let inkWidth = 0.008;
 let inkDraft = null;  // фигура, которую рисуют прямо сейчас
 const INK_COLORS = ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff', '#aa7452', '#ffffff', '#000000'];
@@ -267,7 +307,13 @@ const zoomLive = () => settings.zoomLive !== false || !$('inkDialog').open;
 let ptsStore = {};
 try { ptsStore = JSON.parse(localStorage.getItem('cp.animPts') || '{}'); } catch { ptsStore = {}; }
 const savePtsStore = () => { try { localStorage.setItem('cp.animPts', JSON.stringify(ptsStore)); } catch { /* не страшно */ } };
-const ptsOn = () => !!settings.animStep;
+/* Анимация одного слайда без показа (inkOff): «Быстрая анимация» из меню слайда или из «Быстрой правки».
+   Окно рисует этот слайд, а не экран; каждое действие — точка (как «По точкам»); зрители ничего не видят,
+   щелчок по точке — переход только в окне. inkKey на это время — ключ этого слайда, liveKey — что на экране.
+   Когда запускать (slide.animOn): '' — NEXT («По точкам»), 'show' — сама при показе слайда, 'reclick' — повторным щелчком по слайду */
+let inkOff = null; // { key, content, liveKey, item, sid, name }
+let inkAutoTok = 0; // номер запуска анимации слайда (inkPlayAll)
+const ptsOn = () => !!settings.animStep || !!inkOff;
 let ptsSel = 0;        // какая точка открыта в окне — новое действие встаёт сразу после неё
 let ptsAir = 0;        // какая точка сейчас у зрителей (-1 — не точка: стёрли, рисовали без точек)
 let ptsPlaying = null; // { k, ms, t0 } — идёт переход к точке k
@@ -288,6 +334,7 @@ function ptsSave(list, hist = true) {
   if (hist) { ptsHist.push({ key: inkKey, list: old.slice(), sel: ptsSel }); if (ptsHist.length > 60) ptsHist.shift(); }
   if (list.length) ptsStore[inkKey] = list; else delete ptsStore[inkKey];
   savePtsStore();
+  if (inkOff) return; // у зрителей другой слайд — их точка не меняется
   ptsAir = ptsFindAir(ptsAir);
   syncNextBtn();
 }
@@ -366,6 +413,7 @@ const ptsWait = (k) => { const s = ptsList()[k - 1]; return s && s.t === 'view' 
 
 // Зрителям — точка k: переход с k−1 (камера плавно, рисунок — прорисовкой); в окне — то же
 function ptsPlay(k) {
+  if (inkOff) return ptsPlayLocal(k);
   const list = ptsList();
   if (!inkKey || k < 0 || k > list.length) return false;
   const tok = ++playTok;
@@ -397,7 +445,7 @@ function ptsPlay(k) {
       drawInkSvg();
       // Новый рисунок и в окне тянется рукой, как у зрителей
       if (step && step.t !== 'view') {
-        const node = $('inkCam').children[to.s.length - 1];
+        const node = inkNodeList[to.s.length - 1];
         if (node && Scene.animateInk) Scene.animateInk([node], outputSize().H);
       }
     } else renderZoomBar();
@@ -420,9 +468,36 @@ function ptsPlay(k) {
   } else go();
   return true;
 }
+// Слайд без показа (inkOff): переход k−1 → k только в окне
+function ptsPlayLocal(k) {
+  const list = ptsList();
+  if (k < 0 || k > list.length) return false;
+  const tok = ++playTok;
+  const step = k > 0 ? list[k - 1] : null;
+  const ms = ptsWait(k);
+  ptsShowLocal(Math.max(0, k - 1), 0);
+  setTimeout(() => {
+    if (tok !== playTok || !inkOff) return;
+    ptsSel = k;
+    inkView = clampView(ptsState(k).v);
+    const ink = step && step.t !== 'view';
+    viewLocal(ink ? 0 : ms);
+    drawInkSvg();
+    let dur = ms;
+    if (ink) {
+      const node = inkNodeList[ptsState(k).s.length - 1];
+      dur = node && Scene.animateInk ? Scene.animateInk([node], outputSize().H) || 400 : 400;
+    }
+    ptsPlaying = { k, ms: dur, t0: performance.now() };
+    renderZoomBar();
+    setTimeout(() => { if (tok !== playTok || !ptsPlaying || ptsPlaying.k !== k) return; ptsPlaying = null; ptsPop = { k, t0: performance.now() }; renderZoomBar(); }, dur);
+  }, 70);
+  return true;
+}
 // NEXT, пробел, →: следующая точка после той, что у зрителей
 function ptsNext() {
   const n = ptsList().length;
+  if (inkOff) { if (ptsSel >= n) { flashStatus(n ? 'Это была последняя точка' : 'Точек пока нет'); return false; } return ptsPlayLocal(ptsSel + 1); }
   if (!n) { flashStatus('Точек нет: откройте «Быструю анимацию» и делайте действия — каждое станет точкой'); return false; }
   const base = Math.max(0, ptsAir);
   if (base >= n && ptsAir >= 0) { flashStatus('Это была последняя точка'); return false; }
@@ -430,6 +505,7 @@ function ptsNext() {
 }
 // ←: на точку назад (плавно, без прорисовки)
 function ptsBack() {
+  if (inkOff) { ptsShowLocal(Math.max(0, ptsSel - 1), zoomMsVal()); return; }
   if (ptsAir <= 0) { if (ptsAir < 0) ptsPlay(0); return; }
   const k = ptsAir - 1;
   const st = ptsState(k);
@@ -472,7 +548,7 @@ function renderPts() {
     b.dataset.kind = !step ? 'start' : step.t === 'view' ? 'view' : 'ink';
     if (step && step.t !== 'view') b.style.setProperty('--pc', step.c || '#ff3b30');
     b.setAttribute('aria-pressed', String(k === ptsSel && $('inkDialog').open));
-    b.classList.toggle('air', k === ptsAir);
+    b.classList.toggle('air', !inkOff && k === ptsAir);
     if (ptsPlaying && ptsPlaying.k === k) { b.classList.add('play'); b.style.setProperty('--d', ptsPlaying.ms + 'ms'); }
     if (ptsPop && ptsPop.k === k && now - ptsPop.t0 < 600) b.classList.add('pop');
     b.addEventListener('click', () => ptsPlay(k));
@@ -729,6 +805,7 @@ function syncInkButtons() {
 /* ----- «По точкам» (settings.animStep): NEXT над предпросмотром (и пробел в окне) — следующая точка у зрителей.
    Сколько осталось — цифрой на кнопке; точки слайда запоминаются (cp.animPts), NEXT работает и при закрытом окне */
 function syncNextBtn() {
+  if (inkOff) return; // кнопка NEXT — про слайд на экране, а окно сейчас про другой
   const on = ptsOn();
   const n = on ? Math.max(0, ptsList().length - Math.max(0, ptsAir)) : 0;
   $('animNext').hidden = !on;
@@ -807,7 +884,21 @@ function rememberInk() {
 
 function inkSlideChanged(content) {
   const key = content ? slideKey(content) : null;
+  if (inkOff) {
+    // Окно правит анимацию другого слайда — на экране своё: рисунок нового слайда, весь слайд; окно не трогаем
+    if (key === inkOff.liveKey) return;
+    inkOff.liveKey = key;
+    inkAutoTok++;
+    inkShapes = key && inkStore[key] ? clone(inkStore[key]) : [];
+    inkPending = [];
+    pushInk();
+    playTok++;
+    sendAir(null, 0);
+    ptsPlaying = null;
+    return;
+  }
   if (key === inkKey) return; // тот же слайд (например, поменяли настройку) — рисунок остаётся
+  inkAutoTok++; // новый слайд — анимация прошлого не доигрывается
   inkKey = key;
   inkShapes = key && inkStore[key] ? clone(inkStore[key]) : [];
   inkPending = [];
@@ -836,7 +927,70 @@ function inkWipeLive() {
   pushInk();
 }
 
+// «Быстрая анимация» одного слайда из плейлиста или библиотеки — без вывода на экран
+function openInkFor(item, slide) {
+  if (!item || !slide) return;
+  if ($('inkDialog').open) $('inkDialog').close();
+  let content;
+  try { content = contentOf(item, slide); } catch { return; }
+  inkOff = { key: slideKey(content), content, liveKey: inkKey, item: item.id, sid: slide.id, name: item.name + (slide.label ? ' — ' + slide.label : '') };
+  inkKey = inkOff.key;
+  inkDraft = null;
+  zoomDrag = null;
+  ptsPlaying = null;
+  ptsSel = ptsList().length;
+  inkView = clampView(ptsState(ptsSel).v);
+  $('inkFor').textContent = '«' + inkOff.name + '»';
+  $('inkTrig').value = slide.animOn || '';
+  $('inkDialog').classList.add('off');
+  $('zoomMs').value = String(settings.zoomMs);
+  if (!$('zoomMs').value) $('zoomMs').value = '1000';
+  $('inkDialog').showModal();
+  syncInkButtons();
+  inkLayout();
+}
+// Когда запускать анимацию этого слайда (поле «Запуск» в окне)
+$('inkTrig').addEventListener('change', () => {
+  if (!inkOff) return;
+  const item = lib.items[inkOff.item];
+  const sl = item && item.slides.find((x) => x.id === inkOff.sid);
+  if (!sl) return;
+  const v = $('inkTrig').value;
+  if (v) sl.animOn = v; else delete sl.animOn;
+  touched(item);
+  if (typeof renderService === 'function') renderService();
+  flashStatus({ show: 'Анимация начнётся сама, как только слайд покажут', reclick: 'Анимация — по второму щелчку по слайду, когда он уже на экране', '': 'Анимация — кнопкой NEXT над предпросмотром (режим «По точкам»)' }[v]);
+});
+
+/* Запуск анимации слайда (slide.animOn): все точки по порядку у зрителей. Сменили слайд — не доигрывается (inkAutoTok) */
+async function inkPlayAll(delay = 0) {
+  const tok = ++inkAutoTok;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (delay) await sleep(delay);
+  const n = ptsList().length;
+  if (!n || inkOff) return false;
+  for (let k = Math.max(1, ptsAir + 1); k <= n; k++) {
+    if (tok !== inkAutoTok) return false;
+    ptsPlay(k);
+    await sleep((ptsPlaying ? ptsPlaying.ms : 600) + 150);
+  }
+  return true;
+}
+// playlist.js: слайд только что показали
+function inkSlideShown(slide) {
+  if (slide && slide.animOn === 'show') inkPlayAll(450); // после перехода слайда
+}
+// playlist.js: щёлкнули по слайду, который уже на экране; true — анимация пошла
+function inkSlideReclick(slide) {
+  if (!slide || slide.animOn !== 'reclick' || inkOff) return false;
+  const n = ptsList().length;
+  if (!n || ptsAir >= n) return false;
+  inkPlayAll(0);
+  return true;
+}
+
 function openInk() {
+  if (inkOff && $('inkDialog').open) $('inkDialog').close();
   if (!liveBuild) { showNotice('Сначала выведите слайд на экран, потом увеличивайте и рисуйте поверх него', true); return; }
   document.querySelectorAll('input[name=inkMode]').forEach((r) => { r.checked = r.value === (settings.inkKeep ? 'keep' : 'temp'); });
   $('zoomMs').value = String(settings.zoomMs);
@@ -864,7 +1018,8 @@ function inkLayout() {
   const svg = $('inkSvg');
   Object.assign(svg.style, { left: left + 'px', top: top + 'px', width: W * s + 'px', height: H * s + 'px' });
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  paintLayers(stage); // все слои: источник, медиа и слайд — как на экране
+  if (inkOff) { Scene.clear(stage); Scene.show(stage, { ...inkOff.content, sound: false }, { type: 'none', ms: 0 }); } // один слайд, не экран
+  else paintLayers(stage); // все слои: источник, медиа и слайд — как на экране
   Scene.setView(stage, inkView, 0);
   camSvg(0);
   renderZoomBar();
@@ -873,24 +1028,41 @@ function inkLayout() {
 new ResizeObserver(() => { if ($('inkDialog').open) inkLayout(); }).observe($('inkArea'));
 
 // В окне рисования видно всё: показанное и подготовленное (оно с пунктирной рамкой-подсказкой)
-function drawInkSvg() {
+// Узлы рисунка в окне по порядку фигур (маркер по тексту лежит под буквами в #inkStage, остальное — в #inkCam)
+let inkNodeList = [];
+function inkPaint(shapes, prepFrom = Infinity) {
   const { W, H } = outputSize();
+  const isU = (s) => s && s.t === 'mt';
+  const under = Scene.inkUnder ? Scene.inkUnder($('inkStage'), shapes.filter(isU), shapes.filter((s, i) => isU(s) && i < prepFrom).length, W, H) : [];
+  let u = 0;
+  inkNodeList = shapes.map((s, i) => {
+    if (Scene.inkUnder && isU(s)) return under[u++] || null;
+    const n = Scene.shapeNode(s, W, H);
+    if (n && i >= prepFrom) n.classList.add('ink-prep');
+    return n;
+  });
+  // Текста на слайде нет (маркер не лёг под буквы) — рисуем поверх, как раньше
+  const lost = inkNodeList.filter((n, i) => n && isU(shapes[i]) && !n.isConnected);
+  $('inkCam').replaceChildren(...inkNodeList.filter((n, i) => n && (!isU(shapes[i]) || lost.includes(n))));
+}
+function drawInkSvg() {
   if (ptsOn()) {
     // «По точкам»: в окне — открытая точка (её рисунок), а не то, что у зрителей
-    const nodes = ptsState(ptsSel).s.concat(inkDraft ? [inkDraft] : []).map((s) => Scene.shapeNode(s, W, H)).filter(Boolean);
-    $('inkCam').replaceChildren(...nodes);
+    inkPaint(ptsState(ptsSel).s.concat(inkDraft ? [inkDraft] : []));
     const np = ptsList().length;
+    if (inkOff) {
+      $('inkState').textContent = np ? `Точка ${ptsSel} из ${np}. Зрители ничего не видят: щелчок по точке — посмотреть переход здесь` : 'Увеличивайте, двигайте, рисуйте, выделяйте маркером — каждое действие станет точкой анимации этого слайда';
+      $('inkState').classList.toggle('on', !!ptsPlaying);
+      return;
+    }
     $('inkState').textContent = np
       ? `Открыта точка ${ptsSel} из ${np} — новое действие встанет после неё. Щелчок по точке, пробел или NEXT — показать зрителям`
       : 'По точкам: увеличивайте, двигайте, рисуйте — каждое действие станет точкой. Щелчок по точке — зрители увидят переход к ней';
     $('inkState').classList.toggle('on', !!ptsPlaying);
     return;
   }
-  const shown = inkShapes.map((s) => Scene.shapeNode(s, W, H)).filter(Boolean);
   // Шаги камеры в очереди не рисуются (shapeNode их пропускает)
-  const prep = inkPending.concat(inkDraft ? [inkDraft] : []).map((s) => Scene.shapeNode(s, W, H)).filter(Boolean);
-  prep.forEach((n) => n.classList.add('ink-prep'));
-  $('inkCam').replaceChildren(...shown, ...prep);
+  inkPaint(inkShapes.concat(inkPending, inkDraft ? [inkDraft] : []), inkShapes.length);
   const nv = inkPending.filter((s) => s.t === 'view').length;
   const n = inkPending.length - nv;
   const parts = [n ? `рисунков: ${n}` : '', nv ? `движений камеры: ${nv}` : ''].filter(Boolean).join(', ');
@@ -927,7 +1099,7 @@ $('inkSvg').addEventListener('pointerdown', (e) => {
   const mk = inkTool === 'mk';
   // При увеличении линия на экране той же толщины, что без него
   const w = (mk ? MK_WIDTH[inkWidth] : inkWidth) / camZ();
-  inkDraft = { t: inkTool, c: mk ? mkColor : inkColor, w, p: inkTool === 'pen' || mk ? [p] : [p, p] };
+  inkDraft = { t: inkTool, c: mk ? mkColor : inkColor, o: inkOpOf(mk), w, p: inkTool === 'pen' || mk ? [p] : [p, p] };
   drawInkSvg();
 });
 $('inkSvg').addEventListener('pointermove', (e) => {
@@ -1004,7 +1176,7 @@ function markerOnText(s, stage = $('inkStage'), box = $('inkSvg').getBoundingCli
     if (L) { L[0] = Math.min(L[0], w[0]); L[1] = Math.min(L[1], w[1]); L[2] = Math.max(L[2], w[2]); L[3] = Math.max(L[3], w[3]); } else lines.push([...w]);
   }
   const k = box.height / box.width; // поля по бокам — в долях ширины
-  return { t: 'mt', c: s.c, l: lines.map(([x0, y0, x1, y1]) => { const h = y1 - y0; return [x0 - h * 0.12 * k, x1 + h * 0.12 * k, (y0 + y1) / 2, h]; }) };
+  return { t: 'mt', c: s.c, ...(s.o != null ? { o: s.o } : {}), l: lines.map(([x0, y0, x1, y1]) => { const h = y1 - y0; return [x0 - h * 0.12 * k, x1 + h * 0.12 * k, (y0 + y1) / 2, h]; }) };
 }
 
 const inkEnd = () => {
@@ -1116,8 +1288,36 @@ $('inkDialog').addEventListener('keydown', (e) => {
     else if (!inkConfirm()) flashStatus('Нечего показывать — сначала увеличьте, нарисуйте или выделите маркером');
   }
 });
+// Щелчок мимо окна (по затемнению) — закрыть, как Esc. Только если и нажали, и отпустили снаружи:
+// рисунок, начатый в окне и уведённый за край, окно не закрывает
+let inkOutDown = false;
+const inkOutside = (e) => {
+  if (e.target !== $('inkDialog')) return false;
+  const r = $('inkDialog').getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+};
+$('inkDialog').addEventListener('pointerdown', (e) => { inkOutDown = e.button === 0 && inkOutside(e); });
+$('inkDialog').addEventListener('click', (e) => {
+  const out = inkOutDown && inkOutside(e);
+  inkOutDown = false;
+  if (out) $('inkDialog').close();
+});
 $('inkDialog').addEventListener('close', () => {
+  if (Scene.inkUnder) Scene.inkUnder($('inkStage'), []);
   Scene.clear($('inkStage'));
+  const ptsWas = !!inkOff || ptsOn(); // точки могли поменяться — значки анимации в ленте заново
+  if (inkOff) { // анимация слайда без показа — окно снова про то, что на экране
+    inkKey = inkOff.liveKey;
+    inkOff = null;
+    playTok++;
+    ptsPlaying = null;
+    ptsSel = ptsList().length;
+    ptsAir = ptsFindAir(ptsAir);
+    $('inkDialog').classList.remove('off');
+    syncNextBtn();
+    renderZoomBar();
+  }
+  if (ptsWas) renderService(); // значок анимации у слайдов в ленте (quickedit.js: animBadge)
   // Закрыли без «Готово» — неподтверждённое так и не показали
   if (inkPending.length) flashStatus(`Не показано и убрано: ${inkPending.length} (не нажали «Готово»)`);
   inkPending = [];
@@ -1153,11 +1353,43 @@ function setInkColor(c, quiet) {
   let hit = false;
   $('inkColors').querySelectorAll('.swatch[data-c]').forEach((b) => { const on = b.dataset.c === c; hit = hit || on; b.setAttribute('aria-pressed', String(on)); });
   const more = $('inkColors').querySelector('.swatch.more');
-  if (more) { more.setAttribute('aria-pressed', String(!hit)); more.firstChild.style.background = hit ? '' : c; }
+  if (more) { more.setAttribute('aria-pressed', String(!hit)); const m = `color-mix(in srgb, ${c} calc(var(--ink-op, 1) * 100%), transparent)`; more.firstChild.style.background = hit ? '' : `linear-gradient(${m}, ${m}), var(--panel)`; }
 }
 // Свои цвета из палитры — последние 4 рядом с готовыми (у ручки и маркера общие)
 if (!Array.isArray(settings.inkRecent)) settings.inkRecent = [];
+// Готовые цвета, убранные из ряда (× или правый щелчок) — «Вернуть стандартные цвета» возвращает
+if (!Array.isArray(settings.inkHidden)) settings.inkHidden = [];
+function inkColorDrop(c) {
+  const own = settings.inkRecent.includes(c);
+  if (own) settings.inkRecent = settings.inkRecent.filter((x) => x !== c);
+  else if (!settings.inkHidden.includes(c)) settings.inkHidden = settings.inkHidden.concat(c);
+  // Убрали выбранный — выбирается первый оставшийся
+  const cur = inkTool === 'mk' ? mkColor : inkColor;
+  saveSettings();
+  if (cur === c) {
+    const base = (inkTool === 'mk' ? MK_COLORS : INK_COLORS).filter((x) => !settings.inkHidden.includes(x));
+    const next = base.concat(settings.inkRecent)[0];
+    if (next) { setInkColor(next); return; }
+  }
+  renderInkColors();
+}
+function inkColorsReset() {
+  settings.inkHidden = [];
+  saveSettings();
+  renderInkColors();
+}
+function inkColorMenu(e, c) {
+  e.preventDefault();
+  const base = inkTool === 'mk' ? MK_COLORS : INK_COLORS;
+  const hidden = settings.inkHidden.filter((x) => base.includes(x)).length;
+  showMenu(e, [
+    ...(c ? [{ label: 'Удалить цвет', key: 'Delete', fn: () => inkColorDrop(c) }] : []),
+    ...(settings.inkRecent.length ? [{ label: 'Удалить все свои цвета', fn: () => { settings.inkRecent = []; saveSettings(); renderInkColors(); } }] : []),
+    ...(hidden ? [{ label: `Вернуть стандартные цвета (${hidden})`, fn: inkColorsReset }] : []),
+  ]);
+}
 function inkRecentAdd(c) {
+  if (c && settings.inkHidden.includes(c)) { settings.inkHidden = settings.inkHidden.filter((x) => x !== c); saveSettings(); } // убранный готовый выбрали снова — вернулся
   if (!c || INK_COLORS.includes(c) || MK_COLORS.includes(c)) return;
   settings.inkRecent = [c, ...settings.inkRecent.filter((x) => x !== c)].slice(0, 4);
   saveSettings();
@@ -1169,14 +1401,20 @@ function renderInkColors(hold = null) {
   const cur = mk ? mkColor : inkColor;
   const base = mk ? MK_COLORS : INK_COLORS;
   $('inkColors').classList.toggle('mk', mk);
-  const list = base.concat(settings.inkRecent.filter((c) => !base.includes(c)));
+  const shownBase = base.filter((c) => !settings.inkHidden.includes(c));
+  const list = shownBase.concat(settings.inkRecent.filter((c) => !base.includes(c)));
   const btns = list.map((c, i) => {
-    const b = Object.assign(document.createElement('button'), { className: 'swatch' + (i >= base.length ? ' own' : ''), title: mk ? 'Цвет маркера' : c });
+    const b = Object.assign(document.createElement('button'), { className: 'swatch' + (i >= shownBase.length ? ' own' : ''), title: mk ? 'Цвет маркера. Правый щелчок — удалить' : 'Цвет. Правый щелчок — удалить' });
     b.dataset.c = c;
     b.dataset.cfk = c;
-    b.style.background = c;
+    b.style.backgroundColor = `color-mix(in srgb, ${c} calc(var(--ink-op, 1) * 100%), transparent)`;
     b.setAttribute('aria-pressed', String(c === cur));
     b.addEventListener('click', () => { const was = c === (inkTool === 'mk' ? mkColor : inkColor); setInkColor(c); if (inkRow && !was) inkRow.pick(inkRow.el(c)); });
+    b.addEventListener('contextmenu', (e) => inkColorMenu(e, c));
+    // × под мышью — убрать цвет из ряда
+    const x = Object.assign(document.createElement('span'), { className: 'sw-x', textContent: '×', title: 'Удалить цвет' });
+    x.addEventListener('click', (e) => { e.stopPropagation(); inkColorDrop(c); });
+    b.append(x);
     return b;
   });
   // Палитра — то же окно «Цвета», что во всей программе (спектр, яркость, HEX, пипетка…)
@@ -1185,13 +1423,23 @@ function renderInkColors(hold = null) {
   more.append(document.createElement('i'));
   const own = !list.includes(cur);
   more.setAttribute('aria-pressed', String(own));
-  if (own) more.firstChild.style.background = cur;
+  const op = inkOpOf(mk);
+  if (own) { const m = `color-mix(in srgb, ${cur} calc(var(--ink-op, 1) * 100%), transparent)`; more.firstChild.style.background = `linear-gradient(${m}, ${m}), var(--panel)`; }
+  more.title = `Другой цвет и прозрачность: палитра (непрозрачность {0}%)`.replace('{0}', Math.round(op * 100));
+  more.addEventListener('contextmenu', (e) => inkColorMenu(e, null));
+  // Прозрачность видна на кружках выбранного инструмента
+  $('inkColors').style.setProperty('--ink-op', String(op));
   more.addEventListener('click', () => {
     const pick = () => (inkTool === 'mk' ? mkColor : inkColor);
+    const mkNow = inkTool === 'mk';
     ColorPicker.open({
       hex: pick(),
+      op: inkOpOf(mkNow),
       at: more,
-      onInput: (h) => setInkColor(h, true),
+      onInput: (h, o) => {
+        if (o != null) { settings[mkNow ? 'mkOp' : 'inkOp'] = Math.max(0.05, Math.min(1, o)); saveSettings(); $('inkColors').style.setProperty('--ink-op', String(inkOpOf(mkNow))); }
+        setInkColor(h, true);
+      },
       // закрыли — цвет прилетает на своё место в ряду (новый свой — в конец, остальные отъезжают)
       onClose: () => {
         const c = pick();

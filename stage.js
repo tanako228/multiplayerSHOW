@@ -38,7 +38,7 @@ function stTextOf(c) {
   if (!c) return '';
   if (c.type === 'text') {
     if (Array.isArray(c.verses) && c.verses.length) return c.verses.map((v) => (v.n ? v.n + ' ' : '') + v.t).join(' ') + (c.ref ? '\n' + c.ref : '');
-    return String(c.text || '').trim();
+    return Scene.richPlain(c.text).trim(); // без <b> <i> <u> «Быстрой правки»
   }
   if (c.type === 'custom') return (c.elements || []).filter((e) => e.kind === 'text' && e.text).map((e) => e.text).join('\n');
   return '';
@@ -150,7 +150,7 @@ function stScripOf(cur, shown, entries, ki) {
 function stLyricsOf(shown) {
   if (!shown || shown.slide.k !== 'text') return null;
   const sl = shown.item.slides.filter((s) => s.k === 'text').slice(0, 80);
-  return { name: shown.item.name || '', at: sl.indexOf(shown.slide), lines: sl.map((s) => ({ t: String(s.text || '').trim(), lb: s.label || '' })) };
+  return { name: shown.item.name || '', at: sl.indexOf(shown.slide), lines: sl.map((s) => ({ t: Scene.richPlain(s.text).trim(), lb: s.label || '' })) };
 }
 // Ноты песни (song.sheets — листы-картинки): ссылки и какой лист сейчас (по месту в песне)
 function stSheetOf(shown) {

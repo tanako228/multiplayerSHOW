@@ -1,11 +1,14 @@
 /* ===== Быстрый поиск медиафайлов (Ctrl+S — окно, Ctrl+F — сразу поиск) =====
    Всё сразу: песни и презентации всех библиотек и плейлистов + файлы закреплённых папок
    медиапула и папки «Музыки» со всеми подпапками. Карты: точки и маршруты всех карт (Enter — открыть на «Картах»). Стрелки — выбор и предпросмотр,
-   Ctrl+Enter — в выбранный плейлист (только плейлисты). Щелчок мимо окна — закрыть.
+   Ctrl+Enter — в выбранный плейлист (только плейлисты). Щелчок мимо окна — закрыть, крестик в строке — стереть запрос.
+   Щелчок по строке — предпросмотр справа (у всего: песни, презентации, блоки, фото, видео, музыка, точки карт);
+   двойной щелчок или Enter — открыть там, где лежит (библиотека или плейлист, карта, папка медиапула).
+   Мышь простояла на строке полсекунды — всплывашка «где лежит» (все библиотеки и плейлисты).
    В строке — библиотека пункта; правая кнопка — «Открыть в библиотеке» (gotoItem) и «Показать в проводнике». */
 
 const Q_ROW = 30; // высота строки списка (список рисуется только видимой частью — песен тысячи)
-const Q_KINDS = [['all', 'Все'], ['song', 'Песни'], ['pres', 'Презентации'], ['image', 'Фото'], ['video', 'Видео'], ['audio', 'Музыка'], ['map', 'Карты']];
+const Q_KINDS = [['all', 'Все'], ['song', 'Песни'], ['pres', 'Презентации'], ['image', 'Фото'], ['video', 'Видео'], ['audio', 'Музыка'], ['map', 'Карты'], ['block', 'Блоки']];
 
 let qAll = [];        // все пункты: { item } из библиотеки или { file } с диска
 let qFiles = null;    // файлы с диска (читаются при открытии окна)
@@ -23,6 +26,7 @@ const qNorm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е');
 // Вид пункта для фильтра: песня, презентация, фото, видео, музыка
 function qKindOf(r) {
   if (r.mp) return 'map';
+  if (r.item && typeof isBlock === 'function' && isBlock(r.item)) return 'block'; // пустые и заполненные блоки (plblock.js)
   if (r.file) return r.file.type === 'presentation' ? 'pres' : r.file.type;
   const k = r.item.kind;
   if (k === 'song') return 'song';
@@ -46,6 +50,35 @@ function qGoto(kind, id, item) {
   gotoItem(kind, id, item.id);
 }
 
+// Двойной щелчок, Enter: открыть там, где лежит. Пункт — в открытом сейчас списке, иначе в библиотеке, иначе в плейлисте;
+// точка карты — на «Картах»; файл с диска — его папка в медиапуле
+function qOpen(r = qRes[qSel]) {
+  if (!r) return;
+  if (r.mp) { qMapGoto(r); return; }
+  if (r.file) { qPoolGoto(r.file); return; }
+  const places = itemPlaces(r.item);
+  const v = lib.view || {};
+  const p = places.find((x) => x.kind === v.kind && x.id === v.id) || places.find((x) => x.kind === 'lib') || places[0];
+  if (!p) { qMsg('Нет ни в одной библиотеке и ни в одном плейлисте'); return; }
+  qGoto(p.kind, p.id, r.item);
+}
+
+// Файл с диска — открыть его папку в медиапуле и выделить его
+async function qPoolGoto(f) {
+  closeQuick();
+  setTab('service');
+  if (!settings.poolOpen) togglePool();
+  const dir = f.dir || parentDir(f.path);
+  if (dir !== settings.poolCur) { poolSel = new Set(); poolAnchor = null; }
+  settings.poolCur = dir;
+  saveSettings();
+  $('poolFilter').value = '';
+  await renderPool();
+  poolSelSet([f.path]);
+  const t = poolTiles().find((x) => x.dataset.path === f.path);
+  if (t) { t.scrollIntoView({ block: 'nearest' }); t.classList.add('found'); setTimeout(() => t.classList.remove('found'), 2000); }
+}
+
 // Правая кнопка по строке
 function qMenu(e, i) {
   qPick(i);
@@ -53,7 +86,7 @@ function qMenu(e, i) {
   if (!r) return;
   const pl = lib.playlists.find((p) => p.id === qPlId);
   const add = pl ? [{ label: `Добавить в плейлист «${pl.name}»`, key: 'Ctrl+Enter', fn: quickAdd }] : [];
-  if (r.file) { showMenu(e, [...add, ...revealItems(r.file.path)]); return; }
+  if (r.file) { showMenu(e, [{ label: 'Открыть в медиапуле', key: 'Enter', fn: () => qPoolGoto(r.file) }, ...(add.length ? ['-', ...add] : []), ...revealItems(r.file.path)]); return; }
   if (r.mp) { showMenu(e, [{ label: `Открыть на карте «${r.mp.m.name}»`, key: 'Enter', fn: () => qMapGoto(r) }, ...(add.length ? ['-', ...add] : [])]); return; }
   const places = itemPlaces(r.item).map((p) => ({ label: `${p.kind === 'lib' ? 'Открыть в библиотеке' : 'Открыть в плейлисте'} «${p.name}»`, fn: () => qGoto(p.kind, p.id, r.item) }));
   showMenu(e, [
@@ -100,7 +133,7 @@ function qMapGoto(r) {
 
 function qSongText(item) {
   if (!item.song && item.kind !== 'song') return '';
-  if (!qText.has(item)) qText.set(item, qNorm(item.song ? item.song.text : item.slides.map((s) => s.text || '').join('\n')));
+  if (!qText.has(item)) qText.set(item, qNorm(Slides.plain(item.song ? item.song.text : item.slides.map((s) => s.text || '').join('\n'))));
   return qText.get(item);
 }
 
@@ -159,9 +192,11 @@ function qRenderList() {
     const where = r.mp ? 'Карта «' + r.mp.m.name + '»' : r.item ? qWhereShort(r.item) : baseName(r.file.dir || '');
     row.append(qIcon(r), Object.assign(document.createElement('span'), { className: 'n', textContent: r.name }),
       Object.assign(document.createElement('span'), { className: 'w', textContent: where }));
-    row.addEventListener('mousedown', (e) => { e.preventDefault(); if (e.button === 0) qPick(i); });
+    row.addEventListener('mousedown', (e) => { e.preventDefault(); qTipHide(); if (e.button === 0 && i !== qSel) qPick(i); });
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); qMenu(e, i); });
-    row.addEventListener('dblclick', () => (r.mp ? qMapGoto(r) : quickAdd()));
+    row.addEventListener('dblclick', () => qOpen(r));
+    row.addEventListener('mouseenter', () => qTipArm(row, r));
+    row.addEventListener('mouseleave', qTipHide);
     rows.push(row);
   }
   if (!qRes.length) rows.push(Object.assign(document.createElement('div'), { className: 'q-none', textContent: qAll.length ? 'Ничего не найдено' : 'Пока нет ни песен, ни файлов' }));
@@ -234,13 +269,7 @@ function qPreview() {
     });
     box.append(where);
     if (r.kind === 'song') qSongPreview(box, r.item);
-    else {
-      box.append(qEl('div', 'q-meta', `${Slides.PRES_NAMES[r.item.kind] || 'Презентация'} · слайдов: ${r.item.slides.length}`));
-      const grid = qEl('div', 'svc-slides q-slides');
-      r.item.slides.slice(0, 12).forEach((sl) => grid.append(slideThumb(r.item, sl)));
-      box.append(grid);
-      if (r.item.slides.length > 12) box.append(qEl('div', 'q-meta', `и ещё ${r.item.slides.length - 12}`));
-    }
+    else qItemPreview(box, r);
     return;
   }
   const f = r.file;
@@ -256,6 +285,30 @@ function qPreview() {
   box.append(w);
 }
 
+// Презентация, блок, фото, видео, музыка из библиотеки: видео и музыку можно проиграть прямо здесь, слайды — миниатюрами
+function qItemPreview(box, r) {
+  const it = r.item;
+  const n = it.slides.length;
+  if (r.kind === 'block') {
+    box.append(qEl('div', 'q-meta', n ? `Блок · слайдов: ${n}` : 'Пустой блок — место под будущее содержимое'));
+    if (!n) { const ic = blockIconEl(it); ic.classList.add('q-blkico'); box.append(ic); return; }
+  } else box.append(qEl('div', 'q-meta', `${Slides.PRES_NAMES[it.kind] || 'Презентация'} · слайдов: ${n}`));
+  const one = n === 1 ? it.slides[0] : null;
+  if (one && one.k === 'video' && one.url) { box.append(Object.assign(document.createElement('video'), { className: 'q-media', src: one.url + '#t=0.1', muted: true, controls: true, preload: 'metadata' })); return; }
+  if (one && one.k === 'image' && one.url) { box.append(Object.assign(document.createElement('img'), { className: 'q-media', src: one.url, alt: '' })); return; }
+  const audio = it.slides.filter((s) => s.k === 'audio' && s.url);
+  for (const a of audio.slice(0, 6)) {
+    if (audio.length > 1) box.append(qEl('div', 'q-sub', a.name || 'Музыка'));
+    box.append(Object.assign(document.createElement('audio'), { src: a.url, controls: true, preload: 'none' }));
+  }
+  const rest = it.slides.filter((s) => s.k !== 'audio');
+  if (!rest.length) return;
+  const grid = qEl('div', 'svc-slides q-slides');
+  rest.slice(0, 12).forEach((sl) => grid.append(slideThumb(it, sl)));
+  box.append(grid);
+  if (rest.length > 12) box.append(qEl('div', 'q-meta', `и ещё ${rest.length - 12}`));
+}
+
 function qMapPreview(box, r) {
   const { m, pt: p, rt } = r.mp;
   const where = qEl('div', 'q-where');
@@ -264,6 +317,13 @@ function qMapPreview(box, r) {
   a.addEventListener('click', () => qMapGoto(r));
   where.append(a);
   box.append(where);
+  // Как будет на экране: слайд карты с этой точкой (маршрутом) — той же сценой, что миниатюры в ленте
+  try {
+    const sl = mpSlideOf(qMpTarget(r));
+    const pic = slideThumb({ id: '', name: sl.name, kind: 'map', slides: [sl] }, sl);
+    pic.classList.add('q-mapview');
+    box.append(pic);
+  } catch { /* карта не рисуется (удалили) — только описание */ }
   if (rt) {
     const stops = rt.stops.map((id) => mpPt(m, id)).filter(Boolean);
     box.append(qEl('div', 'q-meta', `Маршрут · остановок: ${stops.length}`));
@@ -276,6 +336,42 @@ function qMapPreview(box, r) {
   if (p.desc) box.append(qEl('div', 'q-text', p.desc));
   if (p.refs.length) box.append(qEl('div', 'q-sub', 'Места Писания'), qEl('div', 'q-text', p.refs.join('; ')));
   if (p.events.length) box.append(qEl('div', 'q-sub', 'События'), qEl('div', 'q-text', p.events.map((e) => e.t + (e.ref ? ' — ' + e.ref : '')).join('\n')));
+}
+
+/* Всплывашка «где лежит»: мышь простояла на строке полсекунды — все библиотеки и плейлисты пункта
+   (у точки карты — карта, у файла — папка). Пропадает, как только мышь ушла, щёлкнули или прокрутили список */
+let qTipT = 0;
+function qTipArm(row, r) {
+  clearTimeout(qTipT);
+  qTipT = setTimeout(() => { if (row.isConnected && quickOpen()) qTipShow(row, r); }, 500);
+}
+function qTipHide() {
+  clearTimeout(qTipT);
+  const t = $('qTip');
+  if (t) t.remove();
+}
+function qTipShow(row, r) {
+  qTipHide();
+  const tip = qEl('div', 'ui-pop q-tip');
+  tip.id = 'qTip';
+  tip.append(qEl('div', 'q-tip-h', 'Где лежит'));
+  const line = (icon, text) => { const d = qEl('div', 'q-tip-row'); d.append(Icons.el(icon), qEl('span', '', text)); tip.append(d); };
+  if (r.mp) line('map', 'Карта «' + r.mp.m.name + '»');
+  else if (r.file) line('pool', r.file.dir || parentDir(r.file.path));
+  else {
+    const places = itemPlaces(r.item);
+    places.forEach((p) => line(p.kind === 'lib' ? 'library' : 'playlist', (p.kind === 'lib' ? 'Библиотека «' : 'Плейлист «') + p.name + '»'));
+    if (!places.length) tip.append(qEl('div', 'q-tip-row q-tip-none', 'Нет ни в одной библиотеке и ни в одном плейлисте'));
+  }
+  tip.append(qEl('div', 'q-tip-foot', 'Двойной щелчок — открыть там'));
+  $('quick').append(tip);
+  const q = $('quick').getBoundingClientRect();
+  const rr = row.getBoundingClientRect();
+  const tr = tip.getBoundingClientRect();
+  const x = Math.min(rr.left - q.left + 40, q.width - tr.width - 8);
+  const below = rr.bottom - q.top + 4;
+  tip.style.left = Math.max(8, x) + 'px';
+  tip.style.top = (below + tr.height <= q.height - 6 ? below : rr.top - q.top - tr.height - 4) + 'px';
 }
 
 function qRenderPl() {
@@ -338,12 +434,14 @@ async function openQuick(focusSearch) {
       if (i > 0) qPick(i);
     });
   }
+  qSyncClear();
   $('qInput').focus();
   if (focusSearch) $('qInput').select();
 }
 
 function closeQuick() {
   if (!quickOpen()) return;
+  qTipHide();
   $('quick').hidden = true;
   $('qPrev').replaceChildren(); // остановить видео и звук предпросмотра
   if (document.activeElement && $('quick').contains(document.activeElement)) document.activeElement.blur();
@@ -353,8 +451,11 @@ const toggleQuick = () => (quickOpen() ? closeQuick() : openQuick(false));
 
 // Лупа в строке вкладок — то же, что Ctrl+F (повторный щелчок закрывает)
 $('quickBtn').addEventListener('click', () => (quickOpen() ? closeQuick() : openQuick(true)));
-$('qInput').addEventListener('input', qSearch);
-$('qList').addEventListener('scroll', qRenderList);
+$('qInput').addEventListener('input', () => { qSyncClear(); qSearch(); });
+// Крестик в строке поиска — стереть запрос целиком
+const qSyncClear = () => { $('qClear').hidden = !$('qInput').value; };
+$('qClear').addEventListener('click', () => { $('qInput').value = ''; qSyncClear(); qSearch(); $('qInput').focus(); });
+$('qList').addEventListener('scroll', () => { qTipHide(); qRenderList(); });
 $('qPl').addEventListener('change', () => { qPlId = $('qPl').value; $('qInput').focus(); });
 $('qAdd').addEventListener('click', () => { quickAdd(); $('qInput').focus(); });
 
@@ -368,7 +469,7 @@ window.addEventListener('keydown', (e) => {
     PageDown: () => qPick(qSel + page),
     PageUp: () => qPick(qSel - page),
     Escape: () => closeQuick(),
-    Enter: () => { const r = qRes[qSel]; if (r && r.mp) qMapGoto(r); },
+    Enter: () => qOpen(),
     Tab: () => { const i = Q_KINDS.findIndex(([k]) => k === qKind); qKind = Q_KINDS[(i + (e.shiftKey ? Q_KINDS.length - 1 : 1)) % Q_KINDS.length][0]; qSearch(); },
   };
   let fn = !e.ctrlKey && !e.altKey ? own[e.code] || own[e.key] : null;
@@ -381,5 +482,6 @@ window.addEventListener('keydown', (e) => {
 
 // Щелчок мимо окна — закрыть
 document.addEventListener('pointerdown', (e) => {
-  if (quickOpen() && !$('quick').contains(e.target) && !e.target.closest('dialog, .ctx-menu')) closeQuick();
+  // Лупа сама закрывает по щелчку (иначе закрыли бы здесь, а её щелчок открыл бы снова)
+  if (quickOpen() && !$('quick').contains(e.target) && !e.target.closest('dialog, .ctx-menu, #quickBtn')) closeQuick();
 }, true);

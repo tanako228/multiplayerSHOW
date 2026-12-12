@@ -887,7 +887,8 @@ function teRenderOverlay() {
       box.append(d);
     }
     box.addEventListener('pointerdown', (ev) => teDown(ev, o));
-    box.addEventListener('dblclick', () => { const v = $('teTextVal'); if (v) { v.focus(); v.select(); } });
+    // Двойной щелчок по надписи — правка прямо на холсте (текст слайда или неизменный текст); остальное — поле справа
+    box.addEventListener('dblclick', (e) => { if (teTextEdit(o, { x: e.clientX, y: e.clientY })) return; const v = $('teTextVal'); if (v) { v.focus(); v.select(); } });
     box.addEventListener('contextmenu', (ev) => { ev.preventDefault(); if (!teSel.includes(o.id)) { teSel = [o.id]; teSelChanged(); } teObjMenu(ev); });
     ov.append(box);
   }
@@ -906,6 +907,65 @@ function teRenderOverlay() {
     ov.append(d);
   }
   tePosInfo();
+}
+
+/* Правка текста прямо на холсте (richtext.js): двойной щелчок по текстовому объекту.
+   Режим слайда, «Текст слайда» — текст этого слайда (у песни — и в её текст); «Неизменный текст» — текст объекта.
+   Пока печатают, холст не перерисовывается (курсор не прыгает); Esc, щелчок мимо — готово, холст и поле справа — заново */
+let teTyping = null; // { o, eds }
+function teTextEdit(o, pt) {
+  if (!o || o.kind !== 'text' || o.locked) return false;
+  if (teTyping && teTyping.o === o) return true;
+  const r = teSlideRef();
+  const slideText = o.bind === 'content' && r && r.slide.k === 'text';
+  const bible = o.bind === 'content' && r && r.slide.k === 'bible';
+  if (!slideText && !bible && (o.bind && o.bind !== 'static')) return false;
+  if (teRO()) { teEdit(() => {}); return true; } // то же сообщение «стандартную тему менять нельзя»
+  const layer = [...$('teStage').querySelectorAll('.layer')].pop();
+  const box = layer && layer.querySelector(`.ob[data-oid="${CSS.escape(o.id || '')}"]`);
+  const el = box && box.querySelector('.tx');
+  if (!el) return false;
+  // Стих Библии (только в этом слайде) — каждый стих своим полем (scene.js: span.vt)
+  const vts = bible ? [...el.querySelectorAll('.vt[data-ti][data-vi]')] : [];
+  if (bible && !vts.length) return false;
+  teTextDone();
+  $('teOverlay').classList.add('typing');
+  const after = () => { Scene.refit($('teStage')); teThumbSoon(); teSave(); };
+  const opts = (set) => ({ onInput: (t) => { set(t); after(); }, onEsc: () => teTextDone(), onEnter: () => teTextDone() });
+  const eds = bible
+    ? vts.map((v) => RichText.attach(v, opts((t) => { const ref = teSlideRef(); const x = ref && qeVerse(ref.slide, Number(v.dataset.ti), Number(v.dataset.vi)); if (x) x.t = t; })))
+    : [RichText.attach(el, opts((t) => {
+      const ref = teSlideRef();
+      if (slideText) { if (ref) ref.slide.text = t; } else o.text = t;
+      const ta = $('teTextVal');
+      if (ta && document.activeElement !== ta) ta.value = t;
+    }))];
+  teTyping = { o, eds, box };
+  // Ушли из текста (щелчок мимо, другое поле программы) — правка закончена; между стихами — нет
+  box.addEventListener('focusout', teTypingOut);
+  RichText.focusEnd(eds[eds.length - 1].el);
+  // Щелчок по выделенному блоку — курсор туда, куда щёлкнули
+  if (pt && document.caretRangeFromPoint) {
+    const rg = document.caretRangeFromPoint(pt.x, pt.y);
+    const host = rg && eds.find((e) => e.el.contains(rg.startContainer));
+    if (host) { host.el.focus(); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(rg); }
+  }
+  return true;
+}
+function teTypingOut(e) {
+  if (!teTyping) return;
+  if (e.relatedTarget && teTyping.eds.some((x) => x.el === e.relatedTarget)) return;
+  setTimeout(() => { if (teTyping && !teTyping.eds.some((x) => x.el === document.activeElement)) teTextDone(); }, 0);
+}
+function teTextDone() {
+  if (!teTyping) return;
+  const t = teTyping;
+  teTyping = null;
+  t.box.removeEventListener('focusout', teTypingOut);
+  t.eds.forEach((x) => x.detach());
+  $('teOverlay').classList.remove('typing');
+  teRenderCanvas();
+  teRenderInsp();
 }
 
 // Внизу справа — положение и размер выделенного
@@ -965,6 +1025,8 @@ function teDown(ev, o) {
     teSelChanged();
     return;
   }
+  // Щелчок по уже выделенному тексту (без сдвига) — печатать прямо на холсте, как в PowerPoint
+  const again = teSel.length === 1 && teSel[0] === o.id && o.kind === 'text';
   if (!teSel.includes(o.id)) { teSel = ids; teSelChanged(); }
   if (teRO()) return;
   const mode = ev.target.classList.contains('handle') ? [...ev.target.classList].find((c) => c !== 'handle') : 'move';
@@ -1042,6 +1104,7 @@ function teDown(ev, o) {
     teSnaps = [];
     teRenderOverlay();
     if (moved) { teRenderInsp(); teThumbSoon(); teSave(); }
+    else if (again && mode === 'move') teTextEdit(o, { x: sx, y: sy });
   };
   ov.addEventListener('pointermove', move);
   ov.addEventListener('pointerup', up);
@@ -1589,8 +1652,10 @@ function teInspSlide(fs, t, tpl) {
     ta.addEventListener('input', () => teEdit(() => { s.text = ta.value; }, { list: false }));
     ta.addEventListener('keydown', (e) => e.stopPropagation());
     U.row(b, 'Текст слайда', ta);
+    U.hint(b, 'Или двойной щелчок по тексту на холсте — правьте прямо на слайде (Ctrl+B, Ctrl+I, Ctrl+U — жирный, курсив, подчёркнутый).');
   }
-  if (s.k === 'bible') U.hint(b, `Стих: ${s.ref || ''}. Текст стиха берётся из Библии — здесь меняется только вид.`);
+  if (s.k === 'bible') U.hint(b, 'Двойной щелчок по стиху на холсте — правьте его текст прямо на слайде (только в этом слайде, файл Библии не меняется).');
+  if (s.k === 'bible') U.hint(b, `Стих: ${s.ref || ''}.`);
   if (s.k === 'custom') U.hint(b, 'Текст и картинки этого слайда — объекты слева: выберите и правьте, «T» — добавить текст.');
   U.row(b, 'Безопасная зона', U.range(tpl, 'safe', 5, { min: 0, max: 15, step: 0.5, unit: '%' }));
   U.hint(b, 'Правки — только этому слайду: тема и другие слайды не меняются. Сохраняется сразу; если слайд на экране — «Обновить на экране».');

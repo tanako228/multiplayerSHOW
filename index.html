@@ -550,6 +550,13 @@
     .ctx-menu .ctx-head:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--line); }
     .ctx-menu button:disabled { opacity: .45; cursor: default; }
     .ctx-key { color: var(--muted); font-size: 12px; }
+    /* Пункт меню со значком-кнопкой справа (showMenu: side) — «Быстрая правка» + «Быстрая анимация» */
+    .ctx-menu .ctx-row { display: flex; align-items: stretch; gap: 2px; }
+    .ctx-menu .ctx-row > button:first-child { flex: 1; min-width: 0; }
+    .ctx-menu button.ctx-side { width: 34px; flex: none; justify-content: center; align-items: center; padding: 4px; border-left: 1px solid var(--line); border-radius: calc(5px * var(--rk, 1)); }
+    .ctx-menu button.ctx-side .mp-icon { width: 18px; height: 18px; }
+    .ctx-menu button.ctx-side.on { color: var(--live); box-shadow: inset 0 -2px 0 var(--live); }
+    .ctx-menu .ctx-ic .mp-icon { width: 16px; height: 16px; }
     .ctx-sep { height: 1px; background: var(--line); margin: 4px 6px; }
 
     .song-edit { flex: 1; min-height: 0; display: flex; gap: 14px; padding: 14px 18px; }
@@ -563,7 +570,24 @@
       display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: calc(10px * var(--rk, 1)); box-shadow: 0 18px 50px rgba(0,0,0,.45); overflow: hidden; }
     #quick[hidden] { display: none; }
     .q-top { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; }
-    .q-top input { flex: 1; min-width: 0; font-size: 15px; padding: 7px 10px; }
+    .q-field { flex: 1; min-width: 0; position: relative; display: flex; }
+    .q-top input { flex: 1; min-width: 0; font-size: 15px; padding: 7px 34px 7px 10px; }
+    .q-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; padding: 0; border-radius: 50%;
+      border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; display: grid; place-items: center; cursor: pointer; }
+    .q-clear:hover { background: var(--field); color: var(--text); }
+    .q-clear[hidden] { display: none; }
+    .q-tip { position: absolute; z-index: 5; min-width: 200px; max-width: 360px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px;
+      border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,.35);
+      font-size: 12px; pointer-events: none; animation: qTipIn .14s ease-out; }
+    @keyframes qTipIn { from { opacity: 0; transform: translateY(-3px); } }
+    .q-tip-h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    .q-tip-row { display: flex; align-items: center; gap: 6px; word-break: break-word; }
+    .q-tip-row .mp-icon, .q-tip-row .mp-icon svg { width: 16px; height: 16px; flex: none; }
+    .q-tip-none, .q-tip-foot { color: var(--muted); }
+    .q-tip-foot { font-size: 11px; margin-top: 2px; }
+    .q-blkico { width: 72px !important; height: 72px !important; }
+    .q-blkico svg, .q-blkico img { width: 100%; height: 100%; }
+    .q-mapview { width: 100%; max-width: 520px; }
     .q-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
     .q-kinds { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; border-bottom: 1px solid var(--line); }
     .q-kind { font-size: 12px; padding: 3px 10px; border-radius: 999px; }
@@ -587,6 +611,7 @@
     .q-place { padding: 0; border: 0; background: none; color: var(--live); font-size: 12px; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
     .q-place:hover { color: var(--text); }
     .svc-sub.found { outline: 2px solid var(--live); outline-offset: -2px; }
+    #poolGrid .pf.found { outline: 2px solid var(--live); outline-offset: -2px; }
     .q-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 4px; }
     .q-arr { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: calc(6px * var(--rk, 1)); }
     .q-arr.cur { border-color: var(--live); }
@@ -791,12 +816,38 @@
     .swatch { width: 26px; height: 26px; min-width: 0 !important; padding: 0 !important; border-radius: 50%; border: 2px solid var(--line); }
     .swatch[aria-pressed=true] { border-color: var(--text) !important; box-shadow: 0 0 0 2px var(--live); }
     .ink-area { flex: 1; min-height: 0; position: relative; background: #000; margin: 10px 14px 0; border-radius: calc(6px * var(--rk, 1)); overflow: hidden; }
+    /* «Быстрая правка» слайда (quickedit.js) */
+    .qe-wrap { position: fixed; inset: 0; z-index: 945; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 55%, transparent); }
+    .qe-pop { width: min(760px, calc(100vw - 48px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; border: 1px solid var(--line);
+      border-radius: calc(12px * var(--rk, 1)); background: var(--panel); box-shadow: 0 24px 60px rgba(0,0,0,.45); overflow: hidden; }
+    .qe-pop .dlg-head { display: flex; align-items: center; gap: 10px; }
+    .qe-pop .dlg-head h2 { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .qe-sub { font-weight: 400; font-size: .8em; color: var(--muted); }
+    .qe-fmt .qe-f { min-width: 32px; font-size: 14px; padding: 4px 8px; }
+    .qe-fmt .qe-bold { font-weight: 800; }
+    .qe-fmt .qe-italic { font-style: italic; }
+    .qe-fmt .qe-underline { text-decoration: underline; }
+    .qe-fmt .qe-f[aria-pressed=true] { background: color-mix(in srgb, var(--live) 26%, var(--field)); border-color: var(--live); color: var(--text); }
+    .qe-body { padding: 10px 16px; min-height: 0; overflow: auto; }
+    .qe-area { position: relative; width: 100%; overflow: hidden; border-radius: calc(8px * var(--rk, 1)); background: #000; box-shadow: 0 0 0 1px var(--line); }
+    .qe-stage { position: absolute; left: 0; top: 0; overflow: hidden; background: #000; transform-origin: 0 0; }
+    .qe-corner { position: absolute; right: 10px; top: 10px; z-index: 3; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%;
+      background: color-mix(in srgb, var(--panel) 80%, transparent); border: 1px solid var(--line); opacity: .85; }
+    .qe-corner:hover { opacity: 1; border-color: var(--live); }
+    .qe-corner.on { border-color: var(--live); box-shadow: 0 0 0 2px color-mix(in srgb, var(--live) 40%, transparent); }
+    .qe-corner .mp-icon { width: 20px; height: 20px; }
+    .qe-hint { max-width: 70%; }
+    /* Надпись, которую правят прямо на слайде (richtext.js) — в «Быстрой правке» и на холсте редактора тем */
+    .rt-edit { cursor: text; -webkit-user-select: text; user-select: text; pointer-events: auto; outline: none; caret-color: currentColor; } /* без рамок вокруг строк — решение владельца 11.12 */
+    .ink-dlg .ink-for { font-weight: 400; font-size: .8em; color: var(--muted); }
+    .ink-dlg:not(.off) .ink-for, .ink-dlg:not(.off) .ink-off { display: none !important; }
+    .ink-dlg.off :is(#inkWipe, .zoom-mode, #zoomAdd, #animStepMode, .ink-live) { display: none !important; }
     #inkStage { position: absolute; left: 0; top: 0; overflow: hidden; background: #000; transform-origin: 0 0; }
     #inkSvg { position: absolute; cursor: crosshair; touch-action: none; }
     .ink-dlg .dlg-foot { align-items: center; }
     .ink-dlg .dlg-foot .hint { color: var(--muted); font-size: 12px; }
     .ink-dlg .dlg-foot .hint.on { color: var(--live); font-weight: 600; }
-    #inkColors.mk .swatch { opacity: .75; border-radius: calc(4px * var(--rk, 1)); width: 30px; height: 18px; }
+    #inkColors.mk .swatch { border-radius: calc(4px * var(--rk, 1)); width: 30px; height: 18px; }
     /* Подготовленное (зрители ещё не видят) мягко мерцает */
     #inkSvg .ink-prep { animation: inkPrep 1.4s ease-in-out infinite; }
     @keyframes inkPrep { 50% { opacity: .55; } }
@@ -834,7 +885,12 @@
     .swatch.more i:not([style*=background]) { background: var(--panel); }
     .swatch.more i:not([style*=background])::after { content: '+'; position: absolute; inset: 0; display: grid; place-items: center; color: var(--text); font: 600 13px/1 sans-serif; font-style: normal; }
     #inkColors.mk .swatch.more { opacity: 1; width: 26px; height: 26px; border-radius: 50%; }
-    #inkColors.mk .swatch.own { opacity: .75; }
+    /* × под мышью — убрать цвет из ряда (правый щелчок — то же и «Вернуть стандартные цвета») */
+    #inkColors .swatch { position: relative; }
+    #inkColors .swatch .sw-x { position: absolute; top: -7px; right: -7px; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center;
+      background: var(--field-solid, var(--panel)); color: var(--text); border: 1px solid var(--line); font: 600 11px/1 sans-serif; opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 2; }
+    #inkColors .swatch:hover .sw-x { opacity: 1; pointer-events: auto; }
+    #inkColors .swatch .sw-x:hover { background: var(--warn); color: #fff; border-color: var(--warn); }
     .zoom-mode button[aria-pressed=true], #animStepMode[aria-pressed=true] { border-color: var(--live); color: var(--live); background: var(--live-soft); }
     #inkSvg.tool-zoom { cursor: zoom-in; }
     #inkSvg.tool-zoomout { cursor: zoom-out; }
@@ -1282,34 +1338,37 @@
     .isle-slot { width: 100%; display: grid; justify-items: center; grid-template-columns: minmax(0, 1fr); grid-template-rows: 0fr; transition: grid-template-rows .38s cubic-bezier(.3, 1.1, .4, 1), margin .38s; }
     .isle-slot.in { grid-template-rows: 1fr; margin-bottom: 8px; }
     .isle-slot > .isle { min-height: 0; }
-    .isle { --k: var(--live); position: relative; box-sizing: border-box; width: max-content; max-width: 100%; min-width: min(280px, 100%); display: flex; align-items: flex-start; gap: 12px; padding: 12px 10px 12px 14px; overflow: hidden; pointer-events: auto;
-      color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: calc(22px * var(--rk, 1)); box-shadow: 0 14px 40px rgba(0, 0, 0, .45);
+    .isle { --k: var(--live); position: relative; box-sizing: border-box; width: max-content; max-width: 100%; min-width: min(240px, 100%); display: flex; align-items: flex-start; gap: 10px; padding: 10px 8px 10px 12px; overflow: hidden; pointer-events: auto;
+      color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: calc(18px * var(--rk, 1)); box-shadow: 0 14px 40px rgba(0, 0, 0, .45);
       opacity: 0; transform: translateY(-18px) scale(.6, .55); transform-origin: 50% 0; filter: blur(6px);
       transition: opacity .3s, transform .42s cubic-bezier(.2, 1.25, .35, 1), filter .3s; }
     .isle-slot.in > .isle { opacity: 1; transform: none; filter: none; }
     .isle-slot.out > .isle { opacity: 0; transform: translateY(-14px) scale(.7, .5); filter: blur(4px); transition-duration: .3s; transition-timing-function: ease-in; }
-    .isle:has(.isle-acts:not([hidden])), .isle:not(.one) { width: min(460px, 100%); }
-    .isle.one { align-items: center; padding-block: 8px; border-radius: calc(999px * var(--rk, 1)); }
+    .isle:not(.one) { width: min(420px, 100%); }
+    .isle.one { align-items: center; padding-block: 6px; border-radius: calc(999px * var(--rk, 1)); }
     .isle.k-ok { --k: var(--ok, #3fb950); }
     .isle.k-warn { --k: var(--note, #d9a441); }
     .isle.k-error { --k: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
-    .isle-ico { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: var(--k); background: color-mix(in srgb, var(--k) 18%, transparent); }
-    .isle.one .isle-ico { width: 26px; height: 26px; }
-    .isle-ico svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .isle-ico { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: var(--k); background: color-mix(in srgb, var(--k) 18%, transparent); }
+    .isle.one .isle-ico { width: 22px; height: 22px; }
+    .isle-ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .isle-spin { stroke-dasharray: 34 60; transform-origin: 12px 12px; animation: isleSpin .9s linear infinite; }
     @keyframes isleSpin { to { transform: rotate(360deg); } }
     .isle-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 1px; }
     .isle.one .isle-body { padding-top: 0; }
+    /* Одна строка: кнопки справа от текста, в той же строке — островок ниже и уже */
+    .isle.one .isle-body { flex-direction: row; align-items: center; gap: 10px; }
+    .isle.one .isle-acts { flex: none; flex-wrap: nowrap; margin-top: 0; }
     .isle-body [hidden] { display: none; }
-    .isle-title { font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-    .isle-text { font-size: 13px; line-height: 1.4; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; max-height: 7em; overflow: auto; }
+    .isle-title { font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+    .isle-text { font-size: 12.5px; line-height: 1.4; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; max-height: 7em; overflow: auto; }
     .isle.one .isle-text { color: var(--text); }
-    .isle-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-    .isle-acts button { padding: 4px 12px; font-size: 12.5px; border-radius: calc(999px * var(--rk, 1)); }
+    .isle-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .isle-acts button { padding: 3px 10px; font-size: 12px; border-radius: calc(999px * var(--rk, 1)); }
     .isle-n { flex: none; align-self: center; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; display: grid; place-items: center;
       font-size: 11.5px; font-weight: 700; color: var(--live-ink); background: var(--k); }
     .isle-n[hidden] { display: none; }
-    .isle-x { flex: none; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-radius: 50%; font-size: 17px; line-height: 1;
+    .isle-x { flex: none; width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border-radius: 50%; font-size: 16px; line-height: 1;
       color: var(--muted); background: transparent !important; border-color: transparent !important; box-shadow: none !important; opacity: .55; transition: opacity .15s, color .15s; }
     .isle.one .isle-x { align-self: center; }
     .isle:hover .isle-x, .isle-x:focus-visible { opacity: 1; }
@@ -1635,6 +1694,14 @@
     /* Значок привязанного макроса на слайде, пункте, файле */
     .mc-badge { position: absolute; top: 3px; right: 3px; z-index: 3; display: inline-flex; align-items: center; gap: 2px; cursor: pointer; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
     .mc-badge svg { width: 18px; height: 18px; }
+    /* Слайд с быстрой анимацией (quickedit.js: animBadge): значок слева вверху; мышь на слайде — проигрывание поверх миниатюры */
+    .anim-badge { position: absolute; top: 3px; left: 3px; z-index: 4; display: inline-flex; pointer-events: auto; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+    .anim-badge .mp-icon, .anim-badge svg { width: 18px; height: 18px; }
+    /* Просмотр анимации — слайд на 10% крупнее, поверх соседей (scale отдельно от transform тем) */
+    .sl.anim-host { transition: scale .18s ease, border-color .15s, box-shadow .15s, transform .15s; }
+    .sl.anim-zoom { scale: 1.1; z-index: 6; box-shadow: 0 10px 26px -8px rgba(0, 0, 0, .75); }
+    .anim-peek { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; background: #000; }
+    .anim-peek .ap-stage { position: absolute; left: 0; top: 0; overflow: hidden; background: #000; transform-origin: 0 0; }
     .mc-badge b { font-size: 10px; color: #fff; background: rgba(0, 0, 0, .6); border-radius: calc(6px * var(--rk, 1)); padding: 0 4px; }
     .svc-ihead .mc-badge, .svc-sub .mc-badge { position: static; }
     .mc-drop { outline: 2px dashed #ffb057 !important; outline-offset: 1px; }
@@ -2178,6 +2245,8 @@
     .te-ov { position: absolute; inset: 0; touch-action: none; }
     .te-ov .box { position: absolute; border: 1px dashed rgba(212, 201, 199, .3); cursor: move; }
     .te-ov .box:hover { border-color: rgba(212, 201, 199, .8); }
+    .te-ov.typing { pointer-events: none; } /* правят текст на холсте (teTextEdit) — щелчки идут в текст */
+    .te-ov.typing .box { opacity: .25; }
     .te-ov .box.locked { cursor: default; border-style: dotted; }
     .te-ov .box.grp { border-color: rgba(170, 116, 82, .55); }
     .te-ov .box.sel { border: 1px solid var(--live); box-shadow: 0 0 0 1px var(--live); }
@@ -2331,6 +2400,9 @@
     .theme-card .ttpl { display: block; margin: -2px 8px 8px; padding: 3px 8px; border: 1px solid var(--line); border-radius: calc(6px * var(--rk, 1)); background: var(--field); color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .theme-card .ttpl:hover { color: var(--text); border-color: var(--live); }
     .theme-card.cur .ttpl { color: var(--text); }
+    /* Предпросмотр шаблона рядом с меню «Шаблон ▾» (tplPeek в tools.js): мышь сквозь него — меню не закрывается */
+    .tpl-peek { position: fixed; z-index: 1001; margin: 0; padding: 4px; inset: auto; background: var(--panel); border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); pointer-events: none; overflow: visible; }
+    .tpl-peek .mini { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; border-radius: calc(5px * var(--rk, 1)); }
 
     /* ----- Эффекты оформления (Настройки → Оформление → Эффекты; tools.js: applyUiFx) ----- */
     /* Свечение акцента: --glow — ореол цвета акцента, сила — ползунок «Свечение акцента» */
@@ -4118,7 +4190,7 @@
   <div id="quick" hidden role="dialog" aria-label="Быстрый поиск">
     <div class="q-top">
       <span class="q-ico" data-icon="search"></span>
-      <input type="text" id="qInput" placeholder="Название, номер или слова песни — 1175, «Благодать»…" autocomplete="off" spellcheck="false">
+      <span class="q-field"><input type="text" id="qInput" placeholder="Название, номер или слова песни — 1175, «Благодать»…" autocomplete="off" spellcheck="false"><button id="qClear" class="q-clear" type="button" title="Стереть" aria-label="Стереть" hidden>×</button></span>
       <span class="q-count" id="qCount"></span>
     </div>
     <div class="q-kinds" id="qKinds"></div>
@@ -4127,7 +4199,7 @@
       <div class="q-prev" id="qPrev"></div>
     </div>
     <div class="q-foot">
-      <span class="q-keys">↑ ↓ — выбрать · Tab — вид · Ctrl+Enter — в плейлист · Esc — закрыть</span>
+      <span class="q-keys">↑ ↓ — выбрать · двойной щелчок или Enter — открыть, где лежит · Tab — вид · Ctrl+Enter — в плейлист · Esc — закрыть</span>
       <span class="q-msg" id="qMsg"></span>
       <span class="spacer"></span>
       <label class="q-pl">Плейлист <select id="qPl"></select></label>
@@ -4594,7 +4666,7 @@
 
   <dialog id="inkDialog" class="wide ink-dlg">
     <div class="dlg-head ink-tools">
-      <h2>Быстрая анимация</h2>
+      <h2>Быстрая анимация <span class="ink-for" id="inkFor"></span></h2>
       <span class="tool-group" id="inkTools">
         <button data-tool="pen" data-icon="pen" title="Рисовать от руки">Ручка</button>
         <button data-tool="mk" data-icon="marker" title="Маркер: проведите по словам — они выделятся точно по строкам текста (на картинке — просто полосой)">Маркер</button>
@@ -4648,8 +4720,15 @@
       <svg id="inkSvg"><g id="inkCam"></g><g id="inkSel"></g></svg>
     </div>
     <div class="dlg-foot">
-      <label class="check"><input type="radio" name="inkMode" value="keep"> Запомнить на этом слайде</label>
-      <label class="check"><input type="radio" name="inkMode" value="temp"> Временно (пропадёт при смене слайда)</label>
+      <label class="check ink-live"><input type="radio" name="inkMode" value="keep"> Запомнить на этом слайде</label>
+      <label class="check ink-live"><input type="radio" name="inkMode" value="temp"> Временно (пропадёт при смене слайда)</label>
+      <label class="field-inline ink-off" title="Когда зрители увидят анимацию этого слайда">Запуск
+        <select id="inkTrig">
+          <option value="">Кнопкой NEXT (режим «По точкам»)</option>
+          <option value="show">Сама, как только слайд показали</option>
+          <option value="reclick">Повторным щелчком по слайду на экране</option>
+        </select>
+      </label>
       <span class="spacer"></span>
       <span class="hint" id="inkState"></span>
       <button id="inkDone" class="primary" data-icon="done" title="Показать подготовленное зрителям (с прорисовкой) и закрыть. Пробел — показать, не закрывая окно">Готово</button>
@@ -4757,6 +4836,8 @@
   <script src="layers.js"></script>
   <script src="themeeditor.js"></script>
   <script src="quick.js"></script>
+  <script src="richtext.js"></script>
+  <script src="quickedit.js"></script>
   <script src="macros.js"></script>
   <script src="screens.js"></script>
   <script src="audioeditor.js"></script>

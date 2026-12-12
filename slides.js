@@ -75,12 +75,15 @@ const Slides = (() => {
     });
   }
 
+  // Текст без выделения <b> <i> <u> («Быстрая правка»)
+  const plain = (t) => String(t == null ? '' : t).replace(/<\/?[biu]>/gi, '');
+
   // Текстом — чтобы скопированное можно было вставить и в Word или блокнот
   function toText(slides) {
     return slides.map((s) => {
-      if (s.k === 'text') return s.text;
+      if (s.k === 'text') return plain(s.text);
       if (s.k === 'bible') return (s.verses || []).map((v) => v.t).join(' ') + (s.ref ? `\n(${s.ref})` : '');
-      if (s.k === 'custom') return (s.elements || []).filter((e) => e.kind === 'text').map((e) => e.text).join('\n') || '[свой слайд]';
+      if (s.k === 'custom') return (s.elements || []).filter((e) => e.kind === 'text').map((e) => plain(e.text)).join('\n') || '[свой слайд]';
       return `[${SLIDE_NAMES[s.k] || 'слайд'}: ${s.name || ''}]`;
     }).join('\n\n');
   }
@@ -146,5 +149,5 @@ const Slides = (() => {
     return out;
   }
 
-  return { newId, SLIDE_NAMES, PRES_NAMES, themeKind, content, presKind, copy, toText, parseText, textOf, fromFile, migrate, fromBible };
+  return { plain, newId, SLIDE_NAMES, PRES_NAMES, themeKind, content, presKind, copy, toText, parseText, textOf, fromFile, migrate, fromBible };
 })();

@@ -196,6 +196,27 @@ const Scene = (() => {
     if (text != null) e.textContent = text;
     return e;
   }
+  /* Выделение в тексте слайда («Быстрая правка», правка на холсте редактора): <b>жирный</b>, <i>курсив</i>, <u>подчёркнутый</u>.
+     Других тегов нет — всё остальное выводится как есть (текст песни с «<» не ломается) */
+  const RICH_RE = /(<\/?[biu]>)/i;
+  function richInto(el, text) {
+    text = text == null ? '' : String(text);
+    if (!RICH_RE.test(text)) { el.textContent = text; return el; }
+    el.textContent = '';
+    const stack = [el];
+    for (const part of text.split(/(<\/?[biu]>)/i)) {
+      if (!part) continue;
+      const m = /^<(\/?)([biu])>$/i.exec(part);
+      if (!m) { stack[stack.length - 1].append(document.createTextNode(part)); continue; }
+      const tag = m[2].toLowerCase();
+      if (!m[1]) { const n = document.createElement(tag); stack[stack.length - 1].append(n); stack.push(n); continue; }
+      // закрыли — снять до этого тега (лишний закрывающий — пропустить)
+      const at = stack.map((n) => n.tagName && n.tagName.toLowerCase()).lastIndexOf(tag);
+      if (at > 0) stack.length = at;
+    }
+    return el;
+  }
+  const richPlain = (t) => String(t == null ? '' : t).replace(/<\/?[biu]>/gi, '');
 
   const JUSTIFY = { top: 'flex-start', middle: 'center', bottom: 'flex-end' };
   const ALIGN = { left: 'flex-start', center: 'center', right: 'flex-end' };
@@ -448,7 +469,7 @@ const Scene = (() => {
     ref.style.fontWeight = '600';
     if (c.text != null) {
       // Текст песни: строки как есть, без ссылки внизу
-      body.textContent = c.text;
+      richInto(body, c.text);
       body.style.whiteSpace = 'pre-line';
       ref.hidden = true;
     } else {
@@ -459,8 +480,8 @@ const Scene = (() => {
       body.dataset.bv = '1';
       if (txt.length > 1) {
         body.style.alignSelf = 'stretch';
-        cols(body, txt.map((x) => (d) => versesInto(d, x.verses)));
-      } else if (txt.length) versesInto(body, txt[0].verses);
+        cols(body, txt.map((x) => (d) => versesInto(d, x.verses, x.ti)));
+      } else if (txt.length) versesInto(body, txt[0].verses, txt[0].ti);
       if (txt.length > 1 && refs.length && refs.every((r) => txt.includes(r))) {
         ref.style.alignSelf = 'stretch';
         cols(ref, txt.map((x) => (d) => { if (refs.includes(x)) d.textContent = x.line; }));
@@ -484,10 +505,11 @@ const Scene = (() => {
     // Место сокращённо («1 Пет 3:5» вместо «1 Петра 3:5») — галочка в окне «Библия»; bible.js подключён во всех окнах показа
     const place = (r) => (st.refShort && r && typeof Bible !== 'undefined' && Bible.shortRef ? Bible.shortRef(r) : r || '');
     return list.map((x, i) => {
+      // ti — какой это перевод в слайде (по нему «Быстрая правка» находит стих в данных)
       // Строки нет в настройках: основной — как обычно, остальные не показываем
       const s = (slots && slots[i]) || (i && slots ? { text: '', ref: '' } : { text: 'auto', ref: 'auto' });
       return {
-        verses: x.verses || [], place: place(x.ref), tr: x.translation || '', line: x.ref ? place(x.ref) + tr(x) : '',
+        ti: i, verses: x.verses || [], place: place(x.ref), tr: x.translation || '', line: x.ref ? place(x.ref) + tr(x) : '',
         text: s.text == null ? 'auto' : s.text, ref: s.ref == null ? 'auto' : s.ref,
       };
     }).filter((x) => x.verses.length || x.place);
@@ -541,13 +563,18 @@ const Scene = (() => {
     if (['content', 'ref', 'translation'].includes(o.bind)) return null; // окно Библии, которому ничего не назначено
     return undefined;
   }
-  // Стихи в элемент: номера — надстрочно, если стихов несколько
-  function versesInto(el, vs) {
+  // Стихи в элемент: номера — надстрочно, если стихов несколько. Текст стиха — в span.vt (data-ti — перевод, data-vi — стих):
+  // по нему «Быстрая правка» правит стих прямо на слайде; выделение <b> <i> <u> — как у песен
+  function versesInto(el, vs, ti) {
     vs = vs || [];
     const many = vs.length > 1;
     vs.forEach((v, i) => {
       if (many) el.append(make('sup', null, v.n));
-      el.append(document.createTextNode(v.t + (i < vs.length - 1 ? ' ' : '')));
+      const t = richInto(make('span', 'vt'), v.t);
+      t.dataset.ti = String(ti || 0);
+      t.dataset.vi = String(i);
+      el.append(t);
+      if (i < vs.length - 1) el.append(document.createTextNode(' '));
     });
   }
   // Колонки поровну: fills — по функции на колонку (заполняет её)
@@ -581,7 +608,9 @@ const Scene = (() => {
       el.style.justifyContent = JUSTIFY[e.valign] || 'center';
       el.style.textAlign = e.align || 'center';
       if (e.bgColor) el.style.background = e.bgColor;
-      el.textContent = e.text || '';
+      // С выделением — текст в одном span: иначе каждый <b> стал бы отдельной строкой колонки (.el — flex)
+      if (/<\/?[biu]>/i.test(e.text || '')) el.append(richInto(make('span', 'rt'), e.text));
+      else el.textContent = e.text || '';
     } else if (e.kind === 'image') {
       const img = make('img');
       img.src = e.url;
@@ -998,19 +1027,21 @@ const Scene = (() => {
       if (vs.length > 1) {
         two = true;
         if (main !== tx) main.remove();
-        cols(tx, vs.map((x) => (d) => versesInto(d, x.verses)));
+        cols(tx, vs.map((x) => (d) => versesInto(d, x.verses, x.ti)));
         if (under.length && under.every((r) => vs.includes(r))) cols(tx, vs.map((x) => (d) => { if (under.includes(x)) d.textContent = x.line; })).classList.add('ref');
         else if (under.length) tx.append(make('div', 'ref', under.map((r) => r.line).join('   |   ')));
       } else {
-        versesInto(main, vs[0].verses);
+        versesInto(main, vs[0].verses, vs[0].ti);
         if (under.length) {
           const r = make('div', 'ref');
           holder(r).textContent = under.map((x) => x.line).join('   |   ');
           tx.append(r);
         }
       }
-    } else if (o.bind === 'content' && !isTm) main.textContent = balText(o, c.text != null ? c.text : '');
-    else main.textContent = isTm ? value : balText(o, value);
+    } else if (o.bind === 'content' && !isTm) richInto(main, balText(o, c.text != null ? c.text : ''));
+    else if (isTm) main.textContent = value;
+    else if (o.bind === 'static') richInto(main, balText(o, value));
+    else main.textContent = balText(o, value);
     if (isTm) { el.dataset.tm = tmId; el.dataset.tmf = o.tmFmt || ''; el._tmText = main; }
 
     tx.style.fontFamily = family(o.font);
@@ -1809,6 +1840,7 @@ const Scene = (() => {
     const old = layers(box);
     const ink = box.querySelector(':scope > svg.ink');
     box.insertBefore(layer, ink); // рисунок всегда сверху
+    if (stage._under || (stage._ink && stage._ink.some(isUnder))) reUnder(stage); // маркер под текст нового слоя
     if (!layerId && stage._view) viewOn(stage, layer, 0);
     const ms = tr.type === 'none' ? 0 : Math.max(0, Number(tr.ms) || 0);
     const d = TRD[tr.type] || TRD.fade;
@@ -1897,6 +1929,7 @@ const Scene = (() => {
   function refit(stage) {
     stage.querySelectorAll('.layer.text, .layer.custom, .layer.themed').forEach(fitLayer);
     if (stage._ink) setInk(stage, stage._ink);
+    else if (stage._under) reUnder(stage);
   }
 
   /* ----- Свои шрифты (файлы в userData\fonts, main.js): @font-face в каждом окне ----- */
@@ -1935,7 +1968,7 @@ const Scene = (() => {
       }
       g.setAttribute('fill', 'none');
       g.setAttribute('stroke', s.c || '#ffe600');
-      g.setAttribute('stroke-opacity', '0.42');
+      g.setAttribute('stroke-opacity', String(s.o != null ? s.o : 0.42));
       g.setAttribute('stroke-linecap', 'butt');
       g.dataset.t = 'mt';
       return g;
@@ -1976,8 +2009,10 @@ const Scene = (() => {
     n.setAttribute('stroke-width', s.t === 'hl' ? sw * 3 : sw);
     n.setAttribute('stroke-linecap', s.t === 'hl' || s.t === 'mk' ? 'butt' : 'round');
     n.setAttribute('stroke-linejoin', 'round');
-    if (s.t === 'hl') n.setAttribute('stroke-opacity', '0.4');
-    if (s.t === 'mk') n.setAttribute('stroke-opacity', '0.42');
+    // s.o — прозрачность из окна «Цвета» (у старых фигур её нет)
+    if (s.o != null && s.o < 1) n.setAttribute('stroke-opacity', String(s.o));
+    else if (s.t === 'hl') n.setAttribute('stroke-opacity', '0.4');
+    else if (s.t === 'mk' && s.o == null) n.setAttribute('stroke-opacity', '0.42');
     n.dataset.t = s.t;
     return n;
   }
@@ -2004,12 +2039,53 @@ const Scene = (() => {
     return delay; // когда закончится вся прорисовка (мс)
   }
 
+  /* Маркер по тексту ('mt') лежит ПОД буквами: свой svg.ink-u внутри верхнего слоя с текстом — над фоном слоя,
+     прямо перед блоком с текстом. Слой сменился (следующий слайд) — show() кладёт его заново в новый слой */
+  const isUnder = (s) => !!s && s.t === 'mt';
+  function underSpot(stage) {
+    const ls = [...stage.querySelectorAll('.layer')].filter((l) => !l.matches('.gone, .leaving, .ghost')
+      && !(l.parentNode && l.parentNode.classList.contains('slot') && l.parentNode.style.visibility === 'hidden')
+      && [...l.children].some((c) => !c.matches('svg.ink-u') && c.textContent.trim()));
+    const L = ls.pop();
+    if (!L) return null;
+    return { L, at: [...L.children].find((c) => !c.matches('svg.ink-u') && c.textContent.trim()) };
+  }
+  // nodes — готовые фигуры (уже из shapeNode). Возвращает false, если текста на экране нет (тогда — поверх, как раньше)
+  function placeUnder(stage, nodes, W, H) {
+    const spot = nodes.length ? underSpot(stage) : null;
+    stage.querySelectorAll('svg.ink-u').forEach((u) => { if (!spot || u.parentNode !== spot.L) { const l = u.closest('.layer'); if (!l || !l.matches('.gone, .leaving')) u.remove(); } });
+    if (!spot) return false;
+    let u = spot.L.querySelector(':scope > svg.ink-u');
+    if (!u) {
+      u = document.createElementNS(SVGNS, 'svg');
+      u.setAttribute('class', 'ink-u');
+      u.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible';
+    }
+    if (u.nextSibling !== spot.at) spot.L.insertBefore(u, spot.at);
+    u.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    u.replaceChildren(...nodes);
+    return true;
+  }
+  // Окно быстрой анимации: свой рисунок поверх (#inkSvg), а маркер по тексту — под буквами слайда в окне.
+  // shapes — только 'mt'; с номера prepFrom — подготовленные (мигают). Возвращает узлы по порядку
+  function inkUnder(stage, shapes, prepFrom = Infinity, W = stage.clientWidth || 1920, H = stage.clientHeight || 1080) {
+    stage._under = shapes && shapes.length ? { shapes, prepFrom } : null;
+    const nodes = (shapes || []).map((s, i) => { const n = shapeNode(s, W, H); if (n && i >= prepFrom) n.classList.add('ink-prep'); return n; });
+    placeUnder(stage, nodes.filter(Boolean), W, H);
+    return nodes;
+  }
+  // Слой с текстом сменился — маркер под текст нового слоя (без анимации)
+  function reUnder(stage) {
+    if (stage._under) { inkUnder(stage, stage._under.shapes, stage._under.prepFrom); return; }
+    if (stage._ink && stage._ink.some(isUnder)) setInk(stage, stage._ink);
+  }
+
   // opts.animFrom — фигуры с этого номера появляются анимацией (после «Готово» в окне рисования).
   // Возвращает длительность прорисовки в мс (0 — без анимации)
   function setInk(stage, shapes, opts) {
     stage._ink = shapes && shapes.length ? shapes : null;
     let svg = stage.querySelector('svg.ink');
-    if (!stage._ink) { if (svg) svg.remove(); return 0; }
+    if (!stage._ink) { if (svg) svg.remove(); placeUnder(stage, [], 0, 0); return 0; }
     const W = stage.clientWidth || 1920;
     const H = stage.clientHeight || 1080;
     if (!svg) {
@@ -2020,7 +2096,9 @@ const Scene = (() => {
     }
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     const nodes = stage._ink.map((s) => shapeNode(s, W, H));
-    svg.replaceChildren(...nodes.filter(Boolean));
+    const under = nodes.filter((n, i) => n && isUnder(stage._ink[i]));
+    const ok = placeUnder(stage, under, W, H);
+    svg.replaceChildren(...nodes.filter((n) => n && !(ok && under.includes(n))));
     if (opts && Number.isInteger(opts.animFrom)) return animateInk(nodes.slice(opts.animFrom).filter(Boolean), H);
     return 0;
   }
@@ -2041,5 +2119,5 @@ const Scene = (() => {
     for (const el of stage.querySelectorAll(':scope > .slot, :scope > .layer, :scope > svg.ink')) viewOn(stage, el, Math.max(0, Number(ms) || 0));
   }
 
-  return { TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
+  return { richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
 })();

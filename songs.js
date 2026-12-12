@@ -112,7 +112,16 @@ const Songs = (() => {
     });
     if (!changed) return '';
     song.text = serialize(p.blocks);
-    item.slides = build(song, item.slides);
+    // Те же объекты слайдов, только с новым содержимым: на слайд могут ссылаться открытые окна
+    // (поле «Текст слайда» в редакторе тем, «Быстрая правка») — с новыми объектами их следующие правки уходили в никуда
+    const was = new Map(item.slides.map((x) => [x.id, x]));
+    item.slides = build(song, item.slides).map((n) => {
+      const o = was.get(n.id);
+      if (!o) return n;
+      was.delete(n.id);
+      for (const k of Object.keys(o)) if (!(k in n)) delete o[k];
+      return Object.assign(o, n);
+    });
     return 'text';
   }
 

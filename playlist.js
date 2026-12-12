@@ -519,6 +519,8 @@ function slideThumb(item, slide, lazy) {
     const fill = () => pic.prepend(thumbScene(thumbContent(item, slide))); // под значками макросов (mcBadge)
     if (lazy) thumbLater(pic, fill); else fill();
   }
+  // Есть быстрая анимация — значок; мышь на слайде — анимация проигрывается в миниатюре (quickedit.js)
+  if (typeof animBadge === 'function') animBadge(el, pic, item, slide);
   const cap = Object.assign(document.createElement('div'), { className: 'cap' });
   cap.append(Object.assign(document.createElement('span'), { className: 'no', textContent: item.slides.indexOf(slide) + 1 }),
     Object.assign(document.createElement('span'), { className: 'lbl', textContent: slide.label || '' }));
@@ -1298,7 +1300,14 @@ function slideClick(e, key, sid) {
   sel = [{ key, sid }];
   selAnchor = { key, sid };
   // Слайд уже на экране — только выделить: без нового показа, перехода, анимаций и макросов слайда
-  if (slideOnScreen(key, sid)) { keepShown(key, sid); return; }
+  // Слайд с анимацией «повторным щелчком» (tools.js: slide.animOn) — второй щелчок запускает её
+  if (slideOnScreen(key, sid)) {
+    const entry = entryByKey(key, keyView(workKey()));
+    const slide = entry && entry.item.slides.find((s) => s.id === sid);
+    if (typeof inkSlideReclick === 'function') inkSlideReclick(slide);
+    keepShown(key, sid);
+    return;
+  }
   showSlide(key, sid);
 }
 
@@ -1379,6 +1388,7 @@ function showSlide(key, sid, vk = workKey()) {
     selFocus = 'slides';
   }
   if (slide.k !== 'audio') autoArm(key, item, slide, vk); // авто-переключение по таймеру (item.auto)
+  if (moved && slide.k !== 'audio' && typeof inkSlideShown === 'function') inkSlideShown(slide); // анимация «при показе» (tools.js)
   // Листание дошло до следующего пункта — в режиме «один пункт» открыть его
   if (vk === workKey() && !feedAll() && key !== openKey) { openKey = key; renderFeed(); }
   updatePlaylistLive();
@@ -1841,6 +1851,19 @@ function showMenu(e, items) {
     if (it.icon && typeof Icons !== 'undefined') { const l = Object.assign(document.createElement('span'), { className: 'ctx-ic', textContent: it.label }); l.prepend(Icons.el(it.icon)); b.replaceChildren(l); }
     if (it.key) b.append(Object.assign(document.createElement('span'), { className: 'ctx-key', textContent: it.key }));
     b.addEventListener('click', () => { closeMenu(); it.fn(); });
+    // hover — мышь или клавиатура на пункте (предпросмотр шаблона темы и т. п.)
+    if (it.hover) { b.addEventListener('pointerenter', () => it.hover(b)); b.addEventListener('focus', () => it.hover(b)); }
+    // side — значок-кнопка справа в той же строке (своё действие): { icon, title, fn, on }
+    if (it.side) {
+      const r = Object.assign(document.createElement('div'), { className: 'ctx-row' });
+      const sb = Object.assign(document.createElement('button'), { className: 'ctx-side icon-only' + (it.side.on ? ' on' : ''), title: it.side.title || '' });
+      sb.setAttribute('aria-label', it.side.title || '');
+      sb.append(Icons.el(it.side.icon));
+      sb.addEventListener('click', (ev) => { ev.stopPropagation(); closeMenu(); it.side.fn(); });
+      r.append(b, sb);
+      ctxMenu.append(r);
+      continue;
+    }
     ctxMenu.append(b);
   }
   // открыто окно (например, «Настройки → Экран и вывод») — меню внутри него, иначе окажется под ним.
@@ -1868,7 +1891,7 @@ function showMenu(e, items) {
   if (window.UiMotion) UiMotion.drop(ctxMenu, { up: a ? y < a.top : y < e.clientY - 1 }); // раскрывается шторкой, пункты падают по очереди (motion.js)
 }
 let menuClosed = { tag: '', t: 0 }; // какое меню закрыли и когда — повторный щелчок по «＋» закрывает, а не открывает снова
-function closeMenu() { if (ctxMenu) { menuClosed = { tag: ctxMenu.dataset.tag || '', t: Date.now() }; ctxMenu.remove(); ctxMenu = null; } }
+function closeMenu() { if (ctxMenu) { if (ctxMenu._onClose) ctxMenu._onClose(); menuClosed = { tag: ctxMenu.dataset.tag || '', t: Date.now() }; ctxMenu.remove(); ctxMenu = null; } }
 window.addEventListener('pointerdown', (e) => { if (ctxMenu && !ctxMenu.contains(e.target)) closeMenu(); }, true);
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ctxMenu) { closeMenu(); e.stopPropagation(); } }, true);
 // Открыто меню — ↑ ↓ Home End ходят по пунктам (а не по слайдам), Enter или пробел — выбрать
@@ -1891,7 +1914,12 @@ function slideMenu(e, key, sid) {
   const n = sel.length;
   const many = n > 1 ? ` (${n})` : '';
   showMenu(e, [
-    { label: slide.k === 'audio' ? 'Включить музыку' : 'Показать на экране', fn: () => showSlide(key, sid) },
+    ...(slide.k === 'audio' ? [{ label: 'Включить музыку', fn: () => showSlide(key, sid) }] : []),
+    // Быстрая правка (quickedit.js): текст прямо на слайде; значок справа — сразу «Быстрая анимация» этого слайда
+    ...(['text', 'bible', 'custom'].includes(slide.k) && typeof openQuickEdit === 'function' ? [{
+      label: 'Быстрая правка', icon: 'pen', fn: () => openQuickEdit(key, sid),
+      side: { icon: 'draw', on: !!slide.animOn || qeHasAnim(entry.item, slide), title: 'Быстрая анимация этого слайда — увеличение, рисунок, маркер (зрители не видят, пока не запустите)', fn: () => openInkFor(entry.item, slide) },
+    }] : []),
     ...(slide.k === 'live' ? [{ label: 'Предпросмотр', fn: () => srcPopup(slide.src, e) }] : []),
     '-',
     { label: 'Копировать' + many, key: 'Ctrl+C', fn: () => svcCopy(false) },
