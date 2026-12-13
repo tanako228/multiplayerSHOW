@@ -362,6 +362,13 @@ function ptsRecord(step) {
   list.splice(ptsSel, 0, step);
   ptsSave(list);
   ptsSel++;
+  // Первая точка нового слайда — ему запуск, выбранный в прошлый раз
+  if (inkOff && inkOff.trig) {
+    const item = lib.items[inkOff.item];
+    const sl = item && item.slides.find((x) => x.id === inkOff.sid);
+    if (sl && !sl.animOn) { sl.animOn = inkOff.trig; touched(item); }
+    inkOff.trig = null;
+  }
   renderZoomBar();
 }
 function ptsRecordView(v) {
@@ -941,7 +948,12 @@ function openInkFor(item, slide) {
   ptsSel = ptsList().length;
   inkView = clampView(ptsState(ptsSel).v);
   $('inkFor').textContent = '«' + inkOff.name + '»';
-  $('inkTrig').value = slide.animOn || '';
+  // «Запуск» запоминается: у слайда без анимации — то, что выбирали в прошлый раз (settings.inkTrigLast);
+  // слайду он запишется с первой точкой (пустой слайд значок анимации не получает)
+  const fresh = !slide.animOn && !ptsList().length;
+  const last = ['show', 'reclick'].includes(settings.inkTrigLast) ? settings.inkTrigLast : '';
+  inkOff.trig = fresh ? last : null;
+  $('inkTrig').value = fresh ? last : slide.animOn || '';
   $('inkDialog').classList.add('off');
   $('zoomMs').value = String(settings.zoomMs);
   if (!$('zoomMs').value) $('zoomMs').value = '1000';
@@ -956,6 +968,9 @@ $('inkTrig').addEventListener('change', () => {
   const sl = item && item.slides.find((x) => x.id === inkOff.sid);
   if (!sl) return;
   const v = $('inkTrig').value;
+  settings.inkTrigLast = v; // следующие слайды откроются с этим же запуском
+  saveSettings();
+  inkOff.trig = null;
   if (v) sl.animOn = v; else delete sl.animOn;
   touched(item);
   if (typeof renderService === 'function') renderService();

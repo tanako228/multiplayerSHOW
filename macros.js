@@ -2033,11 +2033,27 @@ function mcPaintSel() {
   $('mcWires').querySelectorAll('.mc-wire').forEach((el) => el.classList.toggle('sel', mcSel.links.has(el.dataset.id)));
 }
 
+let mcPadT = 0;
 function mcWheel(e) {
   if (!mcOpen()) return;
   e.preventDefault();
+  // Тачпад: два пальца двигают поле, щипок (ctrlKey) — масштаб.
+  // Колесо мыши (шаг кратен 120, без deltaX) по-прежнему масштабирует.
+  const now = performance.now();
+  const wd = e.wheelDeltaY || 0;
+  const pad = !e.ctrlKey && (e.deltaX !== 0 || e.deltaMode === 0 && (wd === 0 || wd % 120 !== 0) || now - mcPadT < 250);
+  if (pad) {
+    mcPadT = now;
+    let dx = e.deltaX, dy = e.deltaY;
+    if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+    mcView.x -= dx;
+    mcView.y -= dy;
+    mcApplyView();
+    mcOpen().view = { ...mcView };
+    return;
+  }
   const r = $('mcCanvas').getBoundingClientRect();
-  const k = Math.exp(-e.deltaY * 0.0015);
+  const k = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
   const z = Math.max(0.25, Math.min(2, mcView.z * k));
   const cx = e.clientX - r.left;
   const cy = e.clientY - r.top;
