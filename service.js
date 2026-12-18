@@ -33,7 +33,7 @@ const svBtn = (text, fn, cls, icon) => { const b = svEl('button', cls || '', tex
     .sv-chk { display: flex; flex-direction: column; gap: 10px; }
     .sv-chk .grp { border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); padding: 10px 12px; }
     .sv-chk .grp h3 { margin: 0 0 6px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
-    .sv-chk .st { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; flex: none; }
+    .sv-chk .st { width: 18px; height: 18px; border-radius: 50%; corner-shape: round; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; flex: none; }
     .sv-chk .st.ok { background: #2fa36b; } .sv-chk .st.warn { background: #d99a0c; } .sv-chk .st.bad { background: #d6453d; }
     .sv-chk ul { margin: 4px 0 0; padding-left: 26px; color: var(--muted); font-size: 13px; line-height: 1.5; }
     .sv-chk li b { color: var(--text); font-weight: 500; }

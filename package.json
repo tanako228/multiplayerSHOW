@@ -5,6 +5,7 @@
   "description": "Открытая программа для показа фото и видео на экранах в церкви",
   "main": "main.js",
   "scripts": {
+    "postinstall": "install-electron",
     "start": "electron .",
     "test": "node --test test/",
     "dist": "electron-builder --win --publish never",
@@ -17,8 +18,8 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "electron": "^33.0.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "acme-client": "^5.4.0",

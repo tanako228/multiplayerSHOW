@@ -97,7 +97,8 @@
       $('wpAddr').textContent = list.length ? list.join(', ') : 'сервер запускается…';
       $('wpCode').textContent = fmtCode(h.code);
       tabLink(h);
-      $('wpHostState').textContent = h.peer ? (h.peer.lostUntil ? 'Связь с «' + h.peer.name + '» прервалась — жду переподключения до ' + tm(h.peer.lostUntil) : (h.peer.kind === 'tablet' ? 'Вместе с вами управляет планшет: «' : 'Вместе с вами управляет: «') + h.peer.name + '» (' + h.peer.ip + '). Правки обоих окон сводятся: если одно и то же изменили оба — остаётся то, что успели раньше.') : h.taking ? 'Подключаю…' : 'Никто не подключён. Код одноразовый: после входа появится новый.';
+      const many = (h.peers || []).length > 1;
+      $('wpHostState').textContent = many ? T('Вместе с вами управляют: {0}. Правки всех окон сводятся: если одно и то же изменили несколько — остаётся то, что успели раньше.', h.peers.map((p) => '«' + p.name + '»' + (p.lostUntil ? ' (' + T('нет связи') + ')' : '')).join(', ')) : h.peer ? (h.peer.lostUntil ? 'Связь с «' + h.peer.name + '» прервалась — жду переподключения до ' + tm(h.peer.lostUntil) : (h.peer.kind === 'tablet' ? 'Вместе с вами управляет планшет: «' : 'Вместе с вами управляет: «') + h.peer.name + '» (' + h.peer.ip + '). Правки обоих окон сводятся: если одно и то же изменили оба — остаётся то, что успели раньше.') : h.taking ? 'Подключаю…' : 'Никто не подключён. Код одноразовый: после входа появится новый.';
       $('wpTakeRow').hidden = !h.peer;
       renderTrust(h);
       const ws = h.watchers || [];
@@ -230,7 +231,7 @@
       let cls = '', html = '', title = '';
       if (b.kind === 'me') {
         html = '<span class="wb-cap">' + esc(T('Этот компьютер')) + '</span><span class="wb-n" data-noi18n>' + esc(st.me) + '</span>';
-        if (h.on && h.code && !h.peer) html += '<span class="wb-code" data-noi18n title="' + esc(T('Код для входа')) + '">' + esc(fmtCode(h.code)) + '</span>';
+        if (h.on && h.code) html += '<span class="wb-code" data-noi18n title="' + esc(T('Код для входа')) + '">' + esc(fmtCode(h.code)) + '</span>';
         if (h.on) cls += ' pulse';
         title = h.on ? T('Ждёт, когда к нему подключатся. Код — для первого входа') : T('Перетащите на компьютер, которым хотите управлять');
       } else {
@@ -326,7 +327,7 @@
       const live = [...bubs.values()].filter((b) => b.kind === 'peer' && !b.gone);
       let s = '';
       if (c.on) s = c.lostUntil ? T('Связь с «{0}» прервалась — переподключаюсь (до {1}). Экраны на нём показывают как прежде.', c.name, tm(c.lostUntil)) : T('Это окно управляет компьютером «{0}». Экраны, библиотека и настройки — его.', c.name);
-      else if (h.on) s = h.peer ? T('Вместе с вами управляет: «{0}»', h.peer.name) : T('Ждём: на другом компьютере перетащите свой пузырёк на «{0}» и введите код.', st.me);
+      else if (h.on) s = (h.peers || []).length > 1 ? T('Вместе с вами управляют: {0}', h.peers.map((p) => '«' + p.name + '»').join(', ')) : h.peer ? T('Вместе с вами управляет: «{0}»', h.peer.name) : T('Ждём: на другом компьютере перетащите свой пузырёк на «{0}» и введите код.', st.me);
       else if (link && link.phase !== 'watch') s = '';
       else if (c.watching) s = T('Окно «Экран компьютера «{0}»» показывает, что на его экране. Управление — у него.', c.watching.name);
       else if (!live.length) s = found ? T('Никого не нашлось. Включите на том компьютере «Разрешить управление…» или добавьте его по адресу.') : T('Ищу компьютеры в этой сети…');

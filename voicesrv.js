@@ -214,7 +214,11 @@ function setup({ ipcMain, getControl, webPreferences, unzip, dialog }) {
     const v = String(Math.floor(fs.statSync(modelFile(lang)).mtimeMs));
     w.loadFile(path.join(__dirname, 'voice.html'), { query: { lang, v, mic: (cfg && cfg.mic) || '', label: (cfg && cfg.label) || '' } });
     // Старое окно при перезапуске (смена языка/микрофона) «выкл» не шлёт — иначе панель гасла после включения нового
-    w.webContents.on('console-message', (_ev, level, message) => { if (level >= 2 && !/ScriptProcessorNode|Security Warning/.test(message)) log('окно: ' + message); });
+    // Electron 35+: всё в объекте события (level — строка 'warning'/'error'); старые позиционные аргументы убирают в 47
+    w.webContents.on('console-message', (ev) => {
+      const message = String(ev.message || '');
+      if ((ev.level === 'warning' || ev.level === 'error') && !/ScriptProcessorNode|Security Warning/.test(message)) log('окно: ' + message);
+    });
     w.on('closed', () => { if (win === w) { win = null; cur = {}; send('voice:text', { state: 'off' }); } });
     w.webContents.on('render-process-gone', (_e, d) => { if (win === w) { log('окно упало: ' + d.reason); send('voice:text', { state: 'error', error: 'распознавание упало (' + d.reason + ')' }); stop(); } });
     return { ok: true };

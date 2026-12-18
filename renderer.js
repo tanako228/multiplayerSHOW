@@ -38,7 +38,7 @@ const DEFAULTS = {
   outAutoOn: false, // при запуске: вывод на монитор и экраны/сцены — как были (выключено — всё выключено)
   inkKeep: false, poolOpen: false, poolH: 240, poolFolders: [], poolCur: '', poolFit: 'contain',
   poolSrc: false, // в медиапуле открыт раздел «Источники»
-  uiTheme: '', uiColors: {}, uiGlow: 0, uiGlass: '', uiRadius: 6, uiAlpha: 16, uiBlur: 18, uiFont: '', uiCaps: false, plFeed: true, // uiGlow/uiGlass/uiRadius/uiAlpha/uiBlur/uiFont/uiCaps — эффекты оформления (tools.js, applyUiColors)
+  uiTheme: '', uiColors: {}, uiGlow: 0, uiGlass: '', uiRadius: 6, uiAlpha: 16, uiBlur: 18, uiFont: '', uiCaps: false, uiCorner: 'smooth', plFeed: true, // uiGlow/uiGlass/uiRadius/uiAlpha/uiBlur/uiFont/uiCaps — эффекты оформления (tools.js, applyUiColors)
   // uiTheme — тема программы (UI_THEMES в tools.js), пусто — «Тёмно-синяя» sideFold: false, contentFold: false,
   musicRoot: '', musicSrc: null, musicVol: 0.8, fadeOut: 2, fadeIn: 1, autoNext: true,
   scaleBible: 190, scaleScreen: 170, // ширина слайда-миниатюры (Scale под предпросмотром)
@@ -46,6 +46,8 @@ const DEFAULTS = {
   ssOn: false, ssMin: 5, ssKind: 'clock', // заставка от выгорания OLED: включена, через сколько минут, вид
   guardCursor: true, // курсор не уходит на мониторы, где идёт показ (main.js: guardCursor)
 };
+// Первый запуск на этом компьютере (настроек ещё нет) — welcome.js покажет приветствие
+const FIRST_RUN = (() => { try { return !localStorage.getItem('cp.settings'); } catch { return false; } })();
 const settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('cp.settings') || '{}')); } catch { /* первый запуск */ }
 settings.sizes = { ...settings.sizes };
@@ -402,19 +404,26 @@ function sendOutputSettings() {
   if (typeof scSend === 'function') scSend(); // размер «Основного» — экранам и сценам (screens.js)
 }
 
+// Размер того, что видно в «Предпросмотре»: выбранный экран или сцена (prevScr), иначе «Основной»
+function prevShownSize() {
+  if (prevScr) { const { w, h } = Compose.screenSize(prevScr.id); if (w && h) return { W: w, H: h }; }
+  return outputSize();
+}
 function layoutPreview() {
   const { W, H } = outputSize();
-  // Поле своей высоты (потянули за полоску снизу) — экран в настоящей пропорции вписан и стоит по центру
+  const S = prevShownSize();
+  // Поле своей высоты (потянули за полоску снизу) — экран в настоящей пропорции вписан и стоит по центру.
+  // Без своей высоты поле — в пропорции того, что показано (выбранная сцена может быть не 16:9), без зазоров
   const free = settings.prevH > 0;
   prevWrap.classList.toggle('free', free);
-  prevWrap.style.aspectRatio = free ? '' : `${W} / ${H}`;
+  prevWrap.style.aspectRatio = free ? '' : `${S.W} / ${S.H}`;
   prevWrap.style.height = free ? settings.prevH + 'px' : '';
   const cw = prevWrap.clientWidth;
-  const ch = free ? prevWrap.clientHeight : cw * H / W;
+  const ch = free ? prevWrap.clientHeight : cw * S.H / S.W;
   const k = Math.min(cw / W, ch / H) || 0;
   prevStage.style.width = W + 'px';
   prevStage.style.height = H + 'px';
-  prevStage.style.transform = free ? `translate(${(cw - W * k) / 2}px, ${(ch - H * k) / 2}px) scale(${k})` : `scale(${k})`;
+  prevStage.style.transform = `translate(${(cw - W * k) / 2}px, ${(ch - H * k) / 2}px) scale(${k})`;
   Scene.refit(prevStage);
   // Просмотр (peek) — того же размера, поверх
   peekStage.style.width = W + 'px';
@@ -492,7 +501,10 @@ function prevScreenSync() {
       Scene.show(prevStage, Compose.lookFor('main', { ...x.content, sound: false }), { type: 'none', ms: 0 }, lid);
     }
   }
-  prevScreenFit();
+  // Сменилась пропорция показанного — поле по ней (scSend зовёт нас часто: полная перестройка только при смене)
+  const S = prevShownSize(), ar = `${S.W} / ${S.H}`;
+  if (settings.prevH <= 0 && prevWrap.style.aspectRatio.replace(/\s/g, '') !== ar.replace(/\s/g, '')) layoutPreview();
+  else prevScreenFit();
 }
 // Экран своего размера — целиком в окне предпросмотра (по центру, с полями)
 function prevScreenFit() {
@@ -644,9 +656,37 @@ function roomBeside(el, dir, keep) {
   return p && getComputedStyle(p).display === 'contents' ? roomBeside(p, dir, keep) : 0;
 }
 
+// Двойной щелчок по границе правой панели: ширина такая, чтобы показанное в «Предпросмотре» встало ровно по высоте поля.
+// Не хватает места (пределы панели) — подгоняется и высота поля, чтобы зазоров не было
+function prevFitWidth(sp) {
+  const el = splitTarget(sp);
+  const S = prevShownSize();
+  if (!S.W || !S.H || !prevWrap.clientHeight) return false;
+  const min = Number(sp.dataset.min) || 120;
+  const w0 = Math.round(el.getBoundingClientRect().width);
+  const max = Math.max(w0, Math.min(Number(sp.dataset.max) || 4000, w0 + roomBeside(el, -1, Number(sp.dataset.keep) || 260)));
+  let w = w0;
+  for (let i = 0; i < 3; i++) { // ширина поля почти всегда = ширина панели − поля; два-три шага — на случай округлений
+    const need = Math.round(prevWrap.clientHeight * S.W / S.H) - prevWrap.clientWidth;
+    if (Math.abs(need) < 1) break;
+    const nw = Math.round(Math.max(min, Math.min(max, w + need)));
+    if (nw === w) break;
+    w = nw;
+    setPaneSize(sp, w);
+  }
+  // Упёрлись в предел — высоту поля под получившуюся ширину
+  const h = Math.round(prevWrap.clientWidth * S.H / S.W);
+  if (Math.abs(h - prevWrap.clientHeight) >= 1) settings.prevH = Math.max(80, h);
+  settings.sizes[sp.dataset.split] = w;
+  saveSettings();
+  layoutPreview();
+  flashStatus('Панель — ровно под картинку предпросмотра');
+  return true;
+}
+
 document.querySelectorAll('.splitter').forEach((sp) => {
   const key = sp.dataset.split;
-  sp.title = 'Потяните, чтобы изменить ширину. Двойной щелчок — как было';
+  sp.title = key === 'aside' ? 'Потяните, чтобы изменить ширину. Двойной щелчок — ровно под картинку предпросмотра' : 'Потяните, чтобы изменить ширину. Двойной щелчок — как было';
   if (settings.sizes[key]) setPaneSize(sp, settings.sizes[key]);
   sp.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
@@ -683,6 +723,8 @@ document.querySelectorAll('.splitter').forEach((sp) => {
     sp.addEventListener('pointercancel', up);
   });
   sp.addEventListener('dblclick', () => {
+    // Граница правой панели при своей высоте «Предпросмотра»: ширина — ровно под картинку, без полос по бокам
+    if (key === 'aside' && settings.prevH > 0 && prevWrap.offsetParent && prevFitWidth(sp)) return;
     setPaneSize(sp, null);
     delete settings.sizes[key];
     saveSettings();
@@ -977,11 +1019,19 @@ function outInfoShow(g) {
   outInfo.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px';
   outInfo.style.top = (r.bottom + 6) + 'px';
 }
-function outInfoHide() { outInfoG = ''; outInfo.hidden = true; }
+// Карточка появляется не сразу, а через полсекунды наведения (просьба владельца); с одной кнопки на другую — сразу
+let outInfoT = 0, outInfoWait = '', outInfoGone = 0;
+function outInfoHide() { clearTimeout(outInfoT); outInfoWait = ''; if (outInfoG) outInfoGone = performance.now(); outInfoG = ''; outInfo.hidden = true; }
 for (const [g, id] of Object.entries(outInfoBtn)) {
   const b = $(id);
   // У выключенной кнопки (нет выходов) mouseenter не приходит — слушаем у обёртки через pointerover
-  b.parentElement.addEventListener('pointerover', (e) => { if (e.target.closest('#' + id) && outInfoG !== g) outInfoShow(g); });
+  b.parentElement.addEventListener('pointerover', (e) => {
+    if (!e.target.closest('#' + id) || outInfoG === g || outInfoWait === g) return;
+    clearTimeout(outInfoT);
+    if (outInfoG || performance.now() - outInfoGone < 400) { outInfoShow(g); return; }
+    outInfoWait = g;
+    outInfoT = setTimeout(() => { outInfoWait = ''; outInfoShow(g); }, 500);
+  });
   b.parentElement.addEventListener('pointerout', (e) => { if (e.target.closest('#' + id) && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('#' + id))) outInfoHide(); });
 }
 window.addEventListener('blur', outInfoHide);
@@ -3350,6 +3400,7 @@ const ACTIONS = [
     ['clearOverlay', 'Очистить слои «Overlay»', [], () => clearKind('overlay')],
     ['clearLower', 'Убрать плашку или бегущую строку', [], () => clearKind('lower')],
     ['svcCheck', 'Проверка перед служением', [], () => svcCheck()],
+    ['guide', 'Гид: подсказка к любому элементу под мышью', ['F1'], () => Guide.toggle()],
     ['lowerThirds', 'Плашки и бегущая строка', [], () => ltOpen()],
     ['voiceToggle', 'Библия по голосу: включить или выключить', [], () => vcToggle()],
     ['voiceShow', 'Библия по голосу: показать последнее найденное место', [], () => vcShowTop()],

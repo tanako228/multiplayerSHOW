@@ -162,9 +162,28 @@ const Icons = (() => {
     // Служение (service.js, voice.js)
     service: ['#7fd0ff', '#2a7fd6', `<path d="M12 4.4l1.2 2.4h-2.4z" fill="${W}"/><rect x="11.2" y="6.6" width="1.6" height="3" fill="${W}"/><path d="M6.4 19.2v-6.6l5.6-3.6 5.6 3.6v6.6z" fill="${W}"/><rect x="10.6" y="15" width="2.8" height="4.2" rx="1.2" fill="{d}"/>`],
     lowerthird: ['#ff8a7a', '#d43a2e', `<rect x="4.6" y="6" width="14.8" height="12" rx="1.8" fill="none" stroke="${W}" stroke-width="1.6"/><rect x="6.4" y="12.6" width="8" height="2.4" rx=".6" fill="${W}"/><rect x="6.4" y="15.4" width="5.4" height="1.4" rx=".5" fill="${W}" opacity=".7"/>`],
+    help: ['#8fd3ff', '#2f6fd6', `<circle cx="12" cy="12" r="7.6" fill="none" stroke="${W}" stroke-width="1.7"/>` + line('M9.7 9.9a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1 .8-1 1.5v.5', 1.9) + `<circle cx="12" cy="16.6" r="1.15" fill="${W}"/>`],
     check: ['#4fe08a', '#14994d', `<rect x="5" y="4.8" width="14" height="14.4" rx="2.4" fill="none" stroke="${W}" stroke-width="1.7"/>` + line('M8.4 12.2l2.6 2.6 4.8-5', 2.2)],
   };
 
+  // Контур плитки — суперэллипс |x|⁴+|y|⁴=1 в углах (как CSS corner-shape: superellipse(2)).
+  // Радиус крупнее обычного rx=6 (×1,6, как SQ_K в tools.js): кривая суперэллипса ближе к углу, на глаз скругление то же, но плавнее
+  function sqPath(w, h, R, n = 4, seg = 10) {
+    const k = 2 / n;
+    const pt = (cx, cy, sx, sy, t) => {
+      const c = Math.cos(t), si = Math.sin(t);
+      return (cx + sx * R * Math.pow(c, k)).toFixed(2) + ' ' + (cy + sy * R * Math.pow(si, k)).toFixed(2);
+    };
+    const arc = (cx, cy, sx, sy, rev) => {
+      const out = [];
+      for (let i = 0; i <= seg; i++) out.push(pt(cx, cy, sx, sy, (Math.PI / 2) * (rev ? seg - i : i) / seg));
+      return out;
+    };
+    // по часовой: верх-право, низ-право, низ-лево, верх-лево
+    const p = [...arc(w - R, R, 1, -1, true), ...arc(w - R, h - R, 1, 1, false), ...arc(R, h - R, -1, 1, true), ...arc(R, R, -1, -1, false)];
+    return 'M' + p.join('L') + 'Z';
+  }
+  const SQ = sqPath(24, 24, 9.6);
   let seq = 0;
   // Готовая разметка SVG; у каждого экземпляра свой id градиента (иначе скрытая кнопка «гасит» остальные)
   function svg(name) {
@@ -174,9 +193,14 @@ const Icons = (() => {
   // Плитка Multi Play: градиент a → b, блик, белый знак glyph ({d} — тёмный цвет плитки). Её же берёт iconlib.js
   function tile(a, b, glyph) {
     const id = 'mpi' + ++seq;
-    return `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>`
-      + `<rect width="24" height="24" rx="6" fill="url(#${id})"/><path d="M6 0h12a6 6 0 0 1 6 6v3.2C18 11 6 11 0 9.2V6a6 6 0 0 1 6-6z" fill="#fff" opacity=".16"/>`
-      + `<rect x=".5" y=".5" width="23" height="23" rx="5.5" fill="none" stroke="#000" stroke-opacity=".18"/>`
+    // Две плитки: обычная (rx) и плавная (суперэллипс); какая видна — решает класс ui-sq у <html> (index.html).
+    // Без этих стилей (другие окна, планшет) видна обычная: у плавной display="none"
+    return `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`
+      + `<clipPath id="${id}c"><path d="${SQ}"/></clipPath></defs>`
+      + `<g class="mpi-r"><rect width="24" height="24" rx="6" fill="url(#${id})"/><path d="M6 0h12a6 6 0 0 1 6 6v3.2C18 11 6 11 0 9.2V6a6 6 0 0 1 6-6z" fill="#fff" opacity=".16"/>`
+      + `<rect x=".5" y=".5" width="23" height="23" rx="5.5" fill="none" stroke="#000" stroke-opacity=".18"/></g>`
+      + `<g class="mpi-s" display="none" clip-path="url(#${id}c)"><path d="${SQ}" fill="url(#${id})"/><path d="M0 0h24v9.2C18 11 6 11 0 9.2z" fill="#fff" opacity=".16"/>`
+      + `<path d="${SQ}" fill="none" stroke="#000" stroke-opacity=".18" stroke-width="2"/></g>`
       + glyph.replace(/\{d\}/g, b) + '</svg>';
   }
   function el(name) {

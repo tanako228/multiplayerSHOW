@@ -122,7 +122,7 @@ function vcPeek(s) { openChapter(s.bi, s.ci); if (!s.whole) { refSel = { v1: s.v
     #vcPanel { position: fixed; z-index: 60; width: 340px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: calc(10px * var(--rk, 1)); box-shadow: 0 10px 34px rgba(0,0,0,.45); font-size: 13px; }
     .vc-ui .vc-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); cursor: move; user-select: none; }
     .vc-ui .vc-head b { flex: 1; }
-    .vc-ui .vc-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+    .vc-ui .vc-dot { width: 9px; height: 9px; border-radius: 50%; corner-shape: round; background: var(--muted); flex: none; }
     .vc-ui .vc-tg.on { background: var(--live); border-color: var(--live); color: #fff; }
     .vc-ui .vc-tg.loading { border-color: var(--warn); }
     .vc-ui .vc-dot.on { background: var(--live); box-shadow: 0 0 8px var(--live); }

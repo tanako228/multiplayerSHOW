@@ -174,11 +174,25 @@ test('удалённый режим: вызовы, события, запрет�
     assert.deepEqual(fsx.readFileSync(ap), body, 'файл уже на A, когда обработчик получил путь');
     fsx.unlinkSync(local);
 
-    // Третий компьютер — «уже управляют»
+    // Третий компьютер — тоже управляет (ноутбук и планшет сразу), каждый со своими вызовами и окнами выбора
     const C = makeClient('C');
+    const fl = A.log.flushed;
     r = await C.wp.connect({ addr, code: A.wp.state().host.code });
-    assert.equal(r.ok, false);
-    assert.match(r.error, /уже управляют/);
+    assert.equal(r.ok, true, r.error);
+    assert.equal(A.wp.state().host.peers.length, 2);
+    assert.equal(A.log.flushed, fl + 1, 'окно A сохранилось и для второго');
+    assert.deepEqual(await C.ipc.invoke('echo', 'c'), ['c']);
+    A.wp.hostEvent('pool:changed', { n: 1 });
+    await until(() => C.log.ev.some((x) => x[0] === 'pool:changed') && B.log.ev.some((x) => x[0] === 'pool:changed'));
+    const pkC = C.ipc.invoke('pick');
+    await until(() => C.log.ev.some((x) => x[0] === 'wp:dialog'));
+    const dqC = C.log.ev.filter((x) => x[0] === 'wp:dialog')[0][1];
+    B.wp.dialogDone({ id: dqC.id, res: { canceled: false, filePaths: [path.resolve('/b.png')] } }); // чужой ответ не принимается
+    C.wp.dialogDone({ id: dqC.id, res: { canceled: false, filePaths: [path.resolve('/c.png')] } });
+    assert.deepEqual(await pkC, { canceled: false, filePaths: [path.resolve('/c.png')] });
+    // Показ одного B — окну A и другому B
+    C.wp.showPut({ layers: { main: { label: 'C', content: null } }, at: 1 });
+    await until(() => B.log.ev.some((x) => x[0] === 'wp:live'));
 
     // Окно выбора открыто, а связь прервалась — обработчик A получает «отмену», а не ждёт вечно
     const pk2 = A.ipc.invoke('pick');
@@ -191,7 +205,9 @@ test('удалённый режим: вызовы, события, запрет�
     assert.match(await pending, /прервалась/, 'ждавший ответа вызов не висит');
     assert.deepEqual(await pk2, { canceled: true, filePaths: [] });
     assert.equal(B.log.reload, 2);
-    assert.equal(A.log.unlocked, 1);
+    assert.equal(A.log.unlocked, 1, 'библиотека снова одного окна — один раз, когда ушли все');
+    await until(() => !C.wp.isClient());
+    assert.equal(C.wp.takeBye().code, 'taken');
     const bye = B.wp.takeBye();
     assert.equal(bye.code, 'taken');
     assert.equal(B.wp.takeBye(), null, 'причина — один раз');

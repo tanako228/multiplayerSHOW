@@ -183,7 +183,10 @@ function create(opt) {
   // lib:save — вся библиотека объектом
   const save = (who, data) => apply(who, unitsOf(data || {}), typeof (data && data.__seen) === 'number' ? data.__seen : undefined);
 
-  return { reset, patch, save, units: () => C, _parts: parts };
+  // Окно ушло насовсем (управляющее устройство отключилось): ему больше ничего не рассылать
+  const drop = (who) => parts.delete(who);
+
+  return { reset, patch, save, drop, units: () => C, _parts: parts };
 }
 
 const api = { create, unitsOf, build, applyUnit, keyOf, SEP };

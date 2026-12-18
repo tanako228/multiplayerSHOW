@@ -12,7 +12,8 @@
     get(k) { try { const v = localStorage.getItem('tab.' + k); return v == null ? null : JSON.parse(v); } catch { return null; } },
     set(k, v) { try { if (v == null) localStorage.removeItem('tab.' + k); else localStorage.setItem('tab.' + k, JSON.stringify(v)); } catch { /* приватный режим */ } },
   };
-  const GRACE = 175000; // компьютер держит сеанс 3 минуты (workplace.js: GRACE_MS)
+  const GRACE = 30 * 60000; // столько планшет сам переподключается (компьютер держит сеанс планшета 20 минут — workplace.js:
+  // TAB_GRACE_MS; позже вход заново тем же ключом, без кода). Свернули, Wi-Fi пропал — человеку ничего нажимать не надо
   const DESIGN_W = 1100; // ширина окна программы, под которую подгоняется «Авто» (окно на ПК — не уже 1000)
 
   /* ----- Язык входа: как у программы на этом планшете (cp.settings), иначе — язык планшета ----- */
@@ -190,7 +191,7 @@
     const a = auth() || {};
     if (typeof m.key === 'string' && /^[0-9a-f]{64}$/.test(m.key)) a.key = m.key;
     if (a.key) store.set('auth:' + ak(), { ...a, id: S.id, name: S.hostName });
-    store.set('sess:' + ak(), { sid: S.sid, fkey: S.fkey, upDir: S.upDir, name: S.hostName, id: S.id, profile: S.profile, at: Date.now() });
+    sessSave();
     openUi();
   }
   // Рабочее соединение закрылось: компьютер попрощался — конец; оборвалось — тем же сеансом обратно
@@ -236,11 +237,15 @@
     // Новый вход (relogin) ждёт, пока окно компьютера сохранит несохранённое (до 20 с), — как обычный вход
     setTimeout(() => { if (!over && S.ws !== ws) { try { ws && ws.close(); } catch { /* уже */ } } }, S.relogin ? 45000 : 10000);
   }
+  // Сеанс в памяти браузера: страницу выгрузили в фоне (Android, iPad) — после запуска тем же сеансом, без входа.
+  // at — когда связь точно была: обновляется, пока на связи, и при сворачивании
+  function sessSave() { if (S.on && S.sid) store.set('sess:' + ak(), { sid: S.sid, fkey: S.fkey, upDir: S.upDir, name: S.hostName, id: S.id, profile: S.profile, at: Date.now() }); }
   function resumed(ws) {
     S.ws = ws;
     S.lost = 0;
     S.last = Date.now();
     for (const txt of S.q.splice(0)) sendRaw(txt);
+    sessSave();
     notice(t('Связь восстановлена'), true, 'ok');
     stateNotify();
   }
@@ -267,17 +272,27 @@
   }
 
   // Браузер не видит ping WebSocket: свой раз в 5 с; 15 с тишины — соединение мёртвое (Wi-Fi пропал, планшет спал)
+  let sessAt = 0;
   setInterval(() => {
     if (!S.on || S.lost || !S.ws) return;
     if (Date.now() - S.last > 15000) { try { S.ws.close(); } catch { /* уже */ } closed(S.ws); return; }
     sendRaw('{"t":"ping"}');
+    if (Date.now() - sessAt > 30000) { sessAt = Date.now(); sessSave(); }
   }, 5000);
-  document.addEventListener('visibilitychange', () => {
+  // Вернулись в приложение (развернули, разблокировали, Wi-Fi снова есть): соединение могло умереть, пока спали.
+  // Закрыто — сразу переподключиться тем же сеансом; открыто — проверить пингом (4 с тишины — переподключиться)
+  function wake() {
     if (document.hidden || !S.on) return;
     if (S.lost) { retry(50); return; }
-    S.last = Math.min(S.last, Date.now() - 11000); // проснулся: если за 4 с ничего не придёт — переподключиться
+    if (!S.ws || S.ws.readyState !== 1) { const w = S.ws; try { w && w.close(); } catch { /* уже */ } closed(w); return; }
+    S.last = Math.min(S.last, Date.now() - 11000);
     sendRaw('{"t":"ping"}');
-  });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) sessSave(); else wake(); });
+  for (const ev of ['pageshow', 'focus', 'online']) window.addEventListener(ev, wake);
+  document.addEventListener('resume', wake); // Chrome: страница была заморожена
+  window.addEventListener('pagehide', sessSave);
+  document.addEventListener('freeze', sessSave);
 
   /* ----- Что видит окно программы (Настройки → Удалённое управление, плашка вверху) ----- */
   function wpState() {
@@ -463,7 +478,7 @@
   document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false, capture: true });
   // Перезагрузка (жест вниз от верхней строки — ui-tab.js): тем же сеансом, без нового входа и загрузки данных
   function reload() {
-    if (S.on && S.sid) store.set('sess:' + ak(), { sid: S.sid, fkey: S.fkey, upDir: S.upDir, name: S.hostName, id: S.id, profile: S.profile, at: Date.now() });
+    sessSave();
     location.reload();
   }
 
@@ -658,7 +673,7 @@
     if (!a || !a.key) return;
     // Окно приложения перезапустилось (iPad выгружает его в фоне): сначала — тем же сеансом, без новой загрузки данных
     const ss = store.get('sess:' + ak());
-    if (ss && ss.sid && Date.now() - ss.at < GRACE * 3) {
+    if (ss && ss.sid && Date.now() - ss.at < 12 * 3600000) { // сеанс компьютер мог забыть — тогда resume войдёт ключом заново
       S.on = true; S.lost = Date.now(); S.sid = ss.sid; S.fkey = ss.fkey; S.upDir = ss.upDir; S.hostName = ss.name; S.id = ss.id; S.profile = ss.profile; S.fresh = false;
       $('state').textContent = t('Подключаю…');
       openUi();

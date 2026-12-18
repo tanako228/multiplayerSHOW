@@ -2159,7 +2159,8 @@ const UI_THEMES = [
   { id: 'forest', name: 'Forest', c: ['#0e1a14', '#14241b', '#1b2e23', '#2c4234', '#dce8df', '#93a89a', '#4cbf7a', '#2f8a55', '#ef7d6d'] },
   { id: 'wine', name: 'Wine', c: ['#1a0f13', '#24151b', '#2e1b22', '#46293a', '#ecdfe2', '#a8949a', '#d4566f', '#9b3a4f', '#ff8a65'] },
   { id: 'violet', name: 'Lilac', c: ['#140f22', '#1c1630', '#241d3b', '#3a3058', '#e6e0f5', '#a197bb', '#9b7bff', '#6a4fd0', '#ff7a8a'] },
-  { id: 'light', name: 'Light', c: ['#eef1f5', '#ffffff', '#f4f6f9', '#cfd6df', '#1d2733', '#5f6b7a', '#2f6fe0', '#8a5a2b', '#c8372d'], light: true },
+  // Light смягчена 17.12.2026 (владельцу было слишком ярко): нет чисто белого, мягкий контраст текста, приглушённый синий
+  { id: 'light', name: 'Light', c: ['#dcdfe3', '#e9ebee', '#eef0f3', '#c6cbd2', '#2b323b', '#69727e', '#4271b5', '#8a6a45', '#b5463c'], light: true },
   // Спокойные темы: мягкий контраст, без ярких цветов — меньше устают глаза на долгих служениях
   { id: 'mono', name: 'Mono', c: ['#1e1e1e', '#252525', '#2d2d2d', '#3a3a3a', '#c8c8c8', '#8a8a8a', '#a8a8a8', '#6e6e6e', '#c98a8a'] },
   { id: 'monoDeep', name: 'Mono Night', c: ['#121212', '#181818', '#1f1f1f', '#2b2b2b', '#b4b4b4', '#767676', '#9a9a9a', '#5c5c5c', '#b47c7c'] },
@@ -2193,6 +2194,10 @@ const UI_THEMES = [
   // светящиеся «таблетки», ползунки и ролики; на фоне — дымка с параллаксом (uiHaze)
   { id: 'coral', name: 'Coral', deco: 'coral', fx: { uiGlass: 'glass', uiAlpha: 24, uiBlur: 12, uiGlow: 0, uiRadius: 12 },
     c: ['#1e232b', '#272c35', '#30363f', '#414854', '#f3f4f6', '#9ba2ae', '#ff6b5b', '#ffa08f', '#ff4d5e'] },
+  // «Flare» (deco: 'flare', index.html): по макету владельца 17.12.2026 — графит, оранжево-малиновый градиент (--live → --brown),
+  // панели без контура, под ними светящиеся пятна с параллаксом (HAZE.flare), шрифт Manrope
+  { id: 'flare', name: 'Flare', deco: 'flare', fx: { uiGlass: 'glass', uiAlpha: 42, uiBlur: 10, uiGlow: 0, uiRadius: 14, uiFont: 'modern' },
+    c: ['#141519', '#1f2025', '#2a2b31', '#34363d', '#eef0f4', '#8b909a', '#ff6a2b', '#e5367f', '#ff4d5e'] },
   { id: 'spectral', name: 'Spectral', deco: 'spectral', fx: { uiGlass: 'glass', uiAlpha: 45, uiBlur: 26, uiGlow: 0, uiRadius: 14 },
     c: ['#09090b', '#1b1b20', '#26262c', '#3a3a42', '#f4f1ec', '#9d9aa3', '#ff6a2b', '#a35bff', '#ff4d5e'] },
 ];
@@ -2239,16 +2244,25 @@ const UI_FONTS = [
   ['', 'Обычный (Segoe UI)'],
   ['tech', 'Технический (Bahnschrift)'],
   ['narrow', 'Технический узкий'],
+  ['modern', 'Современный (Manrope)'], // файл в программе: fonts/ui/Manrope.ttf (OFL), @font-face в index.html
   ['geo', 'Геометрический (Century Gothic)'], // есть, где стоит Office; нет — Segoe UI Variable Display
   ['mono', 'Моноширинный (Cascadia Mono)'],
 ];
+// Форма углов (uiCorner): 'smooth' (по умолчанию) — суперэллипс, CSS corner-shape (Chromium 139+, Electron 38+); 'round' — дуга круга.
+// Суперэллипс при том же радиусе «острее» (кривая ближе к углу), поэтому радиусы умножаются на SQ_K — на глаз скругление то же,
+// но плавнее. Где corner-shape нет (Safari на планшете) — обычные углы и обычные радиусы.
+const SQ_OK = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('corner-shape', 'superellipse(2)');
+const SQ_K = 1.6;
+const uiSmooth = () => SQ_OK && settings.uiCorner !== 'round';
 const uiBlurPx = () => Math.max(0, Math.min(40, Number.isFinite(+settings.uiBlur) ? +settings.uiBlur : 18));
 const uiGlassMode = () => (settings.uiGlass === 'liquid' ? 'liquid' : settings.uiGlass ? 'glass' : '');
 function applyUiFx(p) {
   const html = document.documentElement;
   const root = html.style;
   const r = Number.isFinite(+settings.uiRadius) ? +settings.uiRadius : 6;
-  root.setProperty('--rk', String(r / 6)); // все углы в index.html — calc(Npx * var(--rk))
+  const sq = uiSmooth();
+  html.classList.toggle('ui-sq', sq); // index.html: @scope (html.ui-sq) — corner-shape: superellipse; icons.js — плитки значков
+  root.setProperty('--rk', String((r / 6) * (sq ? SQ_K : 1))); // все углы в index.html — calc(Npx * var(--rk))
   const k = Math.max(0, Math.min(100, +settings.uiGlow || 0)) / 100;
   html.classList.toggle('ui-glow', k > 0);
   root.setProperty('--glow', k > 0 ? `0 0 ${Math.round(4 + 16 * k)}px color-mix(in srgb, var(--live) ${Math.round(35 + 50 * k)}%, transparent)` : '0 0 0 transparent');
@@ -2269,10 +2283,10 @@ function applyUiFx(p) {
   html.dataset.uiFont = UI_FONTS.some(([id]) => id === settings.uiFont) ? settings.uiFont : '';
   html.dataset.uiDeco = uiTheme().deco || ''; // особое оформление темы (свечение, «таблетки»)
   html.classList.toggle('ui-caps', !!settings.uiCaps);
-  const ctl = ['aura', 'amber', 'sunset', 'azure', 'spectral', 'coral'].includes(html.dataset.uiDeco); // темы со своими ползунками, переключателями и крутилками
+  const ctl = ['aura', 'amber', 'sunset', 'azure', 'spectral', 'coral', 'flare'].includes(html.dataset.uiDeco); // темы со своими ползунками, переключателями и крутилками
   html.classList.toggle('ui-ctl', ctl);
   auraRun(ctl);
-  uiHaze(html.dataset.uiDeco === 'coral');
+  uiHaze(HAZE[html.dataset.uiDeco] ? html.dataset.uiDeco : ''); // фон с пятнами — у тем, для которых он описан в HAZE
 }
 
 /* Дымка с параллаксом на фоне (тема «Coral»; CSS — index.html, #uiHaze): два холста-слоя на разной глубине.
@@ -2283,11 +2297,20 @@ function applyUiFx(p) {
 let hazeEl = null;
 let hazeRaf = 0;
 let hazeXY = [0, 0];
-// клубы: [ширина %, высота %, x %, y %, цвет ('live' — цвет подсветки), прозрачность]; как radial-gradient(W% H% at X% Y%, цвет, transparent 70%)
-const HAZE = [
-  [[50, 38, 12, 95, 'live', .36], [40, 30, 92, 12, '140,170,220', .10], [60, 40, 55, 70, '200,210,230', .09], [42, 18, 30, 40, '220,228,240', .11]],
-  [[34, 14, 70, 62, '220,228,240', .10], [30, 12, 48, 85, 'live', .20], [36, 15, 85, 30, '220,228,240', .08], [9, 9, 20, 25, 'live', .16], [7, 7, 78, 78, '120,160,255', .10]],
-];
+// клубы по темам (ключ — deco): [дальний слой, ближний]; клуб — [ширина %, высота %, x %, y %, цвет ('live'/'brown' — акценты темы или «r,g,b»), прозрачность];
+// как radial-gradient(W% H% at X% Y%, цвет, transparent 70%)
+const HAZE = {
+  coral: [
+    [[50, 38, 12, 95, 'live', .36], [40, 30, 92, 12, '140,170,220', .10], [60, 40, 55, 70, '200,210,230', .09], [42, 18, 30, 40, '220,228,240', .11]],
+    [[34, 14, 70, 62, '220,228,240', .10], [30, 12, 48, 85, 'live', .20], [36, 15, 85, 30, '220,228,240', .08], [9, 9, 20, 25, 'live', .16], [7, 7, 78, 78, '120,160,255', .10]],
+  ],
+  // Flare: тёплое снизу слева, фиолетовое справа сверху, малиновые и оранжевые пятна за панелями — край панели виден по свечению фона
+  flare: [
+    [[55, 45, 6, 102, 'live', .40], [46, 52, 96, -2, '138,61,255', .34], [42, 36, 58, 58, 'brown', .18], [80, 30, 45, -8, '255,255,255', .03]],
+    [[22, 30, 34, 22, 'brown', .32], [18, 26, 24, 30, 'live', .28], [16, 28, 82, 48, '138,61,255', .30], [12, 16, 62, 90, 'live', .20], [7, 10, 14, 62, '30,200,180', .10]],
+  ],
+};
+let hazeKind = '';
 const HAZE_W = 480, HAZE_H = 300; // холст ~1/4–1/5 экрана: видеопамяти мало, при растяжении клубы те же
 function hazeRgb(css) { // цвет из CSS-переменной → «r,g,b»
   const c = document.createElement('canvas').getContext('2d');
@@ -2298,12 +2321,12 @@ function hazeRgb(css) { // цвет из CSS-переменной → «r,g,b»
 }
 function hazePaint() {
   if (!hazeEl) return;
-  const live = hazeRgb(getComputedStyle(document.documentElement).getPropertyValue('--live').trim());
+  const cs = getComputedStyle(document.documentElement), acc = { live: hazeRgb(cs.getPropertyValue('--live').trim()), brown: hazeRgb(cs.getPropertyValue('--brown').trim()) };
   [...hazeEl.children].forEach((cv, k) => {
     const g = cv.getContext('2d');
     g.clearRect(0, 0, HAZE_W, HAZE_H);
-    for (const [w, hh, x, y, col, al] of [...HAZE[k]].reverse()) { // как в CSS: первый клуб — сверху
-      const rgb = col === 'live' ? live : col, rx = (w / 100) * HAZE_W, ry = (hh / 100) * HAZE_H, cx = (x / 100) * HAZE_W, cy = (y / 100) * HAZE_H;
+    for (const [w, hh, x, y, col, al] of [...HAZE[hazeKind][k]].reverse()) { // как в CSS: первый клуб — сверху
+      const rgb = acc[col] || col, rx = (w / 100) * HAZE_W, ry = (hh / 100) * HAZE_H, cx = (x / 100) * HAZE_W, cy = (y / 100) * HAZE_H;
       g.save(); g.translate(cx, cy); g.scale(rx, ry);
       const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);
       gr.addColorStop(0, `rgba(${rgb},${al})`); gr.addColorStop(0.7, `rgba(${rgb},0)`);
@@ -2323,8 +2346,9 @@ function hazeMove(e) {
     for (const el of hazeEl.children) { const d = +el.dataset.d; el.style.transform = `translate3d(${(-hazeXY[0] * d).toFixed(1)}px, ${(-hazeXY[1] * d).toFixed(1)}px, 0)`; }
   });
 }
-function uiHaze(on) {
-  if (!on) {
+function uiHaze(kind) { // kind — ключ HAZE ('coral', 'flare') или '' — убрать
+  hazeKind = kind;
+  if (!kind) {
     if (hazeEl) { hazeEl.remove(); hazeEl = null; removeEventListener('pointermove', hazeMove); }
     return;
   }
@@ -2539,6 +2563,9 @@ function renderUiColors() {
   $('uiBlur').value = uiBlurPx();
   $('uiFont').value = settings.uiFont || '';
   $('uiCaps').checked = !!settings.uiCaps;
+  $('uiCorner').value = settings.uiCorner === 'round' ? 'round' : 'smooth';
+  $('uiCorner').disabled = !SQ_OK;
+  $('uiCorner').title = SQ_OK ? '' : 'Здесь плавные углы не поддерживаются — только обычные';
   uiFxLabels();
 }
 function uiFxLabels() {
@@ -2556,6 +2583,7 @@ for (const id of ['uiGlow', 'uiRadius', 'uiAlpha', 'uiBlur']) {
 $('uiGlass').addEventListener('change', () => { settings.uiGlass = $('uiGlass').value; uiFxLabels(); applyUiColors(); saveSettings(); });
 $('uiFont').addEventListener('change', () => { settings.uiFont = $('uiFont').value; applyUiColors(); saveSettings(); });
 $('uiCaps').addEventListener('change', () => { settings.uiCaps = $('uiCaps').checked; applyUiColors(); saveSettings(); });
+$('uiCorner').addEventListener('change', () => { settings.uiCorner = $('uiCorner').value; applyUiColors(); saveSettings(); });
 
 // Выбрать готовую тему: свои поправки цветов прежней темы убираются
 function setUiTheme(id) {

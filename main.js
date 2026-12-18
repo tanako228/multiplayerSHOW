@@ -53,6 +53,35 @@ const trDlg = (o) => {
   if (Array.isArray(o.buttons)) r.buttons = o.buttons.map(uiT);
   return r;
 };
+// Последняя папка в окнах «Открыть»/«Сохранить». С Electron 43 Windows её больше не запоминает сама
+// (окно открывалось бы в «Загрузках») — помним сами, в файле lastdir.json рядом с настройками.
+const lastDirFile = () => path.join(app.getPath('userData'), 'lastdir.json');
+let lastDir = null;
+const getLastDir = () => {
+  if (lastDir === null) { try { lastDir = String(JSON.parse(fs.readFileSync(lastDirFile(), 'utf8')).dir || ''); } catch { lastDir = ''; } }
+  return lastDir && fs.existsSync(lastDir) ? lastDir : '';
+};
+const setLastDir = (p, isDir) => {
+  if (!p || typeof p !== 'string') return;
+  const d = isDir ? p : path.dirname(p);
+  if (!d || d === lastDir) return;
+  lastDir = d;
+  fs.promises.writeFile(lastDirFile(), JSON.stringify({ dir: d })).catch(() => {});
+};
+const withLastDir = (o) => {
+  const dir = getLastDir();
+  if (!dir || !o || typeof o !== 'object') return o;
+  if (!o.defaultPath) return { ...o, defaultPath: dir };
+  if (!path.isAbsolute(o.defaultPath)) return { ...o, defaultPath: path.join(dir, o.defaultPath) }; // «имя.png» → в последнюю папку
+  return o;
+};
+const rememberDir = (k, o, res) => {
+  if (!res || res.canceled) return;
+  const pick = k === 'showSaveDialog' ? res.filePath : res.filePaths && res.filePaths[0];
+  const isDir = k === 'showOpenDialog' && o && Array.isArray(o.properties) && o.properties.includes('openDirectory');
+  // Папку выбирают ради неё самой — запоминаем её родителя, чтобы в следующий раз было видно соседние
+  if (pick) setLastDir(isDir ? path.dirname(pick) : pick, isDir);
+};
 for (const k of ['showOpenDialog', 'showSaveDialog', 'showMessageBox']) {
   try {
     const f = dialog[k].bind(dialog);
@@ -61,7 +90,10 @@ for (const k of ['showOpenDialog', 'showSaveDialog', 'showMessageBox']) {
       // управляющий компьютер своим окном обзора папок ЭТОГО компьютера (wpbrowse.js), ответ — как у Electron
       // (только если окно открыто по просьбе компьютера B — своё окно оператора A спрашивает здесь)
       if (wp.fromPeer()) return wp.remoteDialog(k, o === undefined ? w : o);
-      return o === undefined ? f(trDlg(w)) : f(w, trDlg(o));
+      if (k === 'showMessageBox') return o === undefined ? f(trDlg(w)) : f(w, trDlg(o));
+      const opts = withLastDir(trDlg(o === undefined ? w : o));
+      const p = o === undefined ? f(opts) : f(w, opts);
+      return Promise.resolve(p).then((res) => { try { rememberDir(k, opts, res); } catch { /* не страшно */ } return res; });
     };
   } catch { /* не вышло — окна останутся по-русски */ }
 }
@@ -175,6 +207,10 @@ const webPreferences = {
   nodeIntegration: false,
   autoplayPolicy: 'no-user-gesture-required',
 };
+
+// Невидимое окно (offscreen): с Electron 42 масштаб по умолчанию 1, раньше был масштаб главного монитора.
+// Размеры этих окон рассчитаны на старое поведение (NDI: окно W/масштаб, кадр ≈ W), поэтому масштаб задаём сами.
+const offscreenPrefs = () => ({ ...webPreferences, offscreen: { deviceScaleFactor: screen.getPrimaryDisplay().scaleFactor || 1 } });
 
 /* ---------- Клавиатура не должна «отваливаться» ----------
    Windows + Electron: после системного окна (выбор цвета, файла, вопрос), после заставки или закрытого окна
@@ -904,7 +940,7 @@ function openScreenWin({ key, s, o }) {
     const sf = screen.getPrimaryDisplay().scaleFactor || 1;
     const cw = Math.ceil(W / sf);
     const ch = Math.ceil(H / sf);
-    win = new BrowserWindow({ width: cw, height: ch, show: false, frame: false, useContentSize: true, transparent: alpha, backgroundColor: alpha ? '#00000000' : '#000000', webPreferences: { ...webPreferences, offscreen: true } });
+    win = new BrowserWindow({ width: cw, height: ch, show: false, frame: false, useContentSize: true, transparent: alpha, backgroundColor: alpha ? '#00000000' : '#000000', webPreferences: offscreenPrefs() });
     win.setContentSize(cw, ch);
     win.webContents.setAudioMuted(true);
     win.webContents.setFrameRate(fps);
@@ -1790,7 +1826,7 @@ app.whenReady().then(() => {
     { id: 'bookmarks', ls: ['cp.bookmarks'] },
     { id: 'settings' },
     { id: 'layout', set: ['sizes', 'asideOrder', 'prevH', 'prevScreen', 'bmOpen', 'bmDock', 'bmSizeV', 'bmSizeH', 'lyFold', 'tmFold', 'sideFold', 'contentFold', 'poolOpen', 'poolH', 'poolSrc', 'scaleBible', 'scaleScreen'], ls: ['cp.themeEditor', 'cp.zoomPts', 'cp.animPts', 'cp.session'] },
-    { id: 'look', set: ['uiTheme', 'uiColors', 'uiGlow', 'uiGlass', 'uiRadius', 'uiAlpha', 'uiFont', 'uiCaps'], ls: ['cp.look'] },
+    { id: 'look', set: ['uiTheme', 'uiColors', 'uiGlow', 'uiGlass', 'uiRadius', 'uiAlpha', 'uiFont', 'uiCaps', 'uiCorner'], ls: ['cp.look'] },
     { id: 'keys', set: ['keys'] },
     { id: 'presets', ls: ['cp.presets'] },
     { id: 'ink', ls: ['cp.ink'] },
@@ -2180,14 +2216,15 @@ app.whenReady().then(() => {
 
   let slideClip = null; // { slides, text }
 
-  ipcMain.handle('clip:set', (_e, { slides, text }) => {
+  // Electron 44+: clipboard.readText/writeText возвращают Promise (await работает и со старым синхронным видом)
+  ipcMain.handle('clip:set', async (_e, { slides, text }) => {
     const t = String(text || '').trim() || '[слайды ' + APP_NAME + ']';
     slideClip = { slides, text: t };
-    clipboard.writeText(t);
+    await clipboard.writeText(t);
   });
 
-  ipcMain.handle('clip:get', () => {
-    const text = clipboard.readText();
+  ipcMain.handle('clip:get', async () => {
+    const text = String((await clipboard.readText()) || '');
     if (slideClip && text === slideClip.text) return { slides: slideClip.slides, text };
     return { slides: null, text };
   });
@@ -2776,14 +2813,16 @@ app.whenReady().then(() => {
           team.libSaved(data);
           return r;
         },
-        send: (who, m) => { if (who === 'B') wp.toPeer('lib:remote', m); else controlSend0('lib:remote', m); },
+        send: (who, m) => { if (who.startsWith('B')) wp.toPeer('lib:remote', m, who.slice(1)); else controlSend0('lib:remote', m); },
       });
       // Окно A перед подключением сохранило всё на диск (wp:flush) — оно знает то же, что файл. Без этого правки B
       // не доходили до окна A, пока оно само что-нибудь не сохранит (libmerge рассылает только известным окнам)
       libShared.reset('A');
     } catch (e) { console.warn('Удалённый режим: библиотека не прочитана:', e.message); libShared = null; }
   };
-  const libWho = (e) => (e && e.remote ? 'B' : 'A');
+  // Кто сохраняет: окно A или одно из управляющих (у каждого — свой сеанс: ноутбук и планшет сразу)
+  const libWho = (e) => (e && e.remote ? 'B' + (e.peer || '') : 'A');
+  libPeerGone = (sid) => { if (libShared) libShared.drop('B' + sid); };
 
   ipcMain.handle('lib:load', (e) => {
     if (libShared) libShared.reset(libWho(e));
@@ -3225,6 +3264,7 @@ const devName = () => String(wpSaved().name || '').trim() || os.hostname();
 let wpFlushWait = null;
 let libShared = null;          // libmerge.js, пока компьютер B управляет этим вместе с окном A
 let libSharedSet = () => {};   // (lib:load …) — задаётся рядом с обработчиками библиотеки
+let libPeerGone = () => {};     // одно из управляющих устройств ушло насовсем — его доля в сведении не нужна
 /* ---------- R5: «Смотреть без управления» — экран компьютера A в обычном окне на B ----------
    output.html, как у окна вывода, но в своей сессии: её file:// берётся у A (workplace.js: watchFile), окно
    оператора B этого не касается. Звук выключен. Закрыли окно — перестали смотреть */
@@ -3272,7 +3312,7 @@ function wpSetup() {
     notify: (st) => controlSend0('wp:state', st),
     toControl: (ch, d) => controlSend0(ch, d),
     // Вызовы с B выполняются так, будто их сделало окно оператора A (pool:watch шлёт ему события — дойдут до B)
-    event: () => (control && !control.isDestroyed() ? { sender: control.webContents, senderFrame: control.webContents.mainFrame, remote: true } : { sender: null, remote: true }),
+    event: (peer) => (control && !control.isDestroyed() ? { sender: control.webContents, senderFrame: control.webContents.mainFrame, remote: true, peer } : { sender: null, remote: true, peer }),
     // Перехват: окно A — всё несохранённое на диск (renderer: wpui.js → profFlush), не дольше 20 с
     flush: () => new Promise((ok) => {
       if (!isOp()) { ok(null); return; }
@@ -3282,6 +3322,7 @@ function wpSetup() {
     }),
     // B подключился / ушёл насовсем: правки библиотеки двух окон — через libmerge.js
     peer: (on) => libSharedSet(on),
+    peerGone: (sid) => libPeerGone(sid),
     // B сменил показ — окну A (оно продолжает с того же места и видит, что на экране)
     live: (s) => controlSend0('wp:live', s),
     // B нажал в проигрывателе — исполняет окно A (музыка звучит в зале)
@@ -3514,7 +3555,7 @@ function rmThumbSize() {
 function rmThumbOpen() {
   if (rmThumbWin && !rmThumbWin.isDestroyed()) return Promise.resolve(rmThumbWin);
   const sz = rmThumbSize();
-  rmThumbWin = new BrowserWindow({ ...sz, show: false, frame: false, useContentSize: true, webPreferences: { ...webPreferences, offscreen: true } });
+  rmThumbWin = new BrowserWindow({ ...sz, show: false, frame: false, useContentSize: true, webPreferences: offscreenPrefs() });
   rmThumbWin.webContents.setAudioMuted(true);
   rmThumbWin.webContents.setFrameRate(10);
   rmThumbWin.webContents.on('paint', (_e, _d, img) => { rmThumbFrame = img; });
@@ -3568,7 +3609,7 @@ function rmMirrorOpen(big) {
   }
   const { W, H } = rmState.size;
   rmMirrorW = want;
-  rmMirror = new BrowserWindow({ width: want, height: Math.round((want * H) / W) || Math.round(want * 9 / 16), show: false, frame: false, useContentSize: true, webPreferences: { ...webPreferences, offscreen: true } });
+  rmMirror = new BrowserWindow({ width: want, height: Math.round((want * H) / W) || Math.round(want * 9 / 16), show: false, frame: false, useContentSize: true, webPreferences: offscreenPrefs() });
   rmMirror.webContents.setAudioMuted(true);
   rmMirror.webContents.setFrameRate(big ? 8 : 4);
   rmMirror.webContents.on('paint', (_e, _d, img) => { rmMirrorFrame = img; });
@@ -3693,7 +3734,7 @@ function opMirror(sid) {
   if (open.length >= 3) opMirrorClose(open.sort((a, b) => a.used - b.used)[0]);
   const { W, H } = opScreenSize(sid);
   const w = 960;
-  m.win = new BrowserWindow({ width: w, height: Math.round((w * H) / W) || 540, show: false, frame: false, useContentSize: true, webPreferences: { ...webPreferences, offscreen: true } });
+  m.win = new BrowserWindow({ width: w, height: Math.round((w * H) / W) || 540, show: false, frame: false, useContentSize: true, webPreferences: offscreenPrefs() });
   m.win.webContents.setAudioMuted(true);
   m.win.webContents.setFrameRate(10);
   m.win.webContents.on('paint', (_e, _d, img) => opPaint(m, img));

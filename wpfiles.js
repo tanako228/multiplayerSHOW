@@ -220,8 +220,8 @@ function uploadServe(o) {
     const end = (code, text, file) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', ...(file ? { 'X-Path': encodeURIComponent(file) } : {}) }); res.end(text || ''); return true; };
     if (req.method !== 'PUT' || (req.headers.origin && !(o.originOk && o.originOk(req)))) return end(403);
     const m = /^\/wpu\/([0-9a-f]{32})\/([0-9a-f]{10})\/([A-Za-z0-9_-]+)$/.exec(u.pathname);
-    const key = o.key();
-    if (!m || !key || m[1] !== key) return end(403);
+    const keys = [].concat(o.key() || []).filter(Boolean); // у каждого управляющего свой ключ
+    if (!m || !keys.includes(m[1])) return end(403);
     let name;
     try { name = cleanName(unb64(m[3])); } catch { return end(400); }
     const dir = path.join(o.dir(), m[2]);

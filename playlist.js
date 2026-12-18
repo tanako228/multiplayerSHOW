@@ -404,7 +404,10 @@ function setView(kind, id) {
   // В «Библии» остаёмся: плейлист выбирается там же, куда добавлять стихи
   if (!listsTab()) setTab('service');
   // Лента (рабочее содержимое) не меняется — только «Содержание»; пусто в ленте — откроется этот список
-  if (!work || !findView(work)) { work = { kind, id }; openKey = null; }
+  // Лента осталась прежней — её не пересобираем (иначе рабочее поле моргает без всякой причины)
+  if (work && findView(work)) { renderSide(); return; }
+  work = { kind, id };
+  openKey = null;
   renderService();
 }
 
@@ -658,11 +661,15 @@ function renderSide() {
   // Колонка спрятана — точки в начале верхней строки (в «Библии» — слева от переводов), иначе — наверху колонки
   const slot = !rail ? col : tab === 'bible' ? $('bibleDots') : $('svcDots');
   if ($('sideTiles').parentNode !== slot) slot.prepend($('sideTiles'));
+  if (rail) dotsRowFit();
   // Подписи у точек — только во всплывающей подсказке
   const open = v ? v.name : '';
   $('tileSide').title = 'Развернуть плейлисты и библиотеки' + (open ? ` (открыто: ${open})` : '');
   $('tileContent').title = 'Развернуть содержание' + (v ? ` (${v.name}: ${viewEntries().length} шт.)` : '');
   keepSideScroll(sideScroll);
+  // «＋ в плейлист» в ленте — подсказка с именем плейлиста, который сейчас открыт слева
+  const pl = curPl();
+  document.querySelectorAll('#svcFeed .add-pl').forEach((b) => { b.title = pl ? `Добавить в плейлист «${pl.name}»` : ''; });
   updatePlaylistLive();
 }
 
@@ -1108,8 +1115,10 @@ function renderFeed() {
     // Слайды переключаются сами (item.auto) — кнопка-подпись, щелчок — настройки
     if (item.auto && item.auto.sec > 0) btn(`${fmtSec(item.auto.sec)}${item.auto.loop ? ' ↻' : ''}`, `Автосмена: слайды переключаются сами каждые ${fmtSec(item.auto.sec)}${item.auto.loop ? ', по кругу' : ''} — щелчок, чтобы настроить`, () => openFx('item', [item])).classList.add('auto-chip');
     if (!isPl) {
-      const pl = curPl();
-      if (pl) btn('＋ в плейлист', `Добавить в плейлист «${pl.name}»`, () => { pl.entries.push({ eid: newId(), item: item.id }); saveLib(); renderSide(); });
+      // Плейлист берётся в момент щелчка: слева могли открыть другой, а лента не перерисовывалась
+      if (curPl()) {
+        btn('＋ в плейлист', `Добавить в плейлист «${curPl().name}»`, () => { const pl = curPl(); if (!pl) return; pl.entries.push({ eid: newId(), item: item.id }); saveLib(); renderSide(); }).classList.add('add-pl');
+      }
     }
     head.addEventListener('click', (e) => {
       browseWork();
@@ -1202,7 +1211,16 @@ function renderFeed() {
   });
   feed.scrollTop = keepScroll;
   fitThumbs(feed);
+  dotsRowFit();
   updatePlaylistLive();
+}
+
+// Точки свёрнутых панелей стоят слева от плашки презентации: высота их ряда — как у плашки,
+// плашка сдвигается на ширину точек, слайды остаются во всю ширину
+function dotsRowFit() {
+  const pane = $('svcPane'), h = $('svcFeed').querySelector('.svc-ihead'), t = pane.querySelector('.svc-top');
+  if (h && h.offsetHeight) pane.style.setProperty('--ihead-h', h.offsetHeight + 'px');
+  if (t && t.offsetWidth) pane.style.setProperty('--dots-w', t.offsetWidth + 6 + 'px');
 }
 
 // Подогнать размер текста в миниатюрах (после того как они попали на страницу)

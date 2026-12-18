@@ -75,7 +75,7 @@ npm start
 
 ## Для разработчиков
 
-Electron 33, чистый JavaScript/HTML/CSS без сборщика и фреймворков. Устройство программы и принятые решения описаны в [DEVELOPER-NOTES.md](DEVELOPER-NOTES.md). Проверка файла: `node --check <файл>`. Установщик собирается на GitHub (`.github/workflows/release.yml`), когда отправляется метка версии `v*`.
+Electron 45, чистый JavaScript/HTML/CSS без сборщика и фреймворков. Устройство программы и принятые решения описаны в [DEVELOPER-NOTES.md](DEVELOPER-NOTES.md). Проверка файла: `node --check <файл>`. Установщик собирается на GitHub (`.github/workflows/release.yml`), когда отправляется метка версии `v*`.
 
 ## Планы
 
