@@ -6984,4 +6984,13 @@ I18n.add({
 "Гид (F1)":["Guide (F1)", "Giid (F1)"],
 "Гид включается и выключается клавишей F1 (сменить — «Горячие клавиши»). Пока он включён, программа работает как обычно: можно нажимать кнопки и открывать окна — Гид объяснит и то, что внутри них. Esc — выключить Гид.":["The Guide is turned on and off with F1 (change it in “Hotkeys”). While it is on, the program works as usual: you can press buttons and open windows — the Guide explains what is inside them too. Esc turns the Guide off.", "Giid lülitatakse sisse ja välja klahviga F1 (muuta — „Kiirklahvid“). Kui see on sees, töötab programm nagu tavaliselt: saab vajutada nuppe ja avada aknaid — Giid selgitab ka nende sisu. Esc lülitab Giidi välja."],
 "Гид: подсказка к любому элементу под мышью":["Guide: an explanation of any element under the mouse", "Giid: selgitus iga hiire all oleva elemendi kohta"],
+"импорт презентаций работает только в Windows и на Mac":["importing presentations works only in Windows and on Mac", "esitluste import töötab ainult Windowsis ja Macis"],
+"для импорта презентаций на Mac нужна программа Keynote (бесплатно в App Store)":["importing presentations on Mac requires Keynote (free in the App Store)", "esitluste importimiseks Macis on vaja rakendust Keynote (tasuta App Store'is)"],
+"нет разрешения управлять Keynote — Системные настройки → Конфиденциальность и безопасность → Автоматизация":["no permission to control Keynote — System Settings → Privacy & Security → Automation", "puudub luba Keynote'i juhtimiseks — Süsteemiseaded → Privaatsus ja turvalisus → Automatiseerimine"],
+"Keynote не смог открыть презентацию":["Keynote could not open the presentation", "Keynote ei suutnud esitlust avada"],
+"PDF читается только в Windows и на Mac":["PDF can be read only in Windows and on Mac", "PDF-i saab lugeda ainult Windowsis ja Macis"],
+"у этого устройства вывода звука нет регулятора громкости":["this sound output device has no volume control", "sellel heliväljundil pole helitugevuse regulaatorit"],
+"Громкость системы — только на Windows и Mac":["System volume — only on Windows and Mac", "Süsteemi helitugevus — ainult Windowsis ja Macis"],
+"Для AirPlay установите UxPlay: в Терминале brew install uxplay, затем «↻ Найти»":["For AirPlay install UxPlay: in Terminal run brew install uxplay, then “↻ Find”", "AirPlay jaoks paigalda UxPlay: Terminalis brew install uxplay, siis „↻ Otsi“"],
+"выключите «Приёмник AirPlay» Mac: Системные настройки → Основные → AirDrop и Handoff":["turn off the Mac’s “AirPlay Receiver”: System Settings → General → AirDrop & Handoff", "lülita välja Maci „AirPlay vastuvõtja“: Süsteemiseaded → Üldine → AirDrop ja Handoff"],
 });

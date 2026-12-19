@@ -29,13 +29,14 @@ async function findCast(again) {
     {
       type: 'cast', id: 'airplay', label: 'AirPlay — iPhone, iPad, Mac',
       kind: !a.found ? 'Не установлен UxPlay' : a.error ? 'Ошибка: ' + a.error : a.ready ? `Показывает: ${a.name || 'устройство Apple'}` : `Ждём: «Повтор экрана» → ${st.name}`,
-      noAdd: a.found ? '' : 'Для AirPlay положите UxPlay (uxplay.exe) в папку программы → uxplay\\ и установите Bonjour от Apple, затем «↻ Найти»',
+      noAdd: a.found ? '' : st.mac ? 'Для AirPlay установите UxPlay: в Терминале brew install uxplay, затем «↻ Найти»'
+        : 'Для AirPlay положите UxPlay (uxplay.exe) в папку программы → uxplay\\ и установите Bonjour от Apple, затем «↻ Найти»',
     },
-    {
+    ...st.mac ? [] : [{
       type: 'cast', id: 'miracast', label: 'Miracast — Android, Windows (Win+K)',
       kind: !m.found ? 'Не включён «Беспроводной дисплей» Windows' : m.ready ? 'Показывает экран' : 'Ждём: «Трансляция»/Smart View → имя этого компьютера',
       noAdd: m.found ? '' : 'Включите в Windows: Параметры → Система → Дополнительные компоненты → «Беспроводной дисплей», затем Параметры → Система → «Проецирование на этот компьютер» → «Доступно везде», и «↻ Найти»',
-    },
+    }],
   ];
 }
 

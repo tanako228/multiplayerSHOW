@@ -197,8 +197,18 @@ function listDir(dir) {
   if (out.entries.length > 5000) out.entries.length = 5000;
   return out;
 }
-// Диски (Windows) — для левой колонки окна обзора
+// Диски (Windows; на Mac — / и подключённые тома из /Volumes) — для левой колонки окна обзора
 function drives() {
+  if (process.platform === 'darwin') {
+    const out = ['/'];
+    try {
+      for (const v of fs.readdirSync('/Volumes')) {
+        const d = path.join('/Volumes', v);
+        try { if (fs.realpathSync(d) !== '/') out.push(d + '/'); } catch { /* том отключили */ }
+      }
+    } catch { /* нет /Volumes */ }
+    return out;
+  }
   if (process.platform !== 'win32') return ['/'];
   const out = [];
   for (let c = 67; c <= 90; c++) { const d = String.fromCharCode(c) + ':\\'; try { fs.accessSync(d); out.push(d); } catch { /* нет диска */ } }

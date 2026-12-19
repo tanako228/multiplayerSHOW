@@ -18,3 +18,8 @@ HANDOFF.md
 подключить-github.cmd
 Тема Индустриал.json
 Тема Индустриал Liquid glass.json
+
+# сборка для Mac: скрипты — в GitHub, скачанное и готовые архивы — нет
+mac/cache/
+mac/out/
+mac/winbuild/

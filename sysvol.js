@@ -1,5 +1,5 @@
 'use strict';
-/* ---------- Громкость системы (Windows): общий регулятор звука компьютера ----------
+/* ---------- Громкость системы (Windows; на Mac — AppleScript в macsys.js): общий регулятор звука компьютера ----------
    Для кнопок громкости планшета («MP Планшет») и пульта: меняет громкость устройства вывода по умолчанию,
    как ползунок в трее Windows. Без своих модулей: один фоновый PowerShell с Core Audio (IAudioEndpointVolume),
    запускается при первом обращении и держится, пока программа работает. Команды — по строке:
@@ -102,7 +102,8 @@ function line(cmd) {
 
 /** Команда звуку Windows по очереди; ответ — { v: 0..100, mute } или исключение с понятным текстом */
 function run(cmd) {
-  if (process.platform !== 'win32') return Promise.reject(new Error('Громкость системы — только на Windows'));
+  if (process.platform === 'darwin') return runMac(cmd);
+  if (process.platform !== 'win32') return Promise.reject(new Error('Громкость системы — только на Windows и Mac'));
   const r = chain.then(() => line(cmd));
   chain = r.catch(() => {});
   return r.then((s) => {
@@ -110,6 +111,22 @@ function run(cmd) {
     if (!m) throw new Error(String(s).replace(/^err\s*/, '') || 'Звук компьютера недоступен');
     return { v: Number(m[1]), mute: m[2] === '1' };
   });
+}
+
+// Mac: те же команды через AppleScript (macsys.js), по очереди
+function runMac(cmd) {
+  const { volume } = require('./macsys');
+  const r = chain.then(async () => {
+    const [c, a] = cmd.split(' ');
+    if (c === 'g' || c === 'm') return volume(c);
+    if (c === 's') return volume('s', Number(a));
+    const n = Number(a); // d: шаг, громкость кратна шагу; громче — и звук включается
+    const cur = await volume('g');
+    const nv = Math.max(0, Math.min(100, n ? Math.round((cur.v + n) / Math.abs(n)) * Math.abs(n) : cur.v));
+    return volume(n > 0 ? 's' : 'v', nv);
+  });
+  chain = r.catch(() => {});
+  return r;
 }
 
 const num = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(x) || 0)));

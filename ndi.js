@@ -1,5 +1,5 @@
 /* ===== NDI: поиск и приём картинки и звука (главный процесс) =====
-   Работает через библиотеку NDI Runtime (ставится вместе с бесплатными NDI Tools) и koffi — без сборки.
+   Работает через библиотеку NDI Runtime (ставится вместе с бесплатными NDI Tools; на Mac — libndi.dylib) и koffi — без сборки.
    Библиотеки нет — available() = false, остаётся поиск имён по mDNS в main.js.
    Кадры уходят в окна по IPC: 'ndi:video' { key, w, h, stride, alpha, data }, 'ndi:audio' { key, rate, ch, n, data };
    окно отвечает 'ndi:ack' — пока не ответило, новые кадры ему не шлём (берёт только свежие). */
@@ -15,6 +15,7 @@ const FCC_RGBA = fourcc('RGBA') >>> 0;
 const FCC_RGBX = fourcc('RGBX') >>> 0;
 
 function dllPath() {
+  if (process.platform === 'darwin') return dylibPath();
   const pf = process.env.ProgramFiles || 'C:\\Program Files';
   const dirs = [
     process.env.NDI_RUNTIME_DIR_V6, process.env.NDI_RUNTIME_DIR_V5,
@@ -26,6 +27,36 @@ function dllPath() {
     const f = path.join(d, 'Processing.NDI.Lib.x64.dll');
     if (fs.existsSync(f)) return f;
   }
+  return null;
+}
+
+/* Mac: libndi.dylib ставят NDI Tools / NDI SDK; ещё она лежит внутри программ NDI (Video Monitor, Scan Converter…).
+   Можно положить и самому: ~/Library/Application Support/MP Show/ndi/libndi.dylib */
+function dylibPath() {
+  const home = require('os').homedir();
+  const isFile = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
+  const dirs = [
+    process.env.NDI_RUNTIME_DIR_V6, process.env.NDI_RUNTIME_DIR_V5,
+    path.join(home, 'Library', 'Application Support', 'MP Show', 'ndi'),
+    '/usr/local/lib', '/opt/homebrew/lib',
+    '/Library/NDI SDK for Apple/lib/macOS', '/Library/NDI SDK for macOS/lib/macOS', '/Library/NDI 6 SDK/lib/macOS',
+    '/Library/Application Support/NDI', '/Library/Application Support/NewTek/NDI',
+  ];
+  for (const d of dirs) {
+    if (!d) continue;
+    for (const n of ['libndi.dylib', 'libndi.6.dylib', 'libndi.5.dylib', 'libndi_advanced.dylib']) if (isFile(path.join(d, n))) return path.join(d, n);
+  }
+  // Программы NDI Tools несут библиотеку с собой
+  try {
+    for (const a of fs.readdirSync('/Applications')) {
+      if (!/ndi/i.test(a) || !a.endsWith('.app')) continue;
+      const fw = path.join('/Applications', a, 'Contents', 'Frameworks');
+      let list = [];
+      try { list = fs.readdirSync(fw); } catch { continue; }
+      const f = list.find((n) => /^libndi(\.\d+)?\.dylib$/.test(n)) || list.find((n) => /^libndi.*\.dylib$/.test(n));
+      if (f) return path.join(fw, f);
+    }
+  } catch { /* нет папки */ }
   return null;
 }
 
@@ -62,7 +93,8 @@ function load() {
       capture: lib.func('int NDIlib_recv_capture_v2(void*, void*, void*, void*, uint32_t)'),
       freeVideo: lib.func('void NDIlib_recv_free_video_v2(void*, void*)'),
       freeAudio: lib.func('void NDIlib_recv_free_audio_v2(void*, void*)'),
-      memcpy: koffi.load('kernel32.dll').func('void RtlMoveMemory(void*, void*, size_t)'),
+      memcpy: process.platform === 'win32' ? koffi.load('kernel32.dll').func('void RtlMoveMemory(void*, void*, size_t)')
+        : koffi.load('/usr/lib/libSystem.B.dylib').func('void* memcpy(void*, void*, size_t)'),
       // Отправка (NDI-выход экрана)
       sendCreate: lib.func('void* NDIlib_send_create(const NDIlib_send_create_t*)'),
       sendDestroy: lib.func('void NDIlib_send_destroy(void*)'),

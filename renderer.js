@@ -3487,7 +3487,8 @@ const KEY_NAMES = {
   BracketLeft: '[', BracketRight: ']', Backspace: 'Backspace', Delete: 'Delete', Tab: 'Tab', Home: 'Home', End: 'End', Insert: 'Insert',
 };
 function prettyCombo(c) {
-  return c.split('+').map((p) => KEY_NAMES[p] || p.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ')).join(' + ');
+  const t = c.split('+').map((p) => KEY_NAMES[p] || p.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ')).join(' + ');
+  return typeof MacKeys !== 'undefined' ? MacKeys.label(t) : t; // Mac: «Ctrl + Shift + Z» → «⇧⌘Z»
 }
 
 let keyWait = null; // { id, slot } — ждём новое сочетание в настройках

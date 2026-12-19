@@ -1,5 +1,6 @@
 /* ===== Приём экрана с телефона и компьютера (главный процесс) =====
    AirPlay (iPhone, iPad, Mac): бесплатный приёмник UxPlay (uxplay.exe) под именем «MP SHOW»; ему нужна служба Bonjour от Apple.
+   На Mac UxPlay ставится через Homebrew (brew install uxplay), Bonjour уже есть в системе.
    Miracast (Android, Windows — Win+K): встроенное приложение Windows «Беспроводной дисплей» (Параметры → Система →
    Проецирование на этот компьютер), в списке телефона — имя компьютера.
    Картинку оба показывают в своём окне — его и берём как источник (окно экрана, desktopCapturer).
@@ -27,6 +28,12 @@ const wins = { airplay: null, miracast: null }; // id окна-источник�
 
 function findUxplay() {
   if (uxPath !== undefined) return uxPath;
+  if (process.platform === 'darwin') { // Mac: brew install uxplay; Bonjour в macOS уже есть
+    const list = ['/opt/homebrew/bin/uxplay', '/usr/local/bin/uxplay', '/opt/local/bin/uxplay',
+      ...(process.env.PATH || '').split(':').filter(Boolean).map((d) => path.join(d, 'uxplay'))];
+    uxPath = list.find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || null;
+    return uxPath;
+  }
   const pf = process.env.ProgramFiles || 'C:\\Program Files';
   const here = path.dirname(process.execPath);
   const list = [
@@ -65,7 +72,9 @@ function startAirplay() {
   uxErr = '';
   // -n имя, -nh без «@компьютер», -vs окно Direct3D 11; звук — в то же окно Windows (по умолчанию)
   try {
-    ux = spawn(uxPath, ['-n', CAST_NAME, '-nh', '-vs', 'd3d11videosink'], { cwd: path.dirname(uxPath), windowsHide: true });
+    // Mac: окно GStreamer по умолчанию (OpenGL), звук — в выход по умолчанию
+    const args = process.platform === 'darwin' ? ['-n', CAST_NAME, '-nh'] : ['-n', CAST_NAME, '-nh', '-vs', 'd3d11videosink'];
+    ux = spawn(uxPath, args, { cwd: path.dirname(uxPath), windowsHide: true });
   } catch (err) { uxErr = String(err.message || err); ux = null; return; }
   let tail = '';
   const onText = (buf) => {
@@ -80,7 +89,11 @@ function startAirplay() {
   ux.on('exit', (code) => {
     ux = null;
     if (air.on) airplayOff();
-    if (code && !uxErr) uxErr = /bonjour|dns_sd|mdns/i.test(tail) ? 'нет службы Bonjour' : `UxPlay остановился (код ${code})`;
+    if (code && !uxErr) {
+      uxErr = /bonjour|dns_sd|mdns/i.test(tail) ? 'нет службы Bonjour' : `UxPlay остановился (код ${code})`;
+      // Mac сам бывает приёмником AirPlay и занимает его порты
+      if (process.platform === 'darwin' && /address already in use|bind|port/i.test(tail)) uxErr = 'выключите «Приёмник AirPlay» Mac: Системные настройки → Основные → AirDrop и Handoff';
+    }
     sendAll({ kind: 'airplay', state: true });
   });
 }
@@ -109,6 +122,7 @@ function airplayOff() {
 
 // Есть ли приложение (ставится как «Дополнительный компонент» Windows) — ищем в меню «Пуск»
 function findMiracast() {
+  if (process.platform !== 'win32') { mira.appId = null; return Promise.resolve(null); } // Miracast — только в Windows
   return new Promise((done) => {
     const ps = 'Get-StartApps | Where-Object { $_.Name -match \'Беспроводной дисплей|Wireless Display|^Подключить$|^Connect$\' } | Select-Object -First 1 -ExpandProperty AppID';
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + ps],
@@ -154,6 +168,7 @@ async function watch() {
 function state() {
   return {
     name: CAST_NAME,
+    mac: process.platform === 'darwin',
     airplay: { found: !!findUxplay(), running: !!ux, error: uxErr, on: air.on, name: air.name, ready: !!wins.airplay },
     miracast: { found: !!mira.appId, on: mira.on, ready: !!wins.miracast },
   };

@@ -13,6 +13,11 @@ const I18n = (() => {
   const ATTRS = ['title', 'placeholder', 'aria-label', 'label'];
   const SKIP_TEXT = 'script,style,textarea,svg,.layer,[contenteditable=""],[contenteditable="true"],[data-noi18n]';
   const SKIP_ATTR = '.layer,[data-noi18n]';
+  // Mac (mackeys.js): подписи клавиш «Ctrl+Z» → «⌘Z» — и в русском интерфейсе тоже
+  const MAC = typeof MacKeys !== 'undefined' && MacKeys.on;
+  const lab = MAC ? MacKeys.label : (x) => x;
+  const KEYW = /\b(Ctrl|Alt)\b/;
+  const worth = (x) => CYR.test(x) || (MAC && KEYW.test(x)); // есть что менять на экране
   let lang = 'ru';
   try { lang = localStorage.getItem('cp.lang') || 'ru'; } catch { /* нет хранилища */ }
   if (lang !== 'ru' && !(lang in IDX)) lang = 'ru';
@@ -168,9 +173,10 @@ const I18n = (() => {
 
   // Перевод строки на текущий язык (пробелы по краям сохраняются)
   function t(s, onlyExact) {
-    if (lang === 'ru' || s == null) return s;
+    if (s == null) return s;
+    if (lang === 'ru') return MAC ? lab(String(s)) : s;
     s = String(s);
-    if (!CYR.test(s)) return s;
+    if (!CYR.test(s)) return lab(s);
     const ck = onlyExact ? '\u0002' + s : s;
     let r = cache.get(ck);
     if (r !== undefined) return r;
@@ -182,6 +188,7 @@ const I18n = (() => {
       const trail = /\s$/.test(s) ? ' ' : '';
       r = lead + v + trail;
     }
+    r = lab(r);
     cache.set(ck, r);
     return r;
   }
@@ -201,11 +208,11 @@ const I18n = (() => {
     const w = wrote.get(n);
     let ru;
     if (w !== undefined && w === cur) { if (!force) return; ru = orig.get(n); } else ru = cur;
-    if (ru == null || !CYR.test(ru)) { orig.delete(n); wrote.delete(n); return; }
+    if (ru == null || !worth(ru)) { orig.delete(n); wrote.delete(n); return; }
     const el = n.parentElement;
     if (!el || el.closest(SKIP_TEXT)) return;
     orig.set(n, ru);
-    const tr = lang === 'ru' ? ru : t(ru, mode(el) === 'exact');
+    const tr = lang === 'ru' ? lab(ru) : t(ru, mode(el) === 'exact');
     wrote.set(n, tr);
     if (tr !== cur) n.data = tr;
   }
@@ -217,11 +224,11 @@ const I18n = (() => {
     let ru;
     if (w && w[a] === cur) { if (!force) return; ru = (aorig.get(el) || {})[a]; } else ru = cur;
     const o = aorig.get(el) || {};
-    if (ru == null || !CYR.test(ru)) { delete o[a]; if (w) delete w[a]; return; }
+    if (ru == null || !worth(ru)) { delete o[a]; if (w) delete w[a]; return; }
     if (el.closest(SKIP_ATTR)) return;
     o[a] = ru;
     aorig.set(el, o);
-    const tr = lang === 'ru' ? ru : t(ru, mode(el) === 'exact');
+    const tr = lang === 'ru' ? lab(ru) : t(ru, mode(el) === 'exact');
     const ww = w || {};
     ww[a] = tr;
     awrote.set(el, ww);
@@ -247,7 +254,7 @@ const I18n = (() => {
   }
 
   const mo = new MutationObserver((recs) => {
-    if (lang === 'ru') return;
+    if (lang === 'ru' && !MAC) return;
     for (const r of recs) {
       if (r.type === 'characterData') doText(r.target);
       else if (r.type === 'attributes') doAttr(r.target, r.attributeName);
@@ -274,7 +281,7 @@ const I18n = (() => {
   function start() {
     applyCss();
     if (manual) return;
-    if (lang !== 'ru') walk(document.body || document.documentElement);
+    if (lang !== 'ru' || MAC) walk(document.body || document.documentElement);
     mo.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
     bindPicker();
     tellMain();

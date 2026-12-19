@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, screen, nativeImage, clipboard, shell, desktopCapturer, powerMonitor, safeStorage, protocol, net, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, screen, nativeImage, clipboard, shell, desktopCapturer, powerMonitor, safeStorage, protocol, net, session, Menu } = require('electron');
 // Удалённый режим (workplace.js): подмена ipcMain — до первого обработчика, иначе его вызовы не уйдут на компьютер A
 const wp = require('./workplace');
 const libmerge = require('./libmerge'); // удалённый режим: правки двух окон оператора в одну библиотеку
@@ -517,11 +517,11 @@ function notify(text) {
   if (control && !control.isDestroyed()) control.webContents.send('media:status', text);
 }
 
-// Презентация -> картинки слайдов через Microsoft PowerPoint (только Windows)
+// Презентация -> картинки слайдов через Microsoft PowerPoint (Windows) или Keynote (Mac)
 function convertPresentation(file, width) {
   return new Promise((resolve, reject) => {
-    if (process.platform !== 'win32') {
-      return reject(new Error('импорт презентаций работает только в Windows'));
+    if (process.platform !== 'win32' && process.platform !== 'darwin') {
+      return reject(new Error('импорт презентаций работает только в Windows и на Mac'));
     }
     const stat = fs.statSync(file);
     const key = crypto.createHash('md5').update(file + stat.mtimeMs + stat.size + ':' + width).digest('hex');
@@ -534,6 +534,12 @@ function convertPresentation(file, width) {
     const cached = list();
     if (cached.length) return resolve(cached);
     fs.mkdirSync(outDir, { recursive: true });
+    if (process.platform === 'darwin') {
+      return require('./macsys').slidesToPng(file, outDir).then(() => resolve(list()), (e) => {
+        fs.rmSync(outDir, { recursive: true, force: true });
+        reject(e);
+      });
+    }
 
     const script = [
       "$ErrorActionPreference = 'Stop'",
@@ -569,15 +575,25 @@ function convertPresentation(file, width) {
 }
 
 /* ---------- Ноты песни (song.sheets = [{ file, name, w, h }]): фото и PDF → JPEG-листы в userData\sheets ----------
-   Имя файла — по содержимому (одинаковый лист не плодится). PDF рисует сам Windows (Windows.Data.Pdf), без сторонних программ.
+   Имя файла — по содержимому (одинаковый лист не плодится). PDF рисует сама система (Windows.Data.Pdf; на Mac — PDFKit), без сторонних программ.
    Листы уходят на телефоны группы (teamapi.js: /api/v1/sheets/…), в репозиторий — как обычные файлы программы. */
 const SHEET_MAX = 2400; // длинная сторона листа, px
 const SHEET_PAGES = 40; // больше страниц из одного PDF не берём
 const sheetDir = () => path.join(app.getPath('userData'), 'sheets');
 function pdfPages(file) {
   return new Promise((resolve, reject) => {
-    if (process.platform !== 'win32') return reject(new Error('PDF читается только в Windows'));
+    if (process.platform !== 'win32' && process.platform !== 'darwin') return reject(new Error('PDF читается только в Windows и на Mac'));
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'mps-pdf-'));
+    const done = (err, stderr) => {
+      const num = (f) => parseInt((f.match(/\d+/) || ['0'])[0], 10);
+      let list = [];
+      try { list = fs.readdirSync(out).filter((f) => /\.png$/i.test(f)).sort((a, b) => num(a) - num(b)).map((f) => fs.readFileSync(path.join(out, f))); } catch { list = []; }
+      fs.rmSync(out, { recursive: true, force: true });
+      if (list.length) return resolve(list);
+      reject(new Error(/BAD_PDF/.test(stderr || '') ? 'PDF не открылся (повреждён или защищён паролем)' : 'не получилось прочитать PDF' + (err && err.killed ? ' (слишком долго)' : '')));
+    };
+    // Mac: рисует PDFKit самого macOS
+    if (process.platform === 'darwin') return require('./macsys').pdfToPng(file, out, SHEET_MAX, SHEET_PAGES).then((r) => done(r.err, r.text));
     const script = [
       "$ErrorActionPreference = 'Stop'",
       'Add-Type -AssemblyName System.Runtime.WindowsRuntime',
@@ -608,14 +624,7 @@ function pdfPages(file) {
     const encoded = Buffer.from(script, 'utf16le').toString('base64');
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
       { env: { ...process.env, CP_FILE: file, CP_OUT: out, CP_W: String(SHEET_MAX), CP_MAX: String(SHEET_PAGES) }, windowsHide: true, timeout: 180000 },
-      (err, _so, stderr) => {
-        const num = (f) => parseInt((f.match(/\d+/) || ['0'])[0], 10);
-        let list = [];
-        try { list = fs.readdirSync(out).filter((f) => /\.png$/i.test(f)).sort((a, b) => num(a) - num(b)).map((f) => fs.readFileSync(path.join(out, f))); } catch { list = []; }
-        fs.rmSync(out, { recursive: true, force: true });
-        if (list.length) return resolve(list);
-        reject(new Error(/BAD_PDF/.test(stderr || '') ? 'PDF не открылся (повреждён или защищён паролем)' : 'не получилось прочитать PDF' + (err && err.killed ? ' (слишком долго)' : '')));
-      });
+      (err, _so, stderr) => done(err, stderr));
   });
 }
 // Картинка → лист нот (JPEG). Пустая картинка (формат не понят) — ошибка
@@ -752,6 +761,8 @@ function openOutput(displayId) {
     frame: false,
     show: false,
     skipTaskbar: true,
+    enableLargerThanScreen: true, // Mac: окно может закрыть строку меню (fullOn)
+    hasShadow: false,
     minimizable: false, // Win+D не сворачивает показ (guardWin)
     backgroundColor: '#000000',
     webPreferences,
@@ -764,7 +775,7 @@ function openOutput(displayId) {
   output.once('ready-to-show', () => {
     if (win.isDestroyed()) return;
     win.showInactive();
-    win.setFullScreen(true);
+    fullOn(win);
     guardSync();
   });
   output.webContents.on('did-finish-load', () => {
@@ -923,9 +934,9 @@ function openScreenWin({ key, s, o }) {
   if (o.kind === 'display') {
     const d = screen.getAllDisplays().find((z) => z.id === Number(o.display));
     const b = d.bounds;
-    win = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, frame: false, show: false, skipTaskbar: true, minimizable: false, backgroundColor: '#000000', webPreferences });
+    win = new BrowserWindow({ x: b.x, y: b.y, width: b.width, height: b.height, frame: false, show: false, skipTaskbar: true, minimizable: false, enableLargerThanScreen: true, hasShadow: false, backgroundColor: '#000000', webPreferences });
     guardWin(win, d.id); // Win+D не сворачивает показ
-    win.once('ready-to-show', () => { if (win.isDestroyed()) return; win.showInactive(); win.setFullScreen(true); guardSync(); }); // клавиатура остаётся у окна программы
+    win.once('ready-to-show', () => { if (win.isDestroyed()) return; win.showInactive(); fullOn(win); guardSync(); }); // клавиатура остаётся у окна программы
   } else if (o.kind === 'ndi') {
     // NDI-выход: невидимое окно рисует экран в своём разрешении, кадры уходят в сеть (ndi.js)
     const W = Math.max(16, Math.min(7680, Number(s.w) || 1920));
@@ -1035,7 +1046,7 @@ function saverShow(test) {
   const b = d.bounds;
   saverWin = new BrowserWindow({
     x: b.x, y: b.y, width: b.width, height: b.height, frame: false, show: false, skipTaskbar: true, focusable: true,
-    backgroundColor: '#000000', webPreferences: { contextIsolation: true, nodeIntegration: false },
+    enableLargerThanScreen: true, hasShadow: false, backgroundColor: '#000000', webPreferences: { contextIsolation: true, nodeIntegration: false },
   });
   saverWin.setAlwaysOnTop(true, 'screen-saver');
   saverWin.setMenuBarVisibility(false);
@@ -1044,7 +1055,7 @@ function saverShow(test) {
   saverWin.once('ready-to-show', () => {
     if (win.isDestroyed()) return;
     win.show();
-    win.setFullScreen(true);
+    fullOn(win);
   });
   saverWin.on('closed', () => { if (saverWin === win) saverWin = null; });
   saverSince = Date.now();
@@ -1056,8 +1067,10 @@ function saverShow(test) {
 // (powerMonitor.getSystemIdleTime считает целыми секундами — выход был с задержкой до 2 с)
 let saverFast = null;
 let saverInput0 = 0; // время последнего ввода, когда заставку открыли
+// Mac: момент последнего ввода (мс), округлённый до 0,2 с, — CoreGraphics считает время без ввода с дробями
 const lastInputTick = () => {
   const api = guardApi();
+  if (api && api.idleSec) { try { return Math.round((Date.now() - api.idleSec() * 1000) / 200); } catch { return null; } }
   if (!api || !api.lastInput) return null;
   try { const p = { cbSize: 8, dwTime: 0 }; return api.lastInput(p) ? p.dwTime : null; } catch { return null; }
 };
@@ -1068,7 +1081,8 @@ function saverFastStart(test) {
   saverFast = setInterval(() => {
     if (!saverWin || saverWin.isDestroyed()) { clearInterval(saverFast); saverFast = null; return; }
     if (test && Date.now() - saverSince < 600) { saverInput0 = lastInputTick(); return; } // «Проверить»: щелчок по кнопке не в счёт
-    if (lastInputTick() !== saverInput0) saverHide();
+    const t = lastInputTick();
+    if (t !== null && (IS_MAC ? Math.abs(t - saverInput0) > 1 : t !== saverInput0)) saverHide();
   }, 50);
 }
 
@@ -1112,6 +1126,7 @@ let user32 = null; // ClipCursor/GetCursorPos/SetCursorPos через koffi (к�
 function guardApi() {
   if (user32 !== null) return user32;
   user32 = false;
+  if (process.platform === 'darwin') return (user32 = require('./macsys').api()); // без рамки ClipCursor — только возврат курсора
   if (process.platform !== 'win32') return user32;
   try {
     const koffi = require('koffi');
@@ -1140,6 +1155,21 @@ function guardWins() {
   return list;
 }
 
+/* Полный экран окна вывода. На Mac обычный полный экран уводит окно на отдельный рабочий стол с анимацией,
+   а «простой» прячет строку меню только на главном мониторе — на втором она остаётся поверх показа.
+   Поэтому на Mac окно просто занимает весь монитор (enableLargerThanScreen — macOS не сдвигает его под строку меню)
+   и стоит на уровне заставки, выше строки меню и Dock */
+const IS_MAC = process.platform === 'darwin';
+const MAC_LEVEL = 'screen-saver';
+const sameRect = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+function fullOn(win) {
+  if (!IS_MAC) return win.setFullScreen(true);
+  const d = screen.getDisplayMatching(win.getBounds());
+  if (!sameRect(win.getBounds(), d.bounds)) win.setBounds(d.bounds);
+  win.setAlwaysOnTop(true, MAC_LEVEL);
+}
+const isFull = (win) => (IS_MAC ? sameRect(win.getBounds(), screen.getDisplayMatching(win.getBounds()).bounds) : win.isFullScreen());
+
 const ctlDisplay = () => (control && !control.isDestroyed() ? screen.getDisplayMatching(control.getBounds()) : null);
 
 // Окно вывода на мониторе: без кнопки «свернуть»; свернулось (Win+D) — сразу назад, без фокуса
@@ -1152,7 +1182,7 @@ function guardRestore(win, displayId) {
   const ctl = ctlDisplay();
   if (ctl && ctl.id === displayId) return; // вывод на мониторе программы — пусть сворачивается
   win.showInactive();
-  if (!win.isFullScreen()) win.setFullScreen(true);
+  if (!isFull(win)) fullOn(win);
 }
 
 // Открыли/закрыли вывод, поменяли настройку — включить или выключить проверку
@@ -1168,10 +1198,11 @@ function guardTick() {
   const shows = new Set();
   for (const { win, display } of guardWins()) {
     const mine = !!ctl && ctl.id === display;
-    if (win.isAlwaysOnTop() === mine) win.setAlwaysOnTop(!mine);
+    if (win.isAlwaysOnTop() === mine) { if (mine) win.setAlwaysOnTop(false); else win.setAlwaysOnTop(true, IS_MAC ? MAC_LEVEL : 'floating'); }
     if (mine) continue;
     shows.add(display);
     guardRestore(win, display);
+    if (IS_MAC && !win.isMinimized() && !isFull(win)) fullOn(win); // macOS сдвинула окно (сменили разрешение, мониторы)
   }
   guardCursor(shows, ctl);
 }
@@ -1179,7 +1210,7 @@ function guardTick() {
 // Снять рамку и частую проверку
 function guardFree() {
   if (guardFast) { clearInterval(guardFast); guardFast = null; }
-  if (guardClipped && user32) user32.clip(null);
+  if (guardClipped && user32 && user32.clip) user32.clip(null);
   guardClipped = false;
   guardOkPos = null;
 }
@@ -1188,7 +1219,8 @@ function guardCursor(shows, ctl) {
   const api = guardCfg.cursor && shows.size && ctl ? guardApi() : null;
   if (!api) return guardFree();
   const disp = screen.getAllDisplays();
-  const phys = (d) => screen.dipToScreenRect(null, d.bounds); // в пикселях экрана — их понимают ClipCursor и SetCursorPos
+  // в пикселях экрана — их понимают ClipCursor и SetCursorPos; на Mac курсор считается в тех же точках, что и мониторы
+  const phys = (d) => (IS_MAC ? d.bounds : screen.dipToScreenRect(null, d.bounds));
   const bad = disp.filter((d) => shows.has(d.id)).map(phys);
   const ok = disp.filter((d) => !shows.has(d.id)).map(phys);
   if (!bad.length || !ok.length) return guardFree();
@@ -1202,7 +1234,8 @@ function guardCursor(shows, ctl) {
     left: Math.min(...ok.map((r) => r.x)), top: Math.min(...ok.map((r) => r.y)),
     right: Math.max(...ok.map((r) => r.x + r.width)), bottom: Math.max(...ok.map((r) => r.y + r.height)),
   };
-  const cross = bad.some((r) => r.x < box.right && r.x + r.width > box.left && r.y < box.bottom && r.y + r.height > box.top);
+  // На Mac рамки для курсора нет — всегда возвращаем курсор назад
+  const cross = !api.clip || bad.some((r) => r.x < box.right && r.x + r.width > box.left && r.y < box.bottom && r.y + r.height > box.top);
   if (!cross) {
     if (guardFast) { clearInterval(guardFast); guardFast = null; }
     const now = {};
@@ -1212,7 +1245,7 @@ function guardCursor(shows, ctl) {
     return;
   }
   // Рамкой не обойтись (экран показа между мониторами) — возвращаем курсор назад, как только он туда попал
-  if (guardClipped) { api.clip(null); guardClipped = false; }
+  if (guardClipped && api.clip) { api.clip(null); guardClipped = false; }
   if (guardFast) clearInterval(guardFast);
   guardFast = setInterval(() => {
     const q = {};
@@ -1435,6 +1468,16 @@ async function revealControl() {
 }
 
 app.whenReady().then(() => {
+  // Mac: своё меню вместо стандартного Electron — без «Перезагрузить» (⌘R), инструментов разработчика и «Закрыть окно» (⌘W),
+  // чтобы случайное нажатие не оборвало показ. «Правка» нужна: без неё ⌘C/⌘V/⌘Z не работают в полях ввода
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
+      { role: 'editMenu' },
+      { role: 'windowMenu', submenu: [{ role: 'minimize', registerAccelerator: false }, /* ⌘M в программе — «Играть / пауза» */ { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] },
+    ]));
+  }
   createControl();
   createSplash();
   setTimeout(() => { try { fixShortcuts(); } catch { /* не мешать работе */ } }, 5000);
@@ -1732,7 +1775,7 @@ app.whenReady().then(() => {
       au.on('update-not-available', () => updSend({ state: 'none' }));
       au.on('update-available', (i) => {
         updSend({ state: 'available', version: i.version, info: updInfo(i), percent: 0 });
-        if (updAuto || updWanted) updDownload();
+        if ((updAuto || updWanted) && process.platform !== 'darwin') updDownload();
       });
       au.on('download-progress', (p) => updSend({ state: 'loading', percent: Math.round(p.percent || 0) }));
       au.on('update-downloaded', (i) => {
@@ -1762,6 +1805,11 @@ app.whenReady().then(() => {
   // «Скачать и установить» — с согласия человека
   ipcMain.handle('update:download', () => {
     if (!au) return false;
+    if (process.platform === 'darwin') { // без подписи Apple Mac не даст поставить само — качаем .dmg со страницы выпуска
+      const ver = String(upd.version || '').replace(/[^0-9A-Za-z.-]/g, '');
+      shell.openExternal('https://github.com/tanako228/multiplayerSHOW/releases' + (ver ? '/tag/v' + ver : '/latest'));
+      return true;
+    }
     updWanted = true;
     if (upd.state === 'available' || (upd.state === 'error' && upd.phase === 'download')) { updDownload(); return true; }
     if (upd.state === 'loading' || upd.state === 'ready') { updSend({}); return true; }
@@ -2254,6 +2302,15 @@ app.whenReady().then(() => {
   let sysFonts = null; // список семейств — один раз за запуск
   ipcMain.handle('fonts:system', () => {
     if (sysFonts) return sysFonts;
+    if (process.platform === 'darwin') return new Promise((resolve) => {
+      execFile('/usr/sbin/system_profiler', ['SPFontsDataType', '-json'], { timeout: 90000, maxBuffer: 256 * 1024 * 1024 }, (err, out) => {
+        const set = new Set();
+        try { for (const f of JSON.parse(out).SPFontsDataType || []) for (const t of f.typefaces || []) if (t.family) set.add(String(t.family).trim()); } catch { /* нет списка */ }
+        const list = [...set].filter(Boolean).sort((a, b) => a.localeCompare(b));
+        if (list.length) sysFonts = list;
+        resolve(list);
+      });
+    });
     return new Promise((resolve) => {
       const ps = 'Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }';
       execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ' + ps],

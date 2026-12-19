@@ -243,7 +243,7 @@
     $('wbFilter').addEventListener('change', render);
     $('wbName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } });
     $('wbList').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); ok(); } else if (e.key === 'Backspace' && view && view.parent) { e.preventDefault(); load(view.parent); }
+      if (e.key === 'Enter') { e.preventDefault(); ok(); } else if ((e.key === 'Backspace' || (typeof MacKeys !== 'undefined' && MacKeys.on && e.key === 'Delete')) && view && view.parent) { /* Mac: ⌫ вне поля — «Delete» (mackeys.js) */ e.preventDefault(); load(view.parent); }
     });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();

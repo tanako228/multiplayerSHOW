@@ -1,5 +1,5 @@
 # Новая версия: при отправке метки v1.2.3 (её ставит «выпустить.cmd») GitHub сам собирает
-# установщик multiplayerSHOW-Setup-….exe и выкладывает его в Releases. Оттуда его берут
+# установщик multiplayerSHOW-Setup-….exe и выкладывает его в Releases; рядом — версия для Mac (zip для M1–M4 и Intel). Оттуда его берут
 # установка на других компьютерах и кнопка «Проверить обновления» в программе.
 name: Выпуск версии
 
@@ -23,3 +23,26 @@ jobs:
       - run: npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Версия для Mac собирается здесь же, на Windows: официальный Electron для Mac + наш app.asar (mac/build-mac.py).
+      # Без подписи Apple: на Mac её ставит «Установить.command» из архива
+      - name: Сборка для Mac
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          npx electron-builder --win --dir --publish never --config mac/asar.config.js
+          EV=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/electron/package.json')).version")
+          KV=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/koffi/package.json')).version")
+          mkdir -p mac/cache
+          cd mac/cache
+          for a in arm64 x64; do curl -sSLf -O "https://github.com/electron/electron/releases/download/v$EV/electron-v$EV-darwin-$a.zip"; done
+          curl -sSLf -O "https://github.com/electron/electron/releases/download/v$EV/SHASUMS256.txt"
+          grep -E " \*?electron-v$EV-darwin-(arm64|x64)\.zip$" SHASUMS256.txt | sha256sum -c -
+          npm pack "@koromix/koffi-darwin-arm64@$KV" "@koromix/koffi-darwin-x64@$KV"
+          cd ../..
+          python mac/build-mac.py
+      - name: Версия для Mac — в выпуск
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" mac/out/*.zip mac/out/latest-mac.yml --clobber --repo "$GITHUB_REPOSITORY"
