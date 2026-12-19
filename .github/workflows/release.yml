@@ -20,6 +20,14 @@ jobs:
           node-version: 24 # Electron 45 требует Node 22.12+
           cache: npm
       - run: npm ci
+      # Выпуск создаём заранее, один, черновиком: electron-builder грузит файлы параллельно, и каждая загрузка, не найдя
+      # выпуска, создавала свой — получалось два выпуска с одной меткой (установщик в одном, остальное в другом).
+      # Черновик программы не видят; публикуем последним шагом, когда лежат все файлы — и Windows, и Mac
+      - name: Выпуск на GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "${GITHUB_REF_NAME#v}" --notes-from-tag --draft
       - run: npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -46,3 +54,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$GITHUB_REF_NAME" mac/out/*.zip mac/out/latest-mac.yml --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Опубликовать выпуск
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
