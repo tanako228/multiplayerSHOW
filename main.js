@@ -2771,6 +2771,14 @@ app.whenReady().then(() => {
           if (kind) files.push(toItem(p, kind));
         }
       }
+      // Для сортировки медиапула: размер и когда файл появился в папке (создание; нет его — изменение)
+      await Promise.all([...dirs, ...files].map(async (x) => {
+        try {
+          const st = await fs.promises.stat(x.path);
+          x.added = Math.round(st.birthtimeMs || st.mtimeMs || 0);
+          if (!st.isDirectory()) x.size = st.size;
+        } catch {}
+      }));
       const byName = (a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true });
       return { ok: true, dirs: dirs.sort(byName), files: files.sort(byName) };
     } catch (err) {

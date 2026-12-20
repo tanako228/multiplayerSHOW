@@ -1581,19 +1581,59 @@ async function renderPool() {
   drawPoolGrid(res.ok ? '' : `Не удалось открыть: ${res.error}`);
 }
 
+/* Порядок файлов медиапула: settings.poolSort — 'new' (по умолчанию), 'name', 'size'; settings.poolSortRev — наоборот */
+const POOL_SORTS = [
+  { k: 'new', label: 'Недавно добавленные', short: 'Новые', rev: 'Старые' },
+  { k: 'name', label: 'По имени', short: 'А–Я', rev: 'Я–А' },
+  { k: 'size', label: 'По размеру', short: 'Большие', rev: 'Маленькие' },
+];
+const poolSortKey = () => (POOL_SORTS.some((s) => s.k === settings.poolSort) ? settings.poolSort : 'new');
+function poolSorted(list, isDir) {
+  const k = poolSortKey();
+  const byName = (a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true });
+  // У папок нет размера — по размеру они идут по имени
+  const cmp = k === 'new' ? (a, b) => (b.added || 0) - (a.added || 0) || byName(a, b)
+    : k === 'size' && !isDir ? (a, b) => (b.size || 0) - (a.size || 0) || byName(a, b)
+    : byName;
+  const out = [...list].sort(cmp);
+  return settings.poolSortRev ? out.reverse() : out;
+}
+function poolSortPaint() {
+  const s = POOL_SORTS.find((x) => x.k === poolSortKey());
+  $('poolSortVal').textContent = settings.poolSortRev ? s.rev : s.short;
+}
+function poolSortSet(k, rev) {
+  settings.poolSort = k;
+  settings.poolSortRev = rev;
+  saveSettings();
+  poolSortPaint();
+  drawPoolGrid('');
+}
+function poolSortMenu() {
+  const k = poolSortKey();
+  vbOpen($('poolSortBtn'), [
+    { head: 'Сортировка' },
+    ...POOL_SORTS.map((s) => ({ label: s.label, check: s.k === k, fn: () => poolSortSet(s.k, false) })),
+    '-',
+    { label: 'Обратный порядок', check: !!settings.poolSortRev, fn: () => poolSortSet(k, !settings.poolSortRev) },
+  ]);
+}
+$('poolSortBtn').addEventListener('click', poolSortMenu);
+poolSortPaint();
+
 function drawPoolGrid(msg) {
   const grid = $('poolGrid');
   grid.replaceChildren();
   if (msg) { grid.append(Object.assign(document.createElement('div'), { className: 'pool-msg', textContent: msg })); return; }
   const q = $('poolFilter').value.trim().toLowerCase();
   const match = (n) => !q || n.toLowerCase().includes(q);
-  for (const d of poolData.dirs.filter((x) => match(x.name))) {
+  for (const d of poolSorted(poolData.dirs.filter((x) => match(x.name)), true)) {
     const t = Object.assign(document.createElement('div'), { className: 'pf dir', title: d.name, tabIndex: 0 });
     t.append(Object.assign(document.createElement('div'), { className: 'pv icon', textContent: '📁' }), Object.assign(document.createElement('div'), { className: 'pn', textContent: d.name }));
     t.addEventListener('click', () => poolOpenDir(d.path));
     grid.append(t);
   }
-  for (const f of poolData.files.filter((x) => match(x.name))) {
+  for (const f of poolSorted(poolData.files.filter((x) => match(x.name)))) {
     const vis = f.type === 'image' || f.type === 'video';
     const t = Object.assign(document.createElement('div'), { className: 'pf' + (poolSel.has(f.path) ? ' sel' : ''), title: `${f.name}\n${vis ? 'Щелчок — на экран (слой «Медиа», под текстом)' : f.type === 'audio' ? 'Щелчок — включить (слой «Аудио»)' : 'Enter — в открытый список'}, правая кнопка — меню и «Предпросмотр», перетащите — в плейлист или библиотеку\nCtrl/Shift+щелчок, Ctrl+A или рамка мышью — выделить несколько и перетащить все сразу`, draggable: true, tabIndex: 0 });
     // Превью в настоящих пропорциях: высота одна, ширина — как у самого файла

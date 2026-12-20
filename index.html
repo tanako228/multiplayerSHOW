@@ -1284,8 +1284,8 @@
     #viewBar .off .vb-pick output { color: var(--muted); }
     /* Кнопка «Переход» медиапула — сразу после пути папки; поиск и × — справа */
     .pool-bar .pool-path { flex: 0 1 auto; }
-    .pool-bar #poolFilter { margin-left: auto; }
-    .pool-trbtn { flex: none; }
+    .pool-trbtn, .pool-sortbtn { flex: none; }
+    .pool-sortbtn { margin-left: auto; } /* сортировка, поиск и × — справа */
     .pool-trbtn .vb-name { font-weight: 700; letter-spacing: .04em; color: var(--live); }
     .pool-trbtn .vb-val { max-width: 230px; }
     /* Меню перехода медиапула: галочки сверху, две колонки — появление и исчезание */
@@ -3997,6 +3997,8 @@
           <span id="poolPath" class="pool-path"></span>
           <!-- Переход медиапула (vbpick.js poolTrMenu): появление и исчезание фото и видео из пула в одном меню, галочки «одинаковый эффект / время» -->
           <button id="poolTrBtn" class="vb-pick pool-trbtn" aria-haspopup="menu" title="Переход для фото, видео и источников — из медиапула, плейлистов, библиотек и Проводника: как появляются и как уходят, когда слой очищают. Свой переход у пункта или слайда важнее"><svg class="vb-ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="3" width="8" height="10" rx="1.4" fill="currentColor" opacity=".45"/><rect x="7" y="3" width="8" height="10" rx="1.4" fill="currentColor"/></svg><span class="vb-name">Переход</span><span class="vb-val" id="poolTrVal"></span><svg class="vb-caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8L5 6.3l2.5-2.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <!-- Порядок файлов (tools.js poolSortMenu): сначала новые, по имени, по размеру -->
+          <button id="poolSortBtn" class="vb-pick pool-sortbtn" aria-haspopup="menu" title="Порядок файлов: недавно добавленные, по имени или по размеру. Щелчок — изменить"><svg class="vb-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5v11M2 11l2.5 2.5L7 11" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 4h4.5M9.5 8h3.2M9.5 12h1.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span class="vb-val" id="poolSortVal"></span><svg class="vb-caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 3.8L5 6.3l2.5-2.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <input type="text" id="poolFilter" placeholder="Найти файл" autocomplete="off">
           <button id="poolClose" title="Закрыть медиапул (F8)">×</button>
         </div>
