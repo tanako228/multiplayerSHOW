@@ -1468,6 +1468,18 @@ async function revealControl() {
 }
 
 app.whenReady().then(() => {
+  // Mac: программу запустили прямо из образа .dmg или из «Загрузок» — предложить переместить в «Программы»
+  // (оттуда она обновляется сама; с образа — нет). Язык окна ещё неизвестен — по языку системы
+  if (process.platform === 'darwin' && app.isPackaged && !app.isInApplicationsFolder()) {
+    const loc = String(app.getLocale() || '').slice(0, 2);
+    const T = { ru: ['Переместить multiplayerSHOW в папку «Программы»?', 'Оттуда программа запускается как обычно и обновляется сама.', 'Переместить', 'Не сейчас'],
+      et: ['Teisaldada multiplayerSHOW kausta „Rakendused“?', 'Sealt käivitub programm tavapäraselt ja uueneb ise.', 'Teisalda', 'Mitte praegu'],
+      en: ['Move multiplayerSHOW to the Applications folder?', 'From there it starts as usual and updates itself.', 'Move', 'Not now'] }[loc === 'ru' || loc === 'et' ? loc : 'en'];
+    const r = dialog.showMessageBoxSync({ type: 'question', message: T[0], detail: T[1], buttons: [T[2], T[3]], defaultId: 0, cancelId: 1 });
+    if (r === 0) {
+      try { if (app.moveToApplicationsFolder()) return; } catch (err) { console.warn('Не удалось переместить в «Программы»:', err.message); }
+    }
+  }
   // Mac: своё меню вместо стандартного Electron — без «Перезагрузить» (⌘R), инструментов разработчика и «Закрыть окно» (⌘W),
   // чтобы случайное нажатие не оборвало показ. «Правка» нужна: без неё ⌘C/⌘V/⌘Z не работают в полях ввода
   if (process.platform === 'darwin') {
@@ -1742,8 +1754,15 @@ app.whenReady().then(() => {
        phase: check|download|install — где ошибка, manual — проверку запросил человек, info — что нового }. ---------- */
   let upd = { state: app.isPackaged ? '' : 'dev' };
   let au = null;
-  updWillInstall = () => !!(au && au.autoInstallOnAppQuit);
-  updCancel = () => { if (au) au.autoInstallOnAppQuit = false; };
+  // Mac: качаем и ставим сами (macupdate.js) — штатная установка macOS требует подписи Apple
+  const MACUPD = process.platform === 'darwin';
+  const macUpd = MACUPD ? require('./macupdate') : null;
+  let macInfo = null;      // что нашёл electron-updater (latest-mac.yml)
+  let macNew = null;       // путь к скачанной и проверенной новой .app
+  let macOnQuit = false;   // поставить при выходе
+  updWillInstall = () => (MACUPD ? !!(macNew && macOnQuit) : !!(au && au.autoInstallOnAppQuit));
+  updCancel = () => { if (au) au.autoInstallOnAppQuit = false; macOnQuit = false; };
+  if (MACUPD) app.on('will-quit', () => { if (macNew && macOnQuit) { macUpd.install(macNew, false); macNew = null; } });
   let updAuto = false;     // из настроек окна
   let updWanted = false;   // человек сам нажал «Скачать и установить»
   const updErr = (err) => String((err && err.message) || err || 'ошибка').split('\n')[0].slice(0, 300);
@@ -1764,6 +1783,13 @@ app.whenReady().then(() => {
   const updDownload = () => {
     if (!au) return;
     updSend({ state: 'loading', percent: 0, error: '' });
+    if (MACUPD) {
+      if (!macInfo) { au.checkForUpdates().catch((err) => updSend({ state: 'error', phase: 'check', error: updErr(err) })); return; }
+      macUpd.download(net, macInfo, (percent) => updSend({ state: 'loading', percent }))
+        .then((p) => { macNew = p; macOnQuit = updAuto || updWanted; updSend({ state: 'ready', version: macInfo.version, info: upd.info || updInfo(macInfo) }); })
+        .catch((err) => updSend({ state: 'error', phase: 'download', error: updErr(err) }));
+      return;
+    }
     au.downloadUpdate().catch((err) => updSend({ state: 'error', phase: 'download', error: updErr(err) }));
   };
   if (app.isPackaged) {
@@ -1774,8 +1800,10 @@ app.whenReady().then(() => {
       au.on('checking-for-update', () => updSend({ state: 'checking', error: '' }));
       au.on('update-not-available', () => updSend({ state: 'none' }));
       au.on('update-available', (i) => {
+        if (MACUPD) macInfo = i;
         updSend({ state: 'available', version: i.version, info: updInfo(i), percent: 0 });
-        if ((updAuto || updWanted) && process.platform !== 'darwin') updDownload();
+        // Mac: скачать сами можем, только если есть права на папку программы (иначе — страница выпуска по кнопке)
+        if ((updAuto || updWanted) && (!MACUPD || macUpd.canInstall())) updDownload();
       });
       au.on('download-progress', (p) => updSend({ state: 'loading', percent: Math.round(p.percent || 0) }));
       au.on('update-downloaded', (i) => {
@@ -1789,8 +1817,8 @@ app.whenReady().then(() => {
   ipcMain.handle('update:config', (_e, c) => {
     updAuto = !!(c && c.auto);
     if (au) {
-      if (upd.state === 'ready') au.autoInstallOnAppQuit = updAuto || updWanted;
-      if (updAuto && upd.state === 'available') updDownload();
+      if (upd.state === 'ready') { au.autoInstallOnAppQuit = updAuto || updWanted; macOnQuit = updAuto || updWanted; }
+      if (updAuto && upd.state === 'available' && (!MACUPD || macUpd.canInstall())) updDownload();
     }
     return true;
   });
@@ -1805,7 +1833,7 @@ app.whenReady().then(() => {
   // «Скачать и установить» — с согласия человека
   ipcMain.handle('update:download', () => {
     if (!au) return false;
-    if (process.platform === 'darwin') { // без подписи Apple Mac не даст поставить само — качаем .dmg со страницы выпуска
+    if (MACUPD && !macUpd.canInstall()) { // нет прав на папку программы (запущена с образа .dmg) — установщик со страницы выпуска
       const ver = String(upd.version || '').replace(/[^0-9A-Za-z.-]/g, '');
       shell.openExternal('https://github.com/tanako228/multiplayerSHOW/releases' + (ver ? '/tag/v' + ver : '/latest'));
       return true;
@@ -1821,6 +1849,11 @@ app.whenReady().then(() => {
     skipCloseAsk = true; // без вопроса «Вы точно хотите закрыть?»
     updSend({ phase: 'install' });
     setImmediate(() => {
+      if (MACUPD) { // Mac: заменить программу после выхода и запустить новую
+        if (macUpd.install(macNew, true)) { macNew = null; app.quit(); }
+        else { skipCloseAsk = false; updSend({ state: 'error', phase: 'install', error: 'не удалось подготовить установку' }); }
+        return;
+      }
       try { au.quitAndInstall(true, true); } // тихо поставить и снова запустить
       catch (err) { skipCloseAsk = false; updSend({ state: 'error', phase: 'install', error: updErr(err) }); }
     });
