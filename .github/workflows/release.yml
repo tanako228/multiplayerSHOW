@@ -3,7 +3,7 @@
 #   1) draft   — один черновик выпуска заранее (electron-builder грузит файлы параллельно, и каждая загрузка, не найдя
 #                выпуска, создавала свой — выходило два выпуска с одной меткой). Черновик программы не видят;
 #   2) windows — multiplayerSHOW-Setup-….exe + latest.yml;
-#   3) mac     — на машине с macOS: …-arm64.dmg (M1–M4), …-x64.dmg (Intel) — «перетащите в Программы»,
+#   3) mac     — на машине с macOS (macos-15): …-arm64.dmg (M1–M4), …-x64.dmg (Intel) — «перетащите в Программы»,
 #                …-arm64.zip / …-x64.zip + latest-mac.yml — для обновления изнутри программы (macupdate.js).
 #                Подпись своя, без Apple Developer (mac/builder.config.js);
 #   4) publish — открыть выпуск, когда Windows готова. Mac не собрался (не дали машину) — выпуск всё равно выходит
@@ -43,7 +43,7 @@ jobs:
 
   mac:
     needs: draft
-    runs-on: macos-14
+    runs-on: macos-15 # macos-14 GitHub больше не даёт: «macos-14-arm64-us-default is not supported»
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
