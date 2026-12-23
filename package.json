@@ -58,6 +58,7 @@
       "node_modules/koffi/**",
       "companion/**",
       "streamdeck/**",
+      "streamdock/**",
       "touchportal/**"
     ],
     "win": {

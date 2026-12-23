@@ -264,6 +264,7 @@ function aeTabClose() { aeStop(); }
 
 // file: { name, path, url }; src — откуда открыли: { kind: 'item', itemId, slideId } | { kind: 'music', list } | { kind: 'file' }
 async function openAudioEditor(file, src) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   if (!file || !file.path) { showNotice('У этой музыки нет файла на диске', true); return; }
   if (ae && ae.dirty && ae.path !== file.path && !(await askYes(`Открыть другой файл без сохранения? В «${ae.name}» есть несохранённые правки.`, 'Открыть без сохранения', true))) { setTab('audio'); return; }
   setTab('audio');

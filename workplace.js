@@ -47,7 +47,7 @@ const isLocal = (ch) => LOCAL.has(ch) || ch.startsWith('update:') || ch.startsWi
 // окна Проводника на A (их никто не видит), выбор папки репозитория
 const BLOCK = new Set(['profile:do', 'cloud:sync', 'cloud:signin', 'cloud:signout', 'cloud:client', 'cloud:pickDir',
   'repo:restore', 'backup:restore', 'repo:pick', 'repo:open', 'data:open', 'data:wipe', 'file:reveal', 'repo:reveal',
-  'ctl:config', 'ctl:modDir', 'ctl:plugin']); // внешние устройства настраиваются на самом компьютере A
+  'ctl:config', 'ctl:modDir', 'ctl:plugin', 'ctl:deckOpen']); // внешние устройства настраиваются на самом компьютере A
 const BLOCK_MSG = 'Недоступно при управлении другим компьютером';
 // ipcMain.on, которые B передаёт на A (остальные — свои: копия настроек, язык, перетаскивание, фокус)
 const FWD_ON = new Set(['ndi:close', 'ndi:ack']);
@@ -754,9 +754,17 @@ function cliWelcome(ws, m, a) {
   if (o.reload) o.reload(); // окно B — с данными A
 }
 
+// Знакомый компьютер не отвечает по запомненному адресу — роутер мог выдать ему другой: ищем в сети по id
+async function connect(x = {}) {
+  const r = await connectTo(x);
+  if (r.ok || !r.net || !x.id || x.code) return r;
+  const f = (await discover(1200)).find((p) => p.id === x.id);
+  if (!f || f.addr === normAddr(x.addr)) return r;
+  return connectTo({ ...x, addr: f.addr });
+}
 // «Подключиться»: адрес A и код (или ключ, если этот компьютер A уже пускал нас). Ответ — когда A передал
 // управление (окно B уже перезагружается) или ошибка
-function connect({ addr, code, id, watch } = {}) {
+function connectTo({ addr, code, id, watch } = {}) {
   if (cli.on || cli.connecting) return Promise.resolve({ ok: false, error: 'Уже подключено' });
   if (watch && wt.ws) watchStop();
   if (host.on) return Promise.resolve({ ok: false, error: 'Сначала выключите «Разрешить управление с других компьютеров» на этом компьютере' });
@@ -791,7 +799,7 @@ function connect({ addr, code, id, watch } = {}) {
           if (!cli.on || cli.ws !== w) { finish({ ok: false, error: 'Связь не установилась' }); return; }
           cliClosed(w);
         },
-        error(w, e) { if (!cli.on && wt.ws !== w) finish({ ok: false, error: /ECONNREFUSED|EHOSTUNREACH|ENOTFOUND|ETIMEDOUT/.test(String(e && e.code)) ? 'Компьютер A не найден по адресу ' + a : errText(e) }); },
+        error(w, e) { if (!cli.on && wt.ws !== w) finish({ ok: false, net: true, error: /ECONNREFUSED|EHOSTUNREACH|ENOTFOUND|ETIMEDOUT/.test(String(e && e.code)) ? 'Компьютер A не найден по адресу ' + a : errText(e) }); },
       });
     } catch (e) { finish({ ok: false, error: errText(e) }); return; }
     const tm = setTimeout(() => { try { ws.terminate(); } catch { /* уже */ } finish({ ok: false, error: 'Компьютер A не ответил' }); }, 45000);

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MP Кнопки">
+  <meta name="theme-color" content="#101318">
+  <title>MP Кнопки</title>
+  <link rel="icon" href="lib/icon-256.png">
+  <link rel="apple-touch-icon" href="lib/icon-256.png">
+  <link rel="stylesheet" href="deck.css">
+</head>
+<body>
+  <div id="app" hidden>
+    <header id="bar">
+      <span id="dot" role="status"></span>
+      <nav id="tabs"></nav>
+      <button id="bEdit" class="ib"></button>
+      <button id="bFull" class="ib"></button>
+    </header>
+    <div id="editBar" hidden></div>
+    <main id="grid"></main>
+  </div>
+  <form id="login" hidden>
+    <div class="card">
+      <img src="lib/icon-256.png" width="72" height="72" alt="">
+      <h1 id="lgH"></h1>
+      <p id="lgP"></p>
+      <label><span id="lgL"></span><input id="lgKey" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <p id="lgErr" class="err" role="alert"></p>
+      <button id="lgGo" class="primary"></button>
+    </div>
+  </form>
+  <div id="sheet" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <script src="lang.js"></script>
+  <script src="lib/icons.js"></script>
+  <script src="lib/iconlib.js"></script>
+  <script src="deck.js"></script>
+</body>
+</html>

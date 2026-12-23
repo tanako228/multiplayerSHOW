@@ -65,8 +65,9 @@ const tplIdFor = (kind, item) => (item && item.tpl) || (lib && lib.tplFor && lib
 const kindOfItem = (item) => ({ deck: 'media', media: 'media' })[item.kind] || item.kind || 'mixed';
 
 // meta — данные для полей шаблона темы (название, CCLI, номер песни)
-const contentOf = (item, slide) => Slides.content(slide, styleFor(Slides.themeKind(slide), item, slide),
-  { fit: settings.fit, sound: settings.videoSound, loop: settings.videoLoop, meta: { title: item.name, ccli: item.song && item.song.ccli, number: item.song && item.song.number, tm: tmMapOf(item) } });
+// sid — какой это слайд: у одинаковых слайдов (повторы припева) рисунки и анимация свои (tools.js: slideKey)
+const contentOf = (item, slide) => ({ ...Slides.content(slide, styleFor(Slides.themeKind(slide), item, slide),
+  { fit: settings.fit, sound: settings.videoSound, loop: settings.videoLoop, meta: { title: item.name, ccli: item.song && item.song.ccli, number: item.song && item.song.number, tm: tmMapOf(item) } }), sid: slide.id });
 // Таймеры, выведенные в текстовые поля этой презентации (stage.js: t.out) → { id объекта шаблона: id таймера }
 function tmMapOf(item) {
   let m = null;
@@ -320,6 +321,7 @@ async function initService() {
     saveLib();
   }
   for (const it of Object.values(lib.items)) for (const s of it.slides) if (!s.id) s.id = newId();
+  if (typeof animToSids === 'function') animToSids(); // анимация слайдов: ключи по тексту → по слайду (tools.js)
   if (!Array.isArray(lib.themes)) { lib.themes = starterThemes(); saveLib(); }
   if (!lib.themeFor) lib.themeFor = {};
   if (!findView()) lib.view = lib.playlists[0] ? { kind: 'pl', id: lib.playlists[0].id } : lib.libraries[0] ? { kind: 'lib', id: lib.libraries[0].id } : null;
@@ -398,7 +400,7 @@ function setView(kind, id) {
   lib.view = { kind, id };
   if (kind === 'pl') lib.lastPl = id;
   // Открыли список — «Содержание» всегда видно, даже пустое
-  if (settings.contentFold) { settings.contentFold = false; saveSettings(); }
+  if (foldOf('contentFold')) toggleFold('contentFold');
   selItems = [];
   saveLib();
   // В «Библии» остаёмся: плейлист выбирается там же, куда добавлять стихи
@@ -474,6 +476,7 @@ function thumbScene(content) {
 }
 function thumbContent(item, slide) {
   const content = contentOf(item, slide);
+  delete content.sid; // одинаковые слайды — одна запись в slThumbs
   if (content.style) content.style = { ...content.style, still: true };
   return content;
 }
@@ -565,12 +568,15 @@ function itemIcon(item) {
 /* ----- Левая колонка: плейлисты и библиотеки ----- */
 
 // Свернуть/развернуть панель слева в цветную точку (запоминается): 'sideFold' — списки, 'contentFold' — содержание
+// В «Эфире» свёрнутость своя (airmode.js): сначала обе панели — точками, слайдам вся ширина
+const foldOf = (key) => (typeof AirMode !== 'undefined' && AirMode.on() ? AirMode.fold(key) : !!settings[key]);
 function toggleFold(key) {
-  settings[key] = !settings[key];
+  const air = typeof AirMode !== 'undefined' && AirMode.on();
+  if (air) AirMode.setFold(key, !AirMode.fold(key)); else settings[key] = !settings[key];
   saveSettings();
   renderSide();
   // Развернули — строки выезжают по очереди (motion.js)
-  if (!settings[key] && window.UiMotion) UiMotion.cascade(key === 'sideFold' ? $('sideBox').querySelectorAll('.svc-head, .svc-row') : $('contentBox').querySelectorAll('.svc-head, .svc-row, .svc-sub'));
+  if (!foldOf(key) && window.UiMotion) UiMotion.cascade(key === 'sideFold' ? $('sideBox').querySelectorAll('.svc-head, .svc-row') : $('contentBox').querySelectorAll('.svc-head, .svc-row, .svc-sub'));
 }
 
 function renderSide() {
@@ -645,8 +651,8 @@ function renderSide() {
   renderContent();
   // Свёрнутые панели — точками в ряд: синяя «Библиотеки» слева, красная «Содержание» справа
   const v = listsTab() ? findView() : null;
-  const sideFold = !!settings.sideFold;
-  const contFold = !!settings.contentFold && !!v;
+  const sideFold = foldOf('sideFold');
+  const contFold = foldOf('contentFold') && !!v;
   $('sideBox').hidden = sideFold;
   if (contFold) $('contentBox').hidden = true;
   $('tileSide').hidden = !sideFold;
@@ -1097,7 +1103,7 @@ function renderFeed() {
     );
     if (item.kind === 'bible') head.append(brefCtl(item)); // место, перевод и ‹ › — расширить на стих
     const btn = (text, title, fn) => {
-      const b = Object.assign(document.createElement('button'), { textContent: text, title });
+      const b = Object.assign(document.createElement('button'), { className: 'air-hide', textContent: text, title }); // air-hide — в «Эфире» спрятана
       b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
       head.append(b);
       return b;
@@ -1356,7 +1362,7 @@ function keepShown(key, sid, vk = workKey()) {
   updatePlaylistLive();
   const entry = entryByKey(key, keyView(vk));
   const slide = entry && entry.item.slides.find((s) => s.id === sid);
-  if (slide && !autoT && entry.item.auto && entry.item.auto.sec > 0) autoArm(key, entry.item, slide, vk);
+  if (slide && !autoT) autoArm(key, entry.item, slide, vk);
   const el = document.querySelector(`#svcFeed .sl[data-key="${key}"][data-sid="${sid}"]`);
   if (el) el.scrollIntoView({ block: 'nearest' });
 }
@@ -1494,6 +1500,8 @@ function plJumpItem(d) {
 
 /* ----- Авто-переключение слайдов по таймеру (объявления и т. п.) -----
    item.auto = { sec, loop } — через сколько секунд следующий слайд, по кругу ли; slide.autoSec — своё время слайда.
+   Без item.auto сами переключаются только слайды, которым это включили вместе (slide.autoGrp — общий номер, autoLoop — по кругу):
+   они сменяют друг друга, остальные слайды презентации не трогаются.
    Работает, пока на экране слайд этой презентации: показали другое или очистили — останавливается.
    Ручной показ слайда начинает отсчёт заново. В отмену попадает само (lib). */
 let autoT = null; // { key, sid, vk, until, timer }
@@ -1503,14 +1511,21 @@ function autoStop() {
   autoT = null;
   autoPaint();
 }
+// Как переключается этот слайд: { list — слайды по очереди, sec, loop } или null — вручную
+function autoPlan(item, slide) {
+  const a = item.auto;
+  if (a && a.sec > 0) return item.slides.length > 1 ? { list: item.slides, sec: slide.autoSec > 0 ? slide.autoSec : a.sec, loop: a.loop } : null;
+  if (!slide.autoGrp || !(slide.autoSec > 0)) return null;
+  const list = item.slides.filter((s) => s.autoGrp === slide.autoGrp && s.autoSec > 0 && s.k !== 'audio');
+  return list.length > 1 ? { list, sec: slide.autoSec, loop: slide.autoLoop } : null;
+}
 function autoArm(key, item, slide, vk) {
   if (autoT) clearTimeout(autoT.timer);
   autoT = null;
-  const a = item.auto;
-  if (a && a.sec > 0 && item.slides.length > 1) {
-    const sec = slide.autoSec > 0 ? slide.autoSec : a.sec;
-    autoT = { key, sid: slide.id, vk, until: Date.now() + sec * 1000 };
-    autoT.timer = setTimeout(autoFire, sec * 1000);
+  const p = autoPlan(item, slide);
+  if (p) {
+    autoT = { key, sid: slide.id, vk, until: Date.now() + p.sec * 1000 };
+    autoT.timer = setTimeout(autoFire, p.sec * 1000);
   }
   autoPaint();
 }
@@ -1518,12 +1533,14 @@ const autoAlive = () => !!autoT && !!plShown && plShown.key === autoT.key && plS
 function autoFire() {
   if (!autoAlive()) { autoStop(); return; }
   const e = entryByKey(autoT.key, keyView(autoT.vk));
-  if (!e || !e.item.auto || !(e.item.auto.sec > 0)) { autoStop(); return; }
-  const list = e.item.slides;
+  const cur = e && e.item.slides.find((s) => s.id === autoT.sid);
+  const p = cur && autoPlan(e.item, cur);
+  if (!p) { autoStop(); return; }
+  const list = p.list;
   const i = list.findIndex((s) => s.id === autoT.sid);
   let j = i + 1;
   if (j >= list.length) {
-    if (!e.item.auto.loop) { autoStop(); flashStatus(`«${e.item.name}»: последний слайд — авто-переключение закончилось`); return; }
+    if (!p.loop) { autoStop(); flashStatus(`«${e.item.name}»: последний слайд — авто-переключение закончилось`); return; }
     j = 0;
   }
   const next = list[j];
@@ -1544,6 +1561,7 @@ $('autoBadge').addEventListener('click', () => { autoStop(); flashStatus('Авт
 /* ----- Окно «Переход и авто-переключение»: для презентации (kind 'item') или слайдов (kind 'slides') ----- */
 let fxFor = null; // { kind, list }
 function openFx(kind, list) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   if (!list || !list.length) return;
   fxFor = { kind, list };
   const o = list[0];
@@ -1556,11 +1574,13 @@ function openFx(kind, list) {
   const a = isItem ? o.auto : null;
   $('fxAuto').checked = isItem ? !!(a && a.sec > 0) : o.autoSec > 0;
   $('fxSec').value = isItem ? (a && a.sec) || 10 : o.autoSec || 10;
-  $('fxLoop').checked = isItem ? !a || a.loop !== false : false;
-  $('fxAutoLbl').textContent = isItem ? 'Переключать слайды сами' : 'Своё время показа этого слайда';
-  $('fxLoopRow').hidden = !isItem;
+  const group = !isItem && list.length > 1;
+  $('fxLoop').checked = isItem ? !a || a.loop !== false : !o.autoGrp || !!o.autoLoop;
+  $('fxAutoLbl').textContent = isItem ? 'Переключать слайды сами' : group ? 'Переключать эти слайды сами' : 'Своё время показа этого слайда';
+  $('fxLoopRow').hidden = !isItem && !group;
   $('fxHint').textContent = isItem
     ? 'Например, объявления: каждый слайд держится столько секунд, потом сам идёт следующий. Своё время у отдельного слайда — правой кнопкой по слайду → «Переход и время слайда…».'
+    : group ? 'Выделенные слайды одной презентации сами сменяют друг друга, как только на экране один из них. Остальные слайды — вручную.'
     : 'Время работает, когда у презентации включено «Переключать слайды сами». Переход — как этот слайд появляется на экране.';
   fxSync();
   $('fxDialog').showModal();
@@ -1573,16 +1593,25 @@ function fxSync() {
 }
 ['fxType', 'fxMs', 'fxAuto'].forEach((id) => $(id).addEventListener('input', fxSync));
 $('fxAuto').addEventListener('change', fxSync);
+// Эффекты — меню с предпросмотром (trpeek.js). Пусто: у презентации — общий переход, у слайда — как у его презентации
+TrPeek.select($('fxType'), () => Number($('fxMs').value) || settings.transMs, () => {
+  const s = fxFor && fxFor.kind !== 'item' && fxFor.list[0];
+  const it = s && Object.values(lib.items).find((x) => x.slides && x.slides.includes(s));
+  return ownTransition(it, null) || transition();
+});
 $('fxDialog').addEventListener('close', () => {
   if ($('fxDialog').returnValue !== 'ok' || !fxFor) { fxFor = null; return; }
   const type = $('fxType').value;
   const ms = Math.max(100, Number($('fxMs').value) || settings.transMs);
   const sec = Math.max(1, Math.min(3600, Math.round(Number($('fxSec').value) || 10)));
   const on = $('fxAuto').checked;
+  const slides = fxFor.kind !== 'item' && fxFor.list.length > 1;
+  const grp = newId();
   for (const o of fxFor.list) {
     if (type) o.trans = type === 'none' ? { type: 'none', ms: 0 } : { type, ms }; else delete o.trans;
     if (fxFor.kind === 'item') { if (on) o.auto = { sec, loop: $('fxLoop').checked }; else delete o.auto; }
-    else if (on) o.autoSec = sec; else delete o.autoSec;
+    else if (on) { o.autoSec = sec; if (slides) { o.autoGrp = grp; o.autoLoop = $('fxLoop').checked; } }
+    else { delete o.autoSec; delete o.autoGrp; delete o.autoLoop; }
   }
   fxFor = null;
   saveLib();
@@ -1689,6 +1718,7 @@ async function svcPaste(target) {
 }
 
 function svcDuplicate() {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const chosen = selectedSlides();
   if (!chosen.length) return;
   const newSel = [];
@@ -1716,6 +1746,7 @@ function svcDelete() {
 
 // Delete по выделенным пунктам «Содержания»: из плейлиста — убрать, из библиотеки — удалить
 function deleteSelItems() {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const v = findView();
   const keys = new Set(selectedItems().map((x) => x.key));
   if (!v || !keys.size) return false;
@@ -1818,6 +1849,7 @@ function svcKey(e) {
 let ctxMenu = null;
 function showMenu(e, items) {
   closeMenu();
+  if (typeof AirMode !== 'undefined') items = AirMode.menu(e, items); // в «Эфире» — без пунктов правки
   ctxMenu = Object.assign(document.createElement('div'), { className: 'ctx-menu' });
   for (const it of items) {
     if (it === '-') { ctxMenu.append(Object.assign(document.createElement('div'), { className: 'ctx-sep' })); continue; }
@@ -1946,6 +1978,7 @@ function slideMenu(e, key, sid) {
     { label: 'Дублировать' + many, key: 'Ctrl+D', fn: svcDuplicate },
     { label: 'В новую презентацию' + many, fn: () => toNewPres() },
     '-',
+    ...(slide.k !== 'audio' ? Looks.slideItems(entry.item, slide) : []),
     ...(['text', 'bible', 'custom'].includes(slide.k) ? [
       { label: 'Тема слайда' + many + '…', fn: () => { const ch = selectedSlides(); openThemePicker({ kind: 'slides', slides: ch, name: ch.length > 1 ? `слайды (${ch.length})` : slide.label || 'слайд' }); } },
       { label: 'Шаблон темы' + many + '…', fn: () => tplPickMenu(e, selectedSlides()) },
@@ -1980,6 +2013,7 @@ function presMenu(e, key, item, isPl) {
     ...(blockEmpty(item) ? [] : [{ label: 'Выделить все слайды', key: 'Ctrl+A', fn: () => { sel = item.slides.map((s) => ({ key, sid: s.id })); updatePlaylistLive(); } },
     { label: 'Копировать все слайды', fn: () => copySlides(item.slides).then((ok) => ok && flashStatus(`Скопировано слайдов: ${item.slides.length}`)) }]),
     '-',
+    ...(blockEmpty(item) ? [] : Looks.itemItems(item)),
     { label: 'Открыть в редакторе тем', disabled: !item.slides.some((s) => ['text', 'bible', 'custom'].includes(s.k)), fn: () => openSlideLook(item) },
     ...((() => { const a = item.slides.find((s) => s.k === 'audio' && s.path); return a ? [{ label: 'Открыть в аудиоредакторе', fn: () => openAudioEditor({ name: item.name, path: a.path, url: a.url }, { kind: 'item', itemId: item.id, slideId: a.id }) }] : []; })()),
     // Из плейлиста — перейти к песне в её библиотеке
@@ -2027,6 +2061,7 @@ function tplPickMenu(e, chosen) {
 // В какой слой вывода идут слайды пункта: «сам» (по виду: камера → Источники, фото/видео → Медиа, текст → Презентации) или вручную.
 // list — записи [{ key, item, entry? }]: в плейлисте выбор у записи, в библиотеке — у презентации
 function layerPickMenu(e, list) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const cur = layerById(pickedLayer(list[0])) ? pickedLayer(list[0]) : '';
   const auto = layerById(autoLayerOf(list[0].item));
   const pick = (id) => {
@@ -2251,6 +2286,7 @@ function addFileResult({ items, errors }, fromPool, before) {
 
 // Ctrl+O, кнопки «Добавить файлы» — то же «Добавить…»: файлы, песни, презентации, темы
 async function svcAddFiles() {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   await addAll();
 }
 
@@ -2515,6 +2551,7 @@ function brefCtl(item) {
 
 // Выделенные стихи — в открытый слева плейлист или библиотеку отдельной презентацией, по стиху на слайд
 function svcAddBible() {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const b = bibleSlidesSelected();
   if (!b) return;
   const v = findView();
@@ -2686,6 +2723,7 @@ function freeName(kind, base) {
 
 // «＋» сразу создаёт плейлист или библиотеку с датой; переименовать — правой кнопкой или двойным щелчком
 function createView(kind) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const name = freeName(kind, (kind === 'pl' ? 'Плейлист ' : 'Библиотека ') + new Date().toLocaleDateString(I18n.loc));
   const x = kind === 'pl' ? { id: newId(), name, entries: [] } : { id: newId(), name, items: [] };
   (kind === 'pl' ? lib.playlists : lib.libraries).push(x);
@@ -2694,6 +2732,7 @@ function createView(kind) {
 
 // Копия плейлиста — те же песни в том же порядке; копия библиотеки — свои копии презентаций
 function copyView(kind, id) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const src = (kind === 'pl' ? lib.playlists : lib.libraries).find((v) => v.id === id);
   if (!src) return;
   const name = freeName(kind, src.name + ' (копия)');
@@ -2719,6 +2758,7 @@ let viewDrag = null; // какую строку библиотек/плейли�
 
 // Переставить библиотеку или плейлист: id встаёт перед target (after — после него); target null + after — в конец
 function moveView(kind, id, target, after) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const list = kind === 'pl' ? lib.playlists : lib.libraries;
   const from = list.findIndex((v) => v.id === id);
   if (from < 0) return;
@@ -2747,6 +2787,7 @@ function viewMenu(e, kind, x) {
 }
 
 async function renameView(kind = lib.view && lib.view.kind, id = lib.view && lib.view.id) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const x = (kind === 'pl' ? lib.playlists : lib.libraries).find((v) => v.id === id);
   if (!x) return;
   const name = await askName('Новое название', x.name);
@@ -2757,6 +2798,7 @@ async function renameView(kind = lib.view && lib.view.kind, id = lib.view && lib
 }
 
 async function deleteView(kind = lib.view && lib.view.kind, id = lib.view && lib.view.id) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const isPl = kind === 'pl';
   const v = (isPl ? lib.playlists : lib.libraries).find((x) => x.id === id);
   if (!v) return;

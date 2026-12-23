@@ -59,6 +59,10 @@ const S = {
 	name: ['Name', 'Название', 'Nimi'],
 	nameHint: ['Song or presentation; the beginning of the name is enough', 'Песня или презентация; хватит начала названия', 'Laul või esitlus; piisab nime algusest'],
 	slide: ['From slide', 'Со слайда', 'Slaidilt'],
+	fn: ['Function', 'Функция', 'Funktsioon'],
+	fnOffline: ['The list of functions comes from the program — start multiplayerSHOW', 'Список функций даёт программа — запустите multiplayerSHOW', 'Funktsioonide loendi annab programm — käivitage multiplayerSHOW'],
+	fnItem: ['Name of the song or presentation', 'Название песни или презентации', 'Laulu või esitluse nimi'],
+	fnFile: ['File name from the media pool', 'Имя файла из медиапула', 'Faili nimi meediakogust'],
 	cmd: ['Command', 'Команда', 'Käsk'],
 	params: ['Parameters', 'Параметры', 'Parameetrid'],
 	label: ['Key label', 'Надпись', 'Silt'],
@@ -88,6 +92,7 @@ let reg = { uuid: '', action: '', id: '' }
 let settings = {}
 let glob = {}
 let info = { online: false, status: { s: 'connecting' }, lists: { macros: [], timers: [], plates: [], layers: [] } }
+let wasOnline = false
 let lang = 'en'
 const tr = (k) => (S[k] ? S[k][L[lang] ?? 0] : k)
 const $ = (id) => document.getElementById(id)
@@ -148,11 +153,70 @@ const FIELDS = {
 	message: () => [{ k: 'text', l: 'text', type: 'text' }, { hint: 'msgHint' }],
 	plate: () => [{ k: 'plate', l: 'plate', type: 'select', name: 'plateName', opts: listOpts(info.lists.plates, settings.plate, 'plateNone', settings.plateName) }],
 	show: () => [{ k: 'name', l: 'name', type: 'text' }, { k: 'slide', l: 'slide', type: 'number', def: 1 }, { hint: 'nameHint' }],
+	function: () => (info.online ? [{ custom: paintFunction }] : [{ hint: 'fnOffline' }]),
 	command: () => [{ k: 'a', l: 'cmd', type: 'text', ph: 'undo' }, { k: 'p', l: 'params', type: 'text', ph: 'name=…' }, { k: 'label', l: 'label', type: 'text' }, { hint: 'cmdHint' }],
 }
 
 function save() {
 	send('setSettings', settings)
+}
+
+/* «Program function»: список всех функций и поля выбранной — от программы (cmdcat.js) */
+let cat = null
+let form = null
+const ask = (type, id, x) => send('sendToPlugin', { type, id, x })
+function rowOf(box, name, el) {
+	const row = document.createElement('div')
+	row.className = 'row'
+	const lab = document.createElement('label')
+	lab.textContent = name
+	lab.title = name
+	row.append(lab, el)
+	box.appendChild(row)
+}
+function paintFunction(box) {
+	if (!cat) { ask('cat'); return }
+	const sel = document.createElement('select')
+	sel.dataset.k = 'fn'
+	sel.append(new Option(tr('pick'), ''))
+	for (const g of cat) {
+		const o = document.createElement('optgroup')
+		o.label = g.name
+		o.append(...g.list.map((c) => new Option(c.name, c.id)))
+		sel.append(o)
+	}
+	sel.value = settings.fn || ''
+	sel.onchange = () => { settings.fn = sel.value; settings.x = {}; settings.auto = ''; form = null; save(); paintFields() }
+	rowOf(box, tr('fn'), sel)
+	if (!settings.fn) return
+	if (!form || form.id !== settings.fn) { ask('form', settings.fn, settings.x || {}); return }
+	for (const p of form.params) {
+		let el
+		if (p.t === 'select') {
+			el = document.createElement('select')
+			el.append(...p.opts.map(([v, n]) => new Option(n, v)))
+			el.value = p.v
+		} else {
+			el = document.createElement('input')
+			el.type = p.t === 'num' ? 'number' : p.t === 'check' ? 'checkbox' : 'text'
+			if (p.t === 'check') el.checked = !!p.v
+			else el.value = p.text || p.v
+			if (p.t === 'item' || p.t === 'file') el.placeholder = tr(p.t === 'item' ? 'fnItem' : 'fnFile')
+		}
+		el.dataset.k = 'x_' + p.id
+		el.onchange = () => {
+			settings.x = { ...(settings.x || {}), [p.id]: p.t === 'check' ? el.checked : el.value }
+			save()
+			ask('form', settings.fn, settings.x) // от одного поля зависят другие; заодно подпись клавиши
+		}
+		rowOf(box, p.name, el)
+	}
+	const label = document.createElement('input')
+	label.value = settings.label || ''
+	label.placeholder = settings.auto || ''
+	label.dataset.k = 'label'
+	label.oninput = () => { settings.label = label.value; save() }
+	rowOf(box, tr('label'), label)
 }
 
 function paintFields() {
@@ -161,6 +225,7 @@ function paintFields() {
 	box.textContent = ''
 	const defs = (FIELDS[reg.id] || (() => []))()
 	for (const f of defs) {
+		if (f.custom) { f.custom(box); continue }
 		if (f.hint) {
 			const p = document.createElement('p')
 			p.className = 'hint'
@@ -290,12 +355,22 @@ window.connectElgatoStreamDeckSocket = (port, uuid, event, infoJson, actionJson)
 		} else if (m.event === 'didReceiveSettings') {
 			settings = (m.payload && m.payload.settings) || {}
 			paintFields()
+		} else if (m.event === 'sendToPropertyInspector' && m.payload && m.payload.type === 'cat') {
+			if (m.payload.res && m.payload.res.groups) { cat = m.payload.res.groups; paintFields() }
+		} else if (m.event === 'sendToPropertyInspector' && m.payload && m.payload.type === 'form') {
+			const f = m.payload.res && m.payload.res.form
+			if (!f || f.id !== settings.fn) return
+			form = f
+			if (settings.auto !== f.label) { settings.auto = f.label; save() }
+			paintFields()
 		} else if (m.event === 'sendToPropertyInspector' && m.payload && m.payload.type === 'info') {
 			const before = JSON.stringify(info.lists)
 			info = { ...info, ...m.payload }
 			if (!glob.lang && info.lang) lang = info.lang
 			paintLink()
-			if (JSON.stringify(info.lists) !== before) paintFields()
+			const on = info.online
+			if (JSON.stringify(info.lists) !== before || on !== wasOnline) paintFields()
+			wasOnline = on
 		}
 	}
 }

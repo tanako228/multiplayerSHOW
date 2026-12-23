@@ -210,7 +210,11 @@
       if (h.on) { for (const w of h.watchers || []) add({ key: 'w:' + w.ip + w.name, name: w.name, addr: w.ip, watcher: true }); return out; }
       if (c.on) { add({ key: 'cur', name: c.name, addr: c.addr, cur: true, lost: !!c.lostUntil }); return out; }
       for (const f of found || []) add({ key: 'id:' + f.id, id: f.id, name: f.name, addr: f.addr, busy: !!f.busy, known: !!f.known });
-      for (const k of c.known || []) add({ key: 'id:' + k.id, id: k.id, name: k.name, addr: k.addr, known: true, away: !!found });
+      for (const k of c.known || []) {
+        // Нашёлся сейчас — его адрес верный: запомненный мог устареть (роутер выдал компьютеру другой)
+        const f = (found || []).find((x) => x.id === k.id);
+        add({ key: 'id:' + k.id, id: k.id, name: f ? f.name : k.name, addr: f ? f.addr : k.addr, known: true, away: !!found });
+      }
       for (const m of manual) add({ key: 'a:' + m.addr, name: m.addr, addr: m.addr, manual: true });
       if (c.watching) {
         const w = out.find((p) => sameAddr(p.addr, c.watching.addr) || p.name === c.watching.name);

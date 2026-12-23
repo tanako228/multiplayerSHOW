@@ -6,6 +6,7 @@
 let themeTarget = null; // { kind: 'item'|'items'|'slides'|'media'|'bible', item?, items?, slides?: [{ item, slide }], media?, name }
 
 function openThemePicker(target) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   if (!lib) return;
   themeTarget = target;
   // song | bible | media | custom; у нескольких пунктов разного вида — mixed
@@ -296,6 +297,9 @@ let zoomStore = {};
 try { zoomStore = JSON.parse(localStorage.getItem('cp.zoomPts') || '{}'); } catch { zoomStore = {}; }
 const saveZoomStore = () => { try { localStorage.setItem('cp.zoomPts', JSON.stringify(zoomStore)); } catch { /* не страшно */ } };
 if (!Number(settings.zoomMs)) settings.zoomMs = 1000;
+// Режимов два: «Сразу в эфир» и «Подготовить» (точки, settings.animStep). Прежняя очередь до «Готово» больше не нужна
+settings.zoomLive = true;
+settings.inkKeep = false;
 const zoomMsVal = () => Number(settings.zoomMs) || 1000;
 // Окно закрыто (горячие клавиши, макросы) — всегда сразу в эфир
 const zoomLive = () => settings.zoomLive !== false || !$('inkDialog').open;
@@ -303,7 +307,9 @@ const zoomLive = () => settings.zoomLive !== false || !$('inkDialog').open;
 /* ----- Режим «По точкам» (settings.animStep): каждое действие в окне — увеличение, перемещение, рисунок, маркер —
    само становится точкой. Точка 0 — весь слайд без рисунка. Щелчок по точке k (или NEXT) — зрители видят переход k−1 → k:
    если у них сейчас не k−1, сначала мгновенно встаёт k−1. Хранится по слайдам в cp.animPts —
-   список шагов: { t: 'view', v, ms? } (камера) или фигура рисунка; состояние точки k — первые k шагов. */
+   список шагов: { t: 'view', v, ms? } (камера) или фигура рисунка; состояние точки k — первые k шагов.
+   Шаги с go: 'with' стоят под главной точкой и играют вместе с ней, 'after' — сразу следом (inksteps.js). Одно «Дальше»
+   играет всю часть: рисунки уходят на экран одним разом, у каждого своё начало (opts.at), камера едет по таймерам. */
 let ptsStore = {};
 try { ptsStore = JSON.parse(localStorage.getItem('cp.animPts') || '{}'); } catch { ptsStore = {}; }
 const savePtsStore = () => { try { localStorage.setItem('cp.animPts', JSON.stringify(ptsStore)); } catch { /* не страшно */ } };
@@ -316,33 +322,41 @@ let inkAutoTok = 0; // номер запуска анимации слайда (
 const ptsOn = () => !!settings.animStep || !!inkOff;
 let ptsSel = 0;        // какая точка открыта в окне — новое действие встаёт сразу после неё
 let ptsAir = 0;        // какая точка сейчас у зрителей (-1 — не точка: стёрли, рисовали без точек)
-let ptsPlaying = null; // { k, ms, t0 } — идёт переход к точке k
-let ptsPop = null;     // { k, t0 } — точка, куда только что пришли (пузырёк)
+let ptsPlaying = null; // идёт показ шагов: расписание InkSteps.plan + { t0, ms }
+let ptsPop = null;     // { run, t0 } — только что доиграло (пузырёк)
+let ptsGoal = null;    // { tok, v } — где окажется камера у зрителей, когда шаги доиграют
+let ptsSlot = null;    // «Переделать»: { list, was, k } — следующее действие встанет на место убранного
+let airTok = 0;        // номер показа зрителям (playTok — проигрывание в окне: просмотр здесь эфиру не мешает)
+let ptsDrag = null;    // точку тянут мышью
 let ptsHist = [];      // Ctrl+Z: прошлые списки { key, list, sel }
 const ptsList = () => (inkKey && ptsStore[inkKey]) || [];
-function ptsState(k) {
-  const list = ptsList();
-  let v = null;
-  const s = [];
-  for (let i = 0; i < k && i < list.length; i++) { if (list[i].t === 'view') v = list[i].v || null; else s.push(list[i]); }
-  return { v: v ? { ...v } : null, s };
-}
+const ptsState = (k) => InkSteps.state(ptsList(), k);
+// Открыта точка k — в окне то, что получится, когда доиграет вся её часть («Дальше»)
+const ptsShown = (k) => ptsState(InkSteps.secEnd(ptsList(), k));
+const ptsNum = (k) => InkSteps.num(ptsList(), k);
 // Сохранить новый список; у зрителей точка «та же», только если шаги до неё не поменялись
 function ptsSave(list, hist = true) {
   if (!inkKey) return;
   const old = ptsList();
+  list = InkSteps.clean(list);
+  playTok++;
+  ptsPlaying = null;
+  ptsSlot = null;
   if (hist) { ptsHist.push({ key: inkKey, list: old.slice(), sel: ptsSel }); if (ptsHist.length > 60) ptsHist.shift(); }
   if (list.length) ptsStore[inkKey] = list; else delete ptsStore[inkKey];
   savePtsStore();
   if (inkOff) return; // у зрителей другой слайд — их точка не меняется
-  ptsAir = ptsFindAir(ptsAir);
+  // Порядок поменяли, а у зрителей уже что-то показано: место в списке остаётся, ptsPlay сам поправит экран
+  const at = ptsFindAir(ptsAir);
+  ptsAir = at >= 0 || ptsAir < 0 ? at : InkSteps.secEnd(list, Math.min(ptsAir, list.length));
   syncNextBtn();
 }
+const inkLooks = (s) => JSON.stringify(s.map(InkSteps.look));
 // Какая точка сейчас у зрителей — по тому, что реально на экране (камера и рисунок); сначала проверяем прежнюю
 function ptsFindAir(prev) {
-  const v = JSON.stringify(clampView(airView));
-  const s = JSON.stringify(inkShapes);
-  const same = (k) => { const st = ptsState(k); return JSON.stringify(clampView(st.v)) === v && JSON.stringify(st.s) === s; };
+  const v = JSON.stringify(clampView(ptsGoal && ptsGoal.tok === airTok ? ptsGoal.v : airView));
+  const s = inkLooks(inkShapes);
+  const same = (k) => { const st = ptsState(k); return JSON.stringify(clampView(st.v)) === v && inkLooks(st.s) === s; };
   const n = ptsList().length;
   if (prev >= 0 && prev <= n && same(prev)) return prev;
   for (let k = n; k >= 0; k--) if (same(k)) return k;
@@ -350,18 +364,26 @@ function ptsFindAir(prev) {
 }
 // Открыть точку k в окне (зрители не видят): камера и рисунок как в ней
 function ptsShowLocal(k, ms) {
+  playTok++;
+  ptsPlaying = null;
   ptsSel = Math.max(0, Math.min(ptsList().length, k));
-  inkView = clampView(ptsState(ptsSel).v);
+  inkView = clampView(ptsShown(ptsSel).v);
   viewLocal(ms);
   drawInkSvg();
 }
-// Новое действие — новая точка сразу после открытой
+// Новое действие — новая точка (своим шагом) после открытой и всей её группы
 function ptsRecord(step) {
   if (!inkKey) return;
-  const list = ptsList().slice();
-  list.splice(ptsSel, 0, step);
-  ptsSave(list);
-  ptsSel++;
+  const slot = ptsSlot && ptsSlot.list === ptsList() && ptsSlot.sel === ptsSel ? ptsSlot : null;
+  let r;
+  if (slot) { // «Переделать» — на то же место и в то же время
+    const old = slot.was[slot.k - 1];
+    r = { list: slot.was.slice(), k: slot.k };
+    r.list[slot.k - 1] = { ...step, go: old.go, delay: old.delay, lane: step.t === 'view' ? 0 : old.lane };
+  } else r = InkSteps.insert(ptsList(), ptsSel, step);
+  ptsSave(r.list);
+  ptsSel = r.k;
+  inkView = clampView(ptsShown(ptsSel).v);
   // Первая точка нового слайда — ему запуск, выбранный в прошлый раз
   if (inkOff && inkOff.trig) {
     const item = lib.items[inkOff.item];
@@ -373,17 +395,35 @@ function ptsRecord(step) {
 }
 function ptsRecordView(v) {
   // Камера не сдвинулась — точка не нужна
-  if (JSON.stringify(clampView(ptsState(ptsSel).v)) === JSON.stringify(v)) { renderZoomBar(); return; }
+  if (JSON.stringify(clampView(ptsShown(ptsSel).v)) === JSON.stringify(v)) { renderZoomBar(); return; }
   ptsRecord({ t: 'view', v: v ? { ...v } : null });
 }
+// Без точки k: какая откроется — соседняя из той же части, а если точка была одна — прошлая
+function ptsWithout(k) {
+  const list = ptsList();
+  const e = InkSteps.secEnd(list, k);
+  const alone = InkSteps.secStart(list, k) === e;
+  return { list: InkSteps.remove(list, k), sel: alone ? k - 1 : Math.min(k, e - 1) };
+}
 function ptsDelete(k) {
-  const list = ptsList().slice();
-  if (!list[k - 1]) return;
-  list.splice(k - 1, 1);
-  ptsSave(list);
-  if ($('inkDialog').open) ptsShowLocal(ptsSel >= k ? ptsSel - 1 : ptsSel, 300);
-  else ptsSel = Math.min(ptsSel, list.length);
-  flashStatus(`Точка ${k} удалена. Ctrl+Z — вернуть`);
+  if (!ptsList()[k - 1]) return;
+  const n = ptsNum(k);
+  const r = ptsWithout(k);
+  const sel = ptsSel === k ? r.sel : ptsSel > k ? ptsSel - 1 : ptsSel;
+  ptsSave(r.list);
+  if ($('inkDialog').open) ptsShowLocal(sel, 300);
+  else ptsSel = Math.min(sel, r.list.length);
+  flashStatus(`Точка ${n} удалена. Ctrl+Z — вернуть`);
+}
+// Группы, порядок и время поменяли (точками, шкалой или меню): r — ответ InkSteps { list, k }
+const ptsWaits = (list) => InkSteps.sections(list).reduce((n, s) => n + InkSteps.plan(list, s.first, InkTl.durOf).items.filter((x) => x.wait).length, 0);
+function ptsApply(r) {
+  const was = ptsList();
+  if (r.list === was) { renderZoomBar(); return; }
+  const more = ptsWaits(r.list) > ptsWaits(was);
+  ptsSave(r.list);
+  ptsShowLocal(r.k, 300);
+  if (more) flashStatus('Камера одна: крупные планы сыграют по очереди, рисунки — одновременно', true);
 }
 function ptsClear() {
   const n = ptsList().length;
@@ -394,12 +434,14 @@ function ptsClear() {
 }
 // «Переделать»: точка убирается, открывается предыдущая — следующее действие встанет на её место
 function ptsRedo(k) {
-  const list = ptsList().slice();
-  if (!list[k - 1]) return;
-  list.splice(k - 1, 1);
-  ptsSave(list);
-  ptsShowLocal(k - 1, 300);
-  flashStatus(`Сделайте действие заново — оно станет точкой ${k}`);
+  const was = ptsList();
+  if (!was[k - 1]) return;
+  const n = ptsNum(k);
+  const r = ptsWithout(k);
+  ptsSave(r.list);
+  ptsShowLocal(r.sel, 300);
+  ptsSlot = { list: ptsList(), was, k, sel: ptsSel };
+  flashStatus(`Сделайте действие заново — оно станет точкой ${n}`);
 }
 function ptsUndo() {
   let h;
@@ -416,107 +458,136 @@ function ptsSetMs(k, ms) {
   ptsSave(list);
   renderZoomBar();
 }
-const ptsWait = (k) => { const s = ptsList()[k - 1]; return s && s.t === 'view' && Number(s.ms) ? Number(s.ms) : zoomMsVal(); };
+/* Сыграть часть с шага first до её конца — у зрителей, в окне и в миниатюре одинаково. ok() — ещё нужно ли;
+   ink(фигуры, с какой новые, когда каждая начинается), cam(вид, мс). Рисунки — одним разом: новый список стёр бы начатые */
+function ptsSection(list, first, ok, ink, cam) {
+  const p = InkSteps.plan(list, first, InkTl.durOf);
+  const marks = p.items.filter((x) => !x.cam);
+  if (marks.length) ink(InkSteps.state(list, p.last).s, InkSteps.state(list, first - 1).s.length, marks.map((x) => x.at));
+  for (const x of p.items) {
+    if (!x.cam) continue;
+    const run = () => { if (ok()) cam(clampView(list[x.k - 1].v), x.dur); };
+    if (x.at) setTimeout(run, x.at); else run();
+  }
+  p.ms = p.end + (marks.length ? 120 : 0); // рисунок начинается через 0,12 с (scene.js: animateInk)
+  return p;
+}
+// Показ пошёл: точки и шкала меняются, когда каждый шаг начинается и заканчивается
+function ptsRunning(run, done) {
+  run.t0 = performance.now();
+  ptsPlaying = run;
+  ptsPop = null;
+  const tick = () => { if (ptsPlaying === run) renderZoomBar(); };
+  for (const t of new Set(run.items.flatMap((x) => [x.at, x.at + x.dur]))) if (t > 0 && t < run.ms) setTimeout(tick, t + 10);
+  setTimeout(() => {
+    if (done) done();
+    if (ptsPlaying !== run) return;
+    ptsPlaying = null;
+    ptsPop = { run, t0: performance.now() };
+    renderZoomBar();
+  }, run.ms);
+  tick();
+}
+// Новый рисунок в окне тянется рукой, как у зрителей
+const ptsDraw = (s, from, at) => Scene.animateInk(inkNodeList.slice(from, s.length), outputSize().H, at);
 
-// Зрителям — точка k: переход с k−1 (камера плавно, рисунок — прорисовкой); в окне — то же
+// Зрителям — точка k со всей её группой и тем, что идёт сразу следом (камера плавно, рисунок — прорисовкой); в окне — то же
 function ptsPlay(k) {
   if (inkOff) return ptsPlayLocal(k);
   const list = ptsList();
   if (!inkKey || k < 0 || k > list.length) return false;
-  const tok = ++playTok;
+  const tok = ++airTok;
+  const here = ++playTok;
   clearTimeout(zoomPushT);
-  const from = ptsState(Math.max(0, k - 1));
-  const to = ptsState(k);
-  const step = k > 0 ? list[k - 1] : null;
-  const ms = ptsWait(k);
-  const open = $('inkDialog').open;
-  const go = () => {
-    if (tok !== playTok) return;
-    let dur;
-    if (!step || step.t === 'view') {
-      sendAir(to.v, ms);
-      if (!step) { inkShapes = []; rememberInk(); pushInk(); }
-      dur = ms;
-    } else {
-      inkShapes = to.s;
-      rememberInk();
-      dur = pushInk(to.s.length - 1) || 400;
-    }
-    ptsAir = k;
-    ptsPlaying = { k, ms: dur, t0: performance.now() };
-    ptsPop = null;
-    if (open) {
-      ptsSel = k;
-      inkView = clampView(to.v);
-      viewLocal(step && step.t !== 'view' ? 0 : ms);
-      drawInkSvg();
-      // Новый рисунок и в окне тянется рукой, как у зрителей
-      if (step && step.t !== 'view') {
-        const node = inkNodeList[to.s.length - 1];
-        if (node && Scene.animateInk) Scene.animateInk([node], outputSize().H);
-      }
-    } else renderZoomBar();
+  const open = () => $('inkDialog').open && !inkOff && here === playTok;
+  if (!k) {
+    sendAir(null, zoomMsVal());
+    inkShapes = [];
+    rememberInk();
+    pushInk();
+    ptsAir = 0;
+    ptsPlaying = null;
+    if (open()) ptsShowLocal(0, zoomMsVal()); else renderZoomBar();
     syncNextBtn();
-    setTimeout(() => {
-      if (tok !== playTok || !ptsPlaying || ptsPlaying.k !== k) return;
-      ptsPlaying = null;
-      ptsPop = { k, t0: performance.now() };
-      renderZoomBar();
-    }, dur);
+    return true;
+  }
+  const first = k === ptsAir + 1 ? k : InkSteps.blockStart(list, k);
+  const from = ptsState(first - 1);
+  const go = () => {
+    if (tok !== airTok) return;
+    ptsAir = InkSteps.secEnd(list, first);
+    ptsGoal = { tok, v: InkSteps.state(list, ptsAir).v };
+    if (open()) {
+      ptsSel = first;
+      inkView = clampView(from.v);
+      viewLocal(0);
+      drawInkSvg();
+      void $('inkStage').offsetWidth; // камера окна встала на место — отсюда и поедет
+    }
+    const run = ptsSection(list, first, () => tok === airTok, (s, n, at) => {
+      inkShapes = s;
+      rememberInk();
+      pushInk(n, at);
+      if (open()) ptsDraw(s, n, at);
+    }, (v, ms) => {
+      sendAir(v, ms);
+      if (open()) { inkView = v; viewLocal(ms); }
+    });
+    ptsRunning(run, () => { if (ptsGoal && ptsGoal.tok === tok) ptsGoal = null; });
+    syncNextBtn();
   };
-  // У зрителей не предыдущая точка — сначала мгновенно поставить её, потом уже переход
-  if (k > 0 && ptsAir !== k - 1) {
+  // У зрителей не то, что должно быть перед этим шагом, — сначала мгновенно поставить, потом уже переход
+  const v = JSON.stringify(clampView(from.v));
+  if (inkLooks(from.s) !== inkLooks(inkShapes) || (ptsAir !== first - 1 && v !== JSON.stringify(clampView(airView)))) {
     sendAir(from.v, 0);
     inkShapes = from.s;
     rememberInk();
     pushInk();
-    if (open) { inkView = clampView(from.v); viewLocal(0); ptsSel = k - 1; drawInkSvg(); }
     setTimeout(go, 70);
-  } else go();
+  } else {
+    if (v !== JSON.stringify(clampView(airView))) sendAir(from.v, 400); // прошлый шаг не доиграл — камера доезжает
+    go();
+  }
   return true;
 }
-// Слайд без показа (inkOff): переход k−1 → k только в окне
+// Только в окне, зрители не видят: точка k со своей группой
 function ptsPlayLocal(k) {
   const list = ptsList();
   if (k < 0 || k > list.length) return false;
+  if (!k) { ptsShowLocal(0, zoomMsVal()); return true; }
+  const first = InkSteps.blockStart(list, k);
+  const from = ptsState(first - 1);
+  ptsSel = k;
+  ptsPlaying = null;
+  inkView = clampView(from.v);
+  viewLocal(0);
+  inkPaint(from.s);
   const tok = ++playTok;
-  const step = k > 0 ? list[k - 1] : null;
-  const ms = ptsWait(k);
-  ptsShowLocal(Math.max(0, k - 1), 0);
   setTimeout(() => {
-    if (tok !== playTok || !inkOff) return;
-    ptsSel = k;
-    inkView = clampView(ptsState(k).v);
-    const ink = step && step.t !== 'view';
-    viewLocal(ink ? 0 : ms);
+    const ok = () => tok === playTok && $('inkDialog').open;
+    if (!ok()) return;
     drawInkSvg();
-    let dur = ms;
-    if (ink) {
-      const node = inkNodeList[ptsState(k).s.length - 1];
-      dur = node && Scene.animateInk ? Scene.animateInk([node], outputSize().H) || 400 : 400;
-    }
-    ptsPlaying = { k, ms: dur, t0: performance.now() };
-    renderZoomBar();
-    setTimeout(() => { if (tok !== playTok || !ptsPlaying || ptsPlaying.k !== k) return; ptsPlaying = null; ptsPop = { k, t0: performance.now() }; renderZoomBar(); }, dur);
+    ptsRunning(ptsSection(list, first, ok, ptsDraw, (v, ms) => { inkView = v; viewLocal(ms); }));
   }, 70);
   return true;
 }
 // NEXT, пробел, →: следующая точка после той, что у зрителей
 function ptsNext() {
   const n = ptsList().length;
-  if (inkOff) { if (ptsSel >= n) { flashStatus(n ? 'Это была последняя точка' : 'Точек пока нет'); return false; } return ptsPlayLocal(ptsSel + 1); }
+  if (inkOff) { const at = InkSteps.secEnd(ptsList(), ptsSel); if (at >= n) { flashStatus(n ? 'Это была последняя точка' : 'Точек пока нет'); return false; } return ptsPlayLocal(at + 1); }
   if (!n) { flashStatus('Точек нет: откройте «Быструю анимацию» и делайте действия — каждое станет точкой'); return false; }
   const base = Math.max(0, ptsAir);
   if (base >= n && ptsAir >= 0) { flashStatus('Это была последняя точка'); return false; }
   return ptsPlay(ptsAir < 0 ? 1 : base + 1);
 }
-// ←: на точку назад (плавно, без прорисовки)
+// ←: на шаг назад — вся группа и цепочка, которую запускали одним нажатием (плавно, без прорисовки)
 function ptsBack() {
-  if (inkOff) { ptsShowLocal(Math.max(0, ptsSel - 1), zoomMsVal()); return; }
+  if (inkOff) { ptsShowLocal(Math.max(0, InkSteps.secStart(ptsList(), ptsSel) - 1), zoomMsVal()); return; }
   if (ptsAir <= 0) { if (ptsAir < 0) ptsPlay(0); return; }
-  const k = ptsAir - 1;
+  const k = InkSteps.secStart(ptsList(), ptsAir) - 1;
   const st = ptsState(k);
   playTok++;
+  airTok++;
   sendAir(st.v, zoomMsVal());
   inkShapes = st.s;
   rememberInk();
@@ -534,45 +605,70 @@ function ptsLabel(k) {
   if (s.t === 'view') return s.v && s.v.z > 1.01 ? `Крупный план ×${s.v.z.toFixed(1)}` : 'Весь слайд';
   return { pen: 'Рисунок от руки', mk: 'Маркер', mt: 'Маркер по тексту', line: 'Линия', arrow: 'Стрелка', ellipse: 'Овал', rect: 'Прямоугольник' }[s.t] || 'Рисунок';
 }
-// Лента точек: 0 —•— 1 —•— 2 … Пройденные связи залиты, идущий переход течёт пузырьком
+// Когда точка начинается — пункты меню (у точек вверху и у полосок на шкале, timeline.js)
+function ptsWhenItems(k) {
+  const list = ptsList();
+  const g = InkSteps.go(list, k);
+  const set = (w) => () => ptsApply(InkSteps.setGo(ptsList(), k, w));
+  const move = (d) => ({ fn: () => ptsApply(InkSteps.shift(ptsList(), k, d)), disabled: InkSteps.shift(list, k, d).list === list });
+  return [
+    '-', { head: 'Когда начнётся' },
+    { label: 'По «Дальше»', key: g ? '' : '✓', fn: set('') },
+    { label: 'Вместе с прошлым шагом', key: g === 'with' ? '✓' : '', disabled: k < 2, fn: set('with') },
+    { label: 'Сразу после прошлого шага', key: g === 'after' ? '✓' : '', disabled: k < 2, fn: set('after') },
+    '-',
+    { label: 'Раньше на один шаг', ...move(-1) },
+    { label: 'Позже на один шаг', ...move(1) },
+  ];
+}
+/* Лента точек: 0 —•— 1 —•— 2 … Пройденные связи залиты, идущий переход течёт пузырьком.
+   Точки, которые играют вместе, стоят столбиком под главной (.pt-col); «сразу после» — короткая связь */
 function renderPts() {
+  if (ptsDrag) return; // точку тянут — перерисовать, когда отпустят
   const list = ptsList();
   const now = performance.now();
-  const out = [];
-  for (let k = 0; k <= list.length; k++) {
+  const run = ptsPlaying || (ptsPop && now - ptsPop.t0 < 600 ? ptsPop.run : null);
+  const waits = new Set(InkSteps.sections(list).flatMap((s) => InkSteps.plan(list, s.first, InkTl.durOf).items).filter((x) => x.wait).map((x) => x.k));
+  // Что с шагом сейчас: { play, pop, ms, ago } — играет, только что закончился
+  const phase = (k) => {
+    const x = run && run.items.find((y) => y.k === k);
+    if (!x) return {};
+    const t = now - run.t0 - x.at;
+    return { play: !!ptsPlaying && t >= 0 && t < x.dur, soon: !!ptsPlaying && t < 0, pop: t >= x.dur && t < x.dur + 600, ms: x.dur, ago: t };
+  };
+  const airBlock = !inkOff && ptsAir > 0 ? InkSteps.blockStart(list, ptsAir) : ptsAir;
+  const dot = (k) => {
     const step = list[k - 1];
-    if (k > 0) {
-      const ln = Object.assign(document.createElement('span'), { className: 'zp-link' });
-      if (ptsPlaying && ptsPlaying.k === k) {
-        ln.classList.add('run');
-        ln.style.setProperty('--d', ptsPlaying.ms + 'ms');
-        ln.style.setProperty('--dl', -(now - ptsPlaying.t0) + 'ms'); // перерисовали посреди перехода — не начинать заново
-      } else if (ptsAir >= k) ln.classList.add('done');
-      out.push(ln);
-    }
-    const b = Object.assign(document.createElement('button'), { className: 'zp pt', textContent: String(k) });
-    b.title = `Точка ${k}: ${ptsLabel(k)} — щелчок: зрители увидят переход к ней${k ? ` с точки ${k - 1}` : ''}. Правая кнопка — открыть, переделать, удалить`;
+    const n = ptsNum(k);
+    const b = Object.assign(document.createElement('button'), { className: 'zp pt', textContent: n });
+    b.dataset.k = k;
+    b.title = !k ? `Точка ${n}: ${ptsLabel(k)}`
+      : waits.has(k) ? `Точка ${n}: ${ptsLabel(k)} — ждёт: камера одна, поэтому этот крупный план начнётся, когда закончится прошлый`
+        : `Точка ${n}: ${ptsLabel(k)} — щелчок: посмотреть здесь, зрители не видят. Перетащите под другую точку — сыграют вместе, в сторону — отдельным шагом. Правая кнопка — меню`;
     b.dataset.kind = !step ? 'start' : step.t === 'view' ? 'view' : 'ink';
     if (step && step.t !== 'view') b.style.setProperty('--pc', step.c || '#ff3b30');
+    b.classList.toggle('wait', waits.has(k));
     b.setAttribute('aria-pressed', String(k === ptsSel && $('inkDialog').open));
-    b.classList.toggle('air', !inkOff && k === ptsAir);
-    if (ptsPlaying && ptsPlaying.k === k) { b.classList.add('play'); b.style.setProperty('--d', ptsPlaying.ms + 'ms'); }
-    if (ptsPop && ptsPop.k === k && now - ptsPop.t0 < 600) b.classList.add('pop');
-    b.addEventListener('click', () => ptsPlay(k));
+    b.classList.toggle('air', !inkOff && (k ? InkSteps.blockStart(list, k) : 0) === airBlock);
+    const ph = phase(k);
+    if (ph.play) { b.classList.add('play'); b.style.setProperty('--d', ph.ms + 'ms'); }
+    if (ph.pop) b.classList.add('pop');
+    b.addEventListener('click', () => { if (!ptsDragged) ptsPlayLocal(k); }); // только в окне: зрителям — пробел или «Дальше»
     if (k > 0) {
       const x = Object.assign(document.createElement('span'), { className: 'zp-x', textContent: '×', title: 'Удалить точку' });
       x.addEventListener('click', (e) => { e.stopPropagation(); ptsDelete(k); });
       b.append(x);
+      b.addEventListener('pointerdown', (e) => { if (e.target !== x) ptsDragStart(e, b, k); });
     }
     b.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       const items = [
-        { head: `Точка ${k}: ${ptsLabel(k)}` },
-        { label: k ? `Показать зрителям: переход с точки ${k - 1}` : 'Показать зрителям начало', fn: () => ptsPlay(k) },
+        { head: `Точка ${n}: ${ptsLabel(k)}` },
+        { label: k ? `Показать зрителям: переход с точки ${ptsNum(InkSteps.blockStart(list, k) - 1)}` : 'Показать зрителям начало', fn: () => ptsPlay(k) },
         { label: 'Открыть в окне (зрители не видят) — новое действие встанет после неё', fn: () => ptsShowLocal(k, 300) },
       ];
       if (k) {
-        items.push({ label: 'Переделать: следующее действие встанет вместо неё', fn: () => ptsRedo(k) });
+        items.push({ label: 'Переделать: следующее действие встанет вместо неё', fn: () => ptsRedo(k) }, ...ptsWhenItems(k));
         if (step.t === 'view') {
           items.push('-', { head: 'Переход камеры' });
           const cur = Number(step.ms) || 0;
@@ -585,10 +681,96 @@ function renderPts() {
       if (list.length) items.push({ label: 'Удалить все точки слайда', fn: ptsClear });
       showMenu(e, items);
     });
-    out.push(b);
+    return b;
+  };
+  const col = (first, last) => {
+    const c = Object.assign(document.createElement('span'), { className: 'pt-col' });
+    Object.assign(c, { _first: first, _last: last });
+    c.append(dot(first));
+    if (last > first) {
+      const sub = Object.assign(document.createElement('span'), { className: 'pt-sub' });
+      // Не выше двух строк (до восьми точек) — чтобы не съедать место у слайда
+      sub.style.setProperty('--n', Math.min(4, Math.ceil((last - first) / 2)));
+      for (let k = first + 1; k <= last; k++) sub.append(dot(k));
+      c.append(sub);
+    }
+    return c;
+  };
+  const out = [col(0, 0)];
+  for (const { first, last } of InkSteps.blocks(list)) {
+    const ln = Object.assign(document.createElement('span'), { className: 'zp-link' });
+    if (InkSteps.go(list, first) === 'after') { ln.classList.add('auto'); ln.title = 'Начнётся само, сразу после прошлого шага'; }
+    const ph = phase(first);
+    if (ph.play) {
+      ln.classList.add('run');
+      ln.style.setProperty('--d', ph.ms + 'ms');
+      ln.style.setProperty('--dl', -ph.ago + 'ms'); // перерисовали посреди перехода — не начинать заново
+    } else if (ptsAir >= first && !ph.soon) ln.classList.add('done');
+    out.push(ln, col(first, last));
   }
   $('zoomPts').replaceChildren(...out);
   $('zoomPts').classList.add('pts');
+}
+
+/* Точку тянут мышью или пальцем: под другую точку (или на неё) — сыграют вместе, между столбиками — отдельным шагом,
+   внутри своего столбика — порядок. Главную точку тянут вместе со всем её столбиком */
+let ptsDragged = false; // только что тянули — щелчок после этого не в счёт
+function ptsDragStart(e, b, k) {
+  if (e.button !== 0) return;
+  ptsDragged = false;
+  const list = ptsList();
+  const box = $('zoomPts');
+  const cols = [...box.querySelectorAll('.pt-col')].map((el) => ({ el, first: el._first, last: el._last, r: el.getBoundingClientRect() }));
+  const mine = cols.find((c) => k >= c.first && k <= c.last);
+  const whole = k === mine.first;
+  const el = whole ? mine.el : b;
+  const [x0, y0] = [e.clientX, e.clientY];
+  const mids = [...mine.el.querySelectorAll('.pt')].filter((d) => d !== b).map((d) => { const r = d.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const mark = Object.assign(document.createElement('i'), { className: 'pt-gap' });
+  let to = null; // { join, pos } или { gap }
+  // Куда попадёт точка, если отпустить здесь
+  const find = (x, y) => {
+    const hit = cols.find((c) => x >= c.r.left - 5 && x <= c.r.right + 5 && y >= c.r.top - 10 && y <= c.r.bottom + 46);
+    if (hit && hit === mine) return whole ? null : { join: k, pos: mids.filter((m) => m.y < y - 9 || (Math.abs(m.y - y) <= 9 && m.x < x)).length, col: hit };
+    if (hit && hit.first) return { join: hit.first, col: hit };
+    const row = cols.filter((c) => y >= c.r.top - 30 && y <= c.r.bottom + 30);
+    const left = row.filter((c) => c.r.left + c.r.width / 2 < x).pop();
+    if (!left || (whole && (left === mine || left.last === mine.first - 1))) return null;
+    return { gap: left.last, col: left };
+  };
+  const move = (v) => {
+    const [dx, dy] = [v.clientX - x0, v.clientY - y0];
+    if (!ptsDrag) {
+      if (Math.hypot(dx, dy) < 5) return;
+      ptsDrag = { k };
+      ptsDragged = true;
+      el.classList.add('drag');
+      box.classList.add('dragging');
+    }
+    el.style.transform = `translate(${dx}px, ${dy}px)`;
+    to = find(v.clientX, v.clientY);
+    for (const c of cols) c.el.classList.toggle('drop', !!to && to.join != null && to.col === c);
+    if (to && to.gap != null) {
+      const p = box.getBoundingClientRect();
+      const next = cols[cols.indexOf(to.col) + 1];
+      const right = next && next.r.top === to.col.r.top ? (to.col.r.right + next.r.left) / 2 : to.col.r.right + 8;
+      mark.style.left = right - p.left + 'px';
+      mark.style.top = to.col.r.top - p.top - 4 + 'px';
+      if (!mark.isConnected) box.append(mark);
+    } else mark.remove();
+  };
+  const up = (v) => {
+    for (const t of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) b.removeEventListener(t, t === 'pointermove' ? move : up);
+    if (!ptsDrag || ptsDrag.k !== k) return;
+    ptsDrag = null;
+    box.classList.remove('dragging');
+    setTimeout(() => { ptsDragged = false; }, 0);
+    if (v.type !== 'pointerup' || !to || ptsList() !== list) { renderZoomBar(); return; }
+    ptsApply(to.join != null ? InkSteps.join(list, k, to.join, { whole, pos: to.pos }) : InkSteps.own(list, k, to.gap, { whole }));
+  };
+  b.setPointerCapture(e.pointerId);
+  b.addEventListener('pointermove', move);
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, up);
 }
 
 function clampView(v) {
@@ -630,12 +812,13 @@ function setViewTo(v, ms) {
 // Выйти совсем: зрителям весь слайд, очередь и проигрывание — прочь
 function viewReset(ms) {
   playTok++;
+  airTok++;
   zoomCur = -1;
   inkView = null;
   sendAir(null, ms);
   ptsAir = ptsFindAir(0); // весь слайд без рисунка — это точка 0
   ptsPlaying = null;
-  if (ptsOn() && $('inkDialog').open) inkView = clampView(ptsState(ptsSel).v); // в окне — открытая точка
+  if (ptsOn() && $('inkDialog').open) inkView = clampView(ptsShown(ptsSel).v); // в окне — открытая точка
   viewLocal(ms);
 }
 
@@ -653,22 +836,22 @@ function renderZoomBar() {
   $('zoomLevel').textContent = Math.round(camZ() * 100) + '%';
   $('zoomFit').disabled = !inkView;
   const po = ptsOn();
-  // «По точкам»: точки ставятся сами, «Сразу в эфир / Подготовить» не нужны — показ по щелчку на точке
   $('zoomAdd').hidden = po;
-  document.querySelector('.zoom-bar .zoom-mode').style.display = po ? 'none' : ''; // у .tool-group свой display — hidden не сработает
+  $('inkDialog').classList.toggle('prep', po);
+  $('zoomLiveOn').setAttribute('aria-pressed', String(!po));
+  $('zoomLiveOff').setAttribute('aria-pressed', String(po));
   if (po) {
     $('zoomNext').disabled = !ptsList().length;
     $('zoomClearPts').hidden = !ptsList().length;
     renderPts();
+    if (typeof InkTl !== 'undefined') InkTl.render();
     return;
   }
   $('zoomPts').classList.remove('pts');
+  if (typeof InkTl !== 'undefined') InkTl.render();
   const pts = zoomPts();
   $('zoomNext').disabled = !pts.length;
   $('zoomClearPts').hidden = !pts.length;
-  const live = settings.zoomLive !== false;
-  $('zoomLiveOn').setAttribute('aria-pressed', String(live));
-  $('zoomLiveOff').setAttribute('aria-pressed', String(!live));
   $('zoomPts').replaceChildren(...pts.map((p, i) => {
     const b = Object.assign(document.createElement('button'), { className: 'zp', textContent: String(i + 1), title: `Точка ${i + 1}: ${p.z > 1.01 ? '×' + p.z.toFixed(1) : 'весь слайд'} — щелчок: плавно перелететь (клавиша ${i + 1}). Крестик или Delete — удалить, правая кнопка — заменить` });
     b.setAttribute('aria-pressed', String(i === zoomCur));
@@ -778,8 +961,11 @@ function zoomBy(k) {
   setViewTo({ x: c.x, y: c.y, z: camZ() * k });
 }
 
-// Ключ слайда: по нему запомненный рисунок находится снова, когда к слайду возвращаются
-function slideKey(c) {
+// Ключ слайда: по нему рисунок и анимация находятся снова, когда к слайду возвращаются.
+// Слайд презентации — по его id (content.sid): у повторов припева анимация у каждого своя, правка текста её не теряет.
+// Без id (стих из «Библии», файл из медиапула) — по содержимому
+const slideKey = (c) => (c.sid ? 's:' + c.sid : slideHash(c));
+function slideHash(c) {
   const raw = c.type + '|' + (c.url || '') + '|' + (c.text || '') + '|' + (c.ref || '') + '|' +
     (c.verses ? c.verses.map((v) => v.n).join(',') : '') + '|' + (c.elements ? JSON.stringify(c.elements) : '');
   let h = 5381;
@@ -787,16 +973,38 @@ function slideKey(c) {
   return h.toString(36) + raw.length.toString(36);
 }
 
+// Раньше ключ был только по содержимому, и анимация одного припева была у всех одинаковых. Один раз раздаём её слайдам:
+// каждый получает свою копию. Старые записи остаются — их находят слайды без id. '~sid' — отметка «уже раздано»
+function animToSids() {
+  const stores = [[ptsStore, savePtsStore], [inkStore, saveInkStore], [zoomStore, saveZoomStore]].filter(([st]) => !st['~sid']);
+  if (!stores.length) return;
+  if (stores.some(([st]) => Object.keys(st).length)) {
+    for (const it of Object.values(lib.items)) for (const s of it.slides || []) {
+      if (['audio', 'live'].includes(s.k)) continue;
+      const h = slideHash(Slides.content(s, {}));
+      for (const [st] of stores) if (st[h] && !st['s:' + s.id]) st['s:' + s.id] = clone(st[h]);
+    }
+  }
+  for (const [st, save] of stores) { st['~sid'] = 1; save(); }
+}
+// Слайд скопировали (Slides.copy) — у копии та же анимация, дальше своя
+function animCopied(from, to) {
+  for (const [st, save] of [[ptsStore, savePtsStore], [inkStore, saveInkStore], [zoomStore, saveZoomStore]]) {
+    if (st['s:' + from]) { st['s:' + to] = clone(st['s:' + from]); save(); }
+  }
+}
+
 // На экран и в предпросмотр — только показанное; animFrom — с какой фигуры прорисовать анимацией
 // Возвращает, сколько мс идёт прорисовка (по предпросмотру)
-function pushInk(animFrom) {
-  const opts = Number.isInteger(animFrom) ? { animFrom } : undefined;
+// at — когда начинается каждая новая фигура, мс (группа шагов); нет — рисуются по очереди
+function pushInk(animFrom, at) {
+  const opts = Number.isInteger(animFrom) ? { animFrom, ...(at ? { at } : {}) } : undefined;
   const ms = Scene.setInk(prevStage, inkShapes, opts) || 0;
   // Слайд сменило другое окно (удалённый режим, renderer.js: liveFollow) — экраны его рисунок уже получили; своё не шлём,
   // иначе рисунок, начатый на планшете сразу после смены слайда, стирался бы
   if (typeof liveFollowing !== 'undefined' && liveFollowing) return ms;
   window.api.setInk(inkShapes, opts);
-  Compose.progInk(opts && inkShapes && inkShapes.length ? { shapes: inkShapes, animFrom: opts.animFrom } : inkShapes);
+  Compose.progInk(opts && inkShapes && inkShapes.length ? { shapes: inkShapes, ...opts } : inkShapes);
   syncInkButtons();
   if ($('inkDialog').open) drawInkSvg();
   return ms;
@@ -813,15 +1021,14 @@ function syncInkButtons() {
    Сколько осталось — цифрой на кнопке; точки слайда запоминаются (cp.animPts), NEXT работает и при закрытом окне */
 function syncNextBtn() {
   if (inkOff) return; // кнопка NEXT — про слайд на экране, а окно сейчас про другой
-  const on = ptsOn();
-  const n = on ? Math.max(0, ptsList().length - Math.max(0, ptsAir)) : 0;
-  $('animNext').hidden = !on;
+  const n = Steps.left();
+  $('animNext').hidden = !n && !(ptsList().length && ptsAir > 0);
   $('animNext').classList.toggle('ready', n > 0);
   $('animNextN').textContent = n ? String(n) : '';
-  $('animStepMode').setAttribute('aria-pressed', String(on));
 }
 function animNext() {
-  if (!ptsOn()) return false;
+  if (Steps.play()) return true;
+  if (!ptsList().length) { flashStatus('У этого слайда нет шагов анимации'); return false; }
   return ptsNext();
 }
 function setAnimStep(on) {
@@ -837,19 +1044,16 @@ function setAnimStep(on) {
   }
   syncNextBtn();
   renderZoomBar();
-  flashStatus(on ? 'По точкам: каждое действие в окне — новая точка. Щелчок по точке или NEXT — зрители видят переход к ней' : 'Режим «По точкам» выключен');
+  flashStatus(on ? 'Подготовка: каждое действие станет шагом этого слайда, зрители ничего не видят' : 'Сразу в эфир: зрители видят всё, что вы делаете');
 }
 $('animNext').addEventListener('click', animNext);
 $('animNext').addEventListener('contextmenu', (e) => {
   e.preventDefault();
   showMenu(e, [
-    { label: 'Начать сначала (точка 0)', disabled: !ptsList().length, fn: () => ptsPlay(0) },
-    { label: 'На точку назад', disabled: ptsAir <= 0, fn: ptsBack },
-    '-',
-    { label: 'Выключить режим «По точкам»', fn: () => setAnimStep(false) },
+    { label: 'Начать сначала', disabled: !ptsList().length, fn: () => ptsPlay(0) },
+    { label: 'На шаг назад', disabled: ptsAir <= 0, fn: ptsBack },
   ]);
 });
-$('animStepMode').addEventListener('click', () => setAnimStep(!settings.animStep));
 syncNextBtn();
 
 // «Готово» / пробел: подготовленное проигрывается зрителям по порядку —
@@ -882,10 +1086,11 @@ function inkConfirm() {
   return true;
 }
 
-function rememberInk() {
+function rememberInk(force) {
   if (!inkKey) return;
-  if (settings.inkKeep && inkShapes.length) inkStore[inkKey] = inkShapes;
-  else delete inkStore[inkKey];
+  // Рисунок «Сразу в эфир» живёт до смены слайда. Запомненные раньше рисунки (cp.ink) остаются, пока их не сотрут
+  if (!force || !inkStore[inkKey]) return;
+  if (inkShapes.length) inkStore[inkKey] = inkShapes; else delete inkStore[inkKey];
   saveInkStore();
 }
 
@@ -899,7 +1104,7 @@ function inkSlideChanged(content) {
     inkShapes = key && inkStore[key] ? clone(inkStore[key]) : [];
     inkPending = [];
     pushInk();
-    playTok++;
+    airTok++;
     sendAir(null, 0);
     ptsPlaying = null;
     return;
@@ -927,10 +1132,11 @@ function inkWipeLive() {
   // Убрали и подготовленные движения камеры — камера окна к тому, что видят зрители
   if (inkPending.some((s) => s.t === 'view')) { inkView = airView ? { ...airView } : null; viewLocal(300); }
   inkPending = [];
+  airTok++; // начатый показ шагов дальше не идёт
   ptsAir = ptsFindAir(0);
   ptsPlaying = null;
   syncNextBtn();
-  rememberInk();
+  rememberInk(true);
   pushInk();
 }
 
@@ -946,13 +1152,14 @@ function openInkFor(item, slide) {
   zoomDrag = null;
   ptsPlaying = null;
   ptsSel = ptsList().length;
-  inkView = clampView(ptsState(ptsSel).v);
+  inkView = clampView(ptsShown(ptsSel).v);
   $('inkFor').textContent = '«' + inkOff.name + '»';
   // «Запуск» запоминается: у слайда без анимации — то, что выбирали в прошлый раз (settings.inkTrigLast);
   // слайду он запишется с первой точкой (пустой слайд значок анимации не получает)
   const fresh = !slide.animOn && !ptsList().length;
   const last = ['show', 'reclick'].includes(settings.inkTrigLast) ? settings.inkTrigLast : '';
   inkOff.trig = fresh ? last : null;
+  $('inkTrig').disabled = false;
   $('inkTrig').value = fresh ? last : slide.animOn || '';
   $('inkDialog').classList.add('off');
   $('zoomMs').value = String(settings.zoomMs);
@@ -961,39 +1168,49 @@ function openInkFor(item, slide) {
   syncInkButtons();
   inkLayout();
 }
+// Слайд, про который сейчас окно: выбранный в списке или тот, что на экране (стих Библии и медиа — null)
+function inkSlideRef() {
+  if (inkOff) { const item = lib.items[inkOff.item]; const slide = item && item.slides.find((x) => x.id === inkOff.sid); return slide ? { item, slide } : null; }
+  if (bShown || !plShown) return null;
+  const x = entryByKey(plShown.key, keyView(plShown.view));
+  const slide = x && x.item.slides.find((s) => s.id === plShown.sid);
+  return slide && slide.k !== 'audio' ? { item: x.item, slide } : null;
+}
 // Когда запускать анимацию этого слайда (поле «Запуск» в окне)
 $('inkTrig').addEventListener('change', () => {
-  if (!inkOff) return;
-  const item = lib.items[inkOff.item];
-  const sl = item && item.slides.find((x) => x.id === inkOff.sid);
-  if (!sl) return;
+  const ref = inkSlideRef();
+  if (!ref) return;
+  const { item, slide: sl } = ref;
   const v = $('inkTrig').value;
   settings.inkTrigLast = v; // следующие слайды откроются с этим же запуском
   saveSettings();
-  inkOff.trig = null;
+  if (inkOff) inkOff.trig = null;
   if (v) sl.animOn = v; else delete sl.animOn;
   touched(item);
+  syncNextBtn();
   if (typeof renderService === 'function') renderService();
-  flashStatus({ show: 'Анимация начнётся сама, как только слайд покажут', reclick: 'Анимация — по второму щелчку по слайду, когда он уже на экране', '': 'Анимация — кнопкой NEXT над предпросмотром (режим «По точкам»)' }[v]);
+  flashStatus({ show: 'Анимация начнётся сама, как только слайд покажут', reclick: 'Анимация — по второму щелчку по слайду, когда он уже на экране', '': 'Анимация — по «Дальше»: пробел, → или пульт' }[v]);
 });
 
-/* Запуск анимации слайда (slide.animOn): все точки по порядку у зрителей. Сменили слайд — не доигрывается (inkAutoTok) */
+/* Запуск анимации слайда (slide.animOn): все части по порядку у зрителей. Сменили слайд — не доигрывается (inkAutoTok) */
 async function inkPlayAll(delay = 0) {
   const tok = ++inkAutoTok;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   if (delay) await sleep(delay);
   const n = ptsList().length;
   if (!n || inkOff) return false;
-  for (let k = Math.max(1, ptsAir + 1); k <= n; k++) {
-    if (tok !== inkAutoTok) return false;
+  for (let k = Math.max(1, ptsAir + 1); k <= ptsList().length; k = InkSteps.secEnd(ptsList(), k) + 1) {
+    if (tok !== inkAutoTok || inkOff) return false;
+    const { end } = InkSteps.plan(ptsList(), k, InkTl.durOf);
     ptsPlay(k);
-    await sleep((ptsPlaying ? ptsPlaying.ms : 600) + 150);
+    await sleep(end + 340); // 0,07 с — поставить прошлое, 0,12 с — начало рисунка, 0,15 с — передышка
   }
   return true;
 }
 // playlist.js: слайд только что показали
 function inkSlideShown(slide) {
   if (slide && slide.animOn === 'show') inkPlayAll(450); // после перехода слайда
+  syncNextBtn();
 }
 // playlist.js: щёлкнули по слайду, который уже на экране; true — анимация пошла
 function inkSlideReclick(slide) {
@@ -1007,11 +1224,13 @@ function inkSlideReclick(slide) {
 function openInk() {
   if (inkOff && $('inkDialog').open) $('inkDialog').close();
   if (!liveBuild) { showNotice('Сначала выведите слайд на экран, потом увеличивайте и рисуйте поверх него', true); return; }
-  document.querySelectorAll('input[name=inkMode]').forEach((r) => { r.checked = r.value === (settings.inkKeep ? 'keep' : 'temp'); });
+  const ref = inkSlideRef();
+  $('inkTrig').value = (ref && ref.slide.animOn) || '';
+  $('inkTrig').disabled = !ref;
   $('zoomMs').value = String(settings.zoomMs);
   if (!$('zoomMs').value) $('zoomMs').value = '1000';
   // «По точкам»: открыть последнюю точку слайда
-  if (ptsOn()) { ptsSel = ptsList().length; inkView = clampView(ptsState(ptsSel).v); }
+  if (ptsOn()) { ptsSel = ptsList().length; inkView = clampView(ptsShown(ptsSel).v); }
   $('inkDialog').showModal();
   syncInkButtons();
   inkLayout();
@@ -1063,16 +1282,17 @@ function inkPaint(shapes, prepFrom = Infinity) {
 function drawInkSvg() {
   if (ptsOn()) {
     // «По точкам»: в окне — открытая точка (её рисунок), а не то, что у зрителей
-    inkPaint(ptsState(ptsSel).s.concat(inkDraft ? [inkDraft] : []));
-    const np = ptsList().length;
+    inkPaint(ptsShown(ptsSel).s.concat(inkDraft ? [inkDraft] : []));
+    const np = InkSteps.blocks(ptsList()).length;
+    const cur = ptsNum(ptsSel);
     if (inkOff) {
-      $('inkState').textContent = np ? `Точка ${ptsSel} из ${np}. Зрители ничего не видят: щелчок по точке — посмотреть переход здесь` : 'Увеличивайте, двигайте, рисуйте, выделяйте маркером — каждое действие станет точкой анимации этого слайда';
+      $('inkState').textContent = np ? `Точка ${cur} из ${np}. Зрители ничего не видят: щелчок по точке — посмотреть переход здесь` : 'Увеличивайте, двигайте, рисуйте, выделяйте маркером — каждое действие станет точкой анимации этого слайда';
       $('inkState').classList.toggle('on', !!ptsPlaying);
       return;
     }
     $('inkState').textContent = np
-      ? `Открыта точка ${ptsSel} из ${np} — новое действие встанет после неё. Щелчок по точке, пробел или NEXT — показать зрителям`
-      : 'По точкам: увеличивайте, двигайте, рисуйте — каждое действие станет точкой. Щелчок по точке — зрители увидят переход к ней';
+      ? `Шаг ${cur} из ${np}. Зрители не видят. Пробел или «Дальше» — показать зрителям следующий шаг`
+      : 'Подготовка: увеличивайте, двигайте, рисуйте — каждое действие станет шагом. Зрители ничего не видят';
     $('inkState').classList.toggle('on', !!ptsPlaying);
     return;
   }
@@ -1082,8 +1302,7 @@ function drawInkSvg() {
   const n = inkPending.length - nv;
   const parts = [n ? `рисунков: ${n}` : '', nv ? `движений камеры: ${nv}` : ''].filter(Boolean).join(', ');
   $('inkState').textContent = parts ? `Подготовлено — ${parts}. Зрители пока не видят. «Готово» или пробел — проиграть по порядку.`
-    : settings.zoomLive !== false ? 'Лупа — крупный план сразу у зрителей. Рисунок и маркер — после «Готово» или пробела'
-      : 'Подготовка: увеличивайте, рисуйте, двигайте — зрители увидят всё по порядку после «Готово» или пробела';
+    : 'Зрители видят всё сразу. При смене слайда пропадёт';
   $('inkState').classList.toggle('on', !!parts);
 }
 
@@ -1207,8 +1426,11 @@ const inkEnd = () => {
   if (!inkDraft) return;
   if (inkDraft.t === 'mk') inkDraft = markerOnText(inkDraft) || (straightenMarker(inkDraft), inkDraft);
   if (ptsOn()) { const d = inkDraft; inkDraft = null; ptsRecord(d); drawInkSvg(); return; } // рисунок — новая точка
-  inkPending.push(inkDraft);
+  // «Сразу в эфир»: отпустили — у зрителей рисунок прочертился
+  const from = inkShapes.length;
+  inkShapes = inkShapes.concat(inkDraft);
   inkDraft = null;
+  pushInk(from);
   drawInkSvg();
 };
 $('inkSvg').addEventListener('pointerup', inkEnd);
@@ -1230,7 +1452,7 @@ function inkUndo() {
     return;
   }
   inkShapes.pop();
-  rememberInk();
+  rememberInk(true);
   pushInk();
 }
 $('inkUndo').addEventListener('click', inkUndo);
@@ -1257,16 +1479,8 @@ $('inkArea').addEventListener('wheel', (e) => {
 $('zoomFit').addEventListener('click', () => { zoomCur = -1; setViewTo(null); });
 $('zoomAdd').addEventListener('click', zoomAdd);
 $('zoomClearPts').addEventListener('click', () => (ptsOn() ? ptsClear() : zoomClearAll()));
-// Режим: «Сразу в эфир» или «Подготовить» (проиграть по «Готово»)
-function setZoomLive(on) {
-  settings.zoomLive = on;
-  saveSettings();
-  renderZoomBar();
-  drawInkSvg();
-  flashStatus(on ? 'Крупный план — сразу у зрителей' : 'Подготовка: зрители увидят всё по «Готово» или пробелу');
-}
-$('zoomLiveOn').addEventListener('click', () => setZoomLive(true));
-$('zoomLiveOff').addEventListener('click', () => setZoomLive(false));
+$('zoomLiveOn').addEventListener('click', () => { if (settings.animStep) setAnimStep(false); });
+$('zoomLiveOff').addEventListener('click', () => { if (!settings.animStep) setAnimStep(true); });
 $('zoomNext').addEventListener('click', () => zoomStep(1));
 $('zoomMs').addEventListener('change', () => { settings.zoomMs = Number($('zoomMs').value) || 1000; saveSettings(); });
 $('inkOpen').addEventListener('click', openInk);
@@ -1282,7 +1496,7 @@ $('inkDialog').addEventListener('keydown', (e) => {
     let ok = true;
     // «По точкам»: цифра — показать эту точку зрителям, Delete — удалить открытую, P не нужна (точки ставятся сами)
     if (ptsOn() && (dg || e.code === 'KeyP' || e.code === 'Delete')) {
-      if (dg) ptsPlay(Number(dg[2]));
+      if (dg) { const b = Number(dg[2]) ? InkSteps.blocks(ptsList())[Number(dg[2]) - 1] : { first: 0 }; if (b) ptsPlayLocal(b.first); }
       else if (e.code === 'KeyP') flashStatus('По точкам: точки ставятся сами — каждое действие становится точкой');
       else if (ptsSel > 0) ptsDelete(ptsSel);
     } else if (dg && dg[2] === '0') { zoomCur = -1; setViewTo(null); } else if (dg) zoomGo(Number(dg[2]) - 1);
@@ -1300,7 +1514,7 @@ $('inkDialog').addEventListener('keydown', (e) => {
     e.preventDefault();
     // Подготовленного нет, а шаги ждут NEXT — пробел и есть NEXT
     if (ptsOn()) ptsNext();
-    else if (!inkConfirm()) flashStatus('Нечего показывать — сначала увеличьте, нарисуйте или выделите маркером');
+    else flashStatus('Зрители и так всё видят. Чтобы показывать по шагам, выберите «Подготовить»');
   }
 });
 // Щелчок мимо окна (по затемнению) — закрыть, как Esc. Только если и нажали, и отпустили снаружи:
@@ -1318,6 +1532,7 @@ $('inkDialog').addEventListener('click', (e) => {
   if (out) $('inkDialog').close();
 });
 $('inkDialog').addEventListener('close', () => {
+  if (ptsDrag) { ptsDrag = null; renderZoomBar(); } // закрыли, пока точку тянули, — она остаётся на месте
   if (Scene.inkUnder) Scene.inkUnder($('inkStage'), []);
   Scene.clear($('inkStage'));
   const ptsWas = !!inkOff || ptsOn(); // точки могли поменяться — значки анимации в ленте заново
@@ -1342,11 +1557,6 @@ $('inkDialog').addEventListener('close', () => {
   inkView = airView ? { ...airView } : null;
   syncInkButtons();
 });
-document.querySelectorAll('input[name=inkMode]').forEach((r) => r.addEventListener('change', () => {
-  settings.inkKeep = r.value === 'keep';
-  saveSettings();
-  rememberInk();
-}));
 
 // У маркера своя палитра (яркие полупрозрачные), у остальных инструментов — своя
 function setInkTool(tool) {

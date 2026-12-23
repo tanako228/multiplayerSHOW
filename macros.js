@@ -1177,6 +1177,7 @@ function mcDropAt(t, m, e) {
 // То же без мыши: правая кнопка по слайду или пункту → «Привязать макрос…»
 // Макросы, уже стоящие на этом объекте, отмечены «✓»: щелчок по ним убирает макрос; внизу — «Убрать …» по одному и все сразу
 function mcAttachMenu(e, t) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const h = mcHolderOf(t);
   const on = h ? mcList(h.holder[h.key]) : [];
   const items = lib.macros.map((m) => {
@@ -1326,6 +1327,7 @@ function mcNorm(m) {
 
 // Открыть вкладку «Макросы» (с нужным макросом)
 function openMacroTab(id) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   if (id) mcSelectMacro(id);
   setTab('macros');
 }
@@ -1357,6 +1359,7 @@ function mcRenderAll() {
   mcRenderCanvas();
   mcRenderProps();
   mcRenderLog();
+  if (typeof PhraseUi !== 'undefined') PhraseUi.render(); // второй вид макроса — фразой (mcphraseui.js)
 }
 
 // Обновление после выполнения (подсветка нод, точки в списке, журнал) — не чаще кадра
@@ -1405,6 +1408,8 @@ function mcRenderList() {
   }
   box.replaceChildren(...list.map((m) => {
     const row = Object.assign(document.createElement('div'), { className: 'mc-mrow' + (m.id === mcOpenId ? ' sel' : '') + (m.enabled ? '' : ' off'), draggable: true, title: 'Перетащите на слайд, пункт плейлиста или файл медиапула — привяжется. Правая кнопка — меню' });
+    const say = typeof PhraseUi !== 'undefined' && PhraseUi.sentence(m); // что делает — словами
+    if (say) row.title = say + '\n\n' + I18n.t(row.title);
     const chk = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!m.enabled, title: m.enabled ? 'Включён — выключить' : 'Выключен — включить' });
     chk.addEventListener('click', (e) => e.stopPropagation());
     chk.addEventListener('change', () => { m.enabled = chk.checked; saveLib(); mcRenderAll(); });
@@ -2207,7 +2212,7 @@ function mcPaste(shift = 30, at) {
 // Клавиши во вкладке «Макросы» (renderer.js зовёт раньше общих). true — обработано
 function mcEdKey(e) {
   if (e.code === 'Space') return true; // пробел — двигать холст, а не листать слайды
-  if (!mcOpen()) return false;
+  if (!mcOpen() || PhraseUi.on()) return false; // ноды спрятаны — Delete и Ctrl+V их не трогают
   const c = (e.ctrlKey ? 'Ctrl+' : '') + (e.shiftKey ? 'Shift+' : '') + e.code;
   if (c === 'Delete' || c === 'Backspace') { mcDeleteSel(); return true; }
   if (c === 'Ctrl+KeyC') { mcCopy(); return true; }

@@ -251,6 +251,8 @@ contextBridge.exposeInMainWorld('api', {
   // Внешние устройства (ctlapi.js ↔ ctlsrv.js): настройка { on, key, lan } → сведения; команды { rid, a, x } и ответ { rid, res }
   ctlConfig: (c) => ipcRenderer.invoke('ctl:config', c),
   ctlInfo: () => ipcRenderer.invoke('ctl:info'),
+  ctlHttp: (r) => ipcRenderer.invoke('ctl:http', r), // нода «Веб-запрос»: { url, method, body } → { status, text } | { err }
+  ctlDeckOpen: () => ipcRenderer.invoke('ctl:deckOpen'),
   ctlState: (s) => ipcRenderer.invoke('ctl:state', s),
   ctlDone: (r) => ipcRenderer.invoke('ctl:done', r),
   ctlModDir: () => ipcRenderer.invoke('ctl:modDir'),

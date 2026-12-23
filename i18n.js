@@ -344,5 +344,7 @@ const I18n = (() => {
   else queueMicrotask(start);
 
   const LOC = { ru: 'ru-RU', en: 'en-GB', et: 'et-EE' };
-  return { t: (s) => t(s), add, set, src, get lang() { return lang; }, get loc() { return LOC[lang]; }, get manual() { return manual; }, LANGS };
+  // Строка на всех языках сразу (поиск функций находит на любом): [русский, перевод…]
+  const all = (s) => [s, lookup(normAll(s), 0), lookup(normAll(s), 1)].filter(Boolean);
+  return { all, t: (s) => t(s), add, set, src, get lang() { return lang; }, get loc() { return LOC[lang]; }, get manual() { return manual; }, LANGS };
 })();

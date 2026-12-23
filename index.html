@@ -257,6 +257,7 @@
     .verse:hover { background: var(--panel); }
     .verse .n { color: var(--muted); min-width: 2.2ch; text-align: right; flex: none; }
     .verse.sel { background: var(--field); box-shadow: inset 0 0 0 1px var(--brown); }
+    .verse.sel.cur { box-shadow: inset 0 0 0 2px var(--brown), inset 5px 0 0 var(--brown); }
     .verse.marked { border-left-color: var(--brown); }
     .verse.live { border-left-color: var(--live); background: var(--live-soft); }
     .result { padding: 8px 12px; border-radius: calc(4px * var(--rk, 1)); cursor: pointer; line-height: 1.45; }
@@ -579,9 +580,10 @@
 
     .song-edit { flex: 1; min-height: 0; display: flex; gap: 14px; padding: 14px 18px; }
     .song-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-    .song-namebar { display: flex; gap: 8px; }
-    .song-namebar #songName { flex: 1; min-width: 0; }
-    .song-namebar #songGenre, .song-namebar #songCcli { width: 160px; flex: none; }
+    /* Узкая колонка: название — своей строкой во всю ширину, остальные поля под ним */
+    .song-namebar { display: flex; flex-wrap: wrap; gap: 8px; }
+    .song-namebar #songName { flex: 1 1 260px; min-width: 0; }
+    .song-namebar #songGenre, .song-namebar #songCcli { flex: 0 1 150px; min-width: 90px; }
     .song-namebar #songKeyIn, .song-namebar #songTempo, .song-namebar #songTime { width: 74px; flex: none; }
     /* Быстрый поиск (quick.js): плавающее окно, закрывается щелчком мимо */
     #quick { position: fixed; z-index: 900; top: 56px; left: 50%; transform: translateX(-50%); width: min(1000px, calc(100vw - 32px)); height: min(600px, calc(100vh - 90px));
@@ -858,8 +860,8 @@
     /* Надпись, которую правят прямо на слайде (richtext.js) — в «Быстрой правке» и на холсте редактора тем */
     .rt-edit { cursor: text; -webkit-user-select: text; user-select: text; pointer-events: auto; outline: none; caret-color: currentColor; } /* без рамок вокруг строк — решение владельца 11.12 */
     .ink-dlg .ink-for { font-weight: 400; font-size: .8em; color: var(--muted); }
-    .ink-dlg:not(.off) .ink-for, .ink-dlg:not(.off) .ink-off { display: none !important; }
-    .ink-dlg.off :is(#inkWipe, .zoom-mode, #zoomAdd, #animStepMode, .ink-live) { display: none !important; }
+    .ink-dlg:not(.off) .ink-for, .ink-dlg:not(.off):not(.prep) .ink-off { display: none !important; }
+    .ink-dlg.off :is(#inkWipe, .zoom-mode, #zoomAdd) { display: none !important; }
     #inkStage { position: absolute; left: 0; top: 0; overflow: hidden; background: #000; transform-origin: 0 0; }
     #inkSvg { position: absolute; cursor: crosshair; touch-action: none; }
     .ink-dlg .dlg-foot { align-items: center; }
@@ -889,6 +891,27 @@
     #zoomPts.pts button.pt.play { border-color: var(--live); color: var(--live); background: var(--live-soft); }
     #zoomPts.pts button.pt.play::before { content: ''; position: absolute; inset: -2px; border-radius: inherit; border: 2px solid var(--live); animation: ptRing 1s ease-out infinite; pointer-events: none; }
     #zoomPts.pts button.pt.pop { animation: ptPop .55s cubic-bezier(.3,1.6,.5,1); }
+    /* Играют вместе — столбиком под главной точкой; «сразу после» — короткая связь; ждёт камеру — пунктир */
+    .zoom-bar:has(.pt-sub) { align-items: flex-start; }
+    .zoom-bar:has(.pt-sub) > :is(b, #zoomLevel, span:not([class])) { line-height: 34px; }
+    #zoomPts.pts { position: relative; align-items: flex-start; }
+    #zoomPts .pt { touch-action: none; }
+    #zoomPts .pt-col { position: relative; display: inline-flex; flex-direction: column; align-items: flex-start; border-radius: calc(12px * var(--rk, 1)); }
+    /* Столбик шире главной точки — связь тянется над ним до следующей */
+    #zoomPts .pt-col:has(.pt-sub)::before { content: ''; position: absolute; left: 32px; right: 0; top: 13.5px; height: 3px; background: var(--line); }
+    #zoomPts .pt-col:has(+ .zp-link.done)::before { background: var(--live); }
+    #zoomPts .pt-sub { position: relative; display: grid; grid-template-columns: repeat(var(--n, 1), auto); gap: 4px; padding-top: 7px; }
+    #zoomPts .pt-sub::before { content: ''; position: absolute; left: 13.5px; top: 0; width: 3px; height: 7px; background: var(--live); }
+    #zoomPts.pts .pt-sub button.pt { height: 22px; min-width: 34px; padding: 0 6px; font-size: 11px; }
+    #zoomPts.pts .pt-sub button.pt[data-kind=ink]::after { bottom: 1px; height: 2px; }
+    #zoomPts .zp-link { margin-top: 13.5px; }
+    #zoomPts .zp-link.auto { width: 12px; }
+    #zoomPts.pts button.pt.wait { border-style: dashed; border-color: var(--warn); }
+    #zoomPts.dragging .zp-x { display: none !important; }
+    #zoomPts .drag { z-index: 5; cursor: grabbing; opacity: .85; pointer-events: none; }
+    #zoomPts .pt-col.drop { outline: 2px solid var(--live); outline-offset: 3px; }
+    #zoomPts .pt-col.drop::after { content: ''; position: absolute; left: 0; top: calc(100% + 6px); width: 30px; height: 18px; border: 2px dashed var(--live); border-radius: 999px; background: var(--live-soft); pointer-events: none; z-index: 4; }
+    #zoomPts .pt-gap { position: absolute; width: 4px; height: 38px; margin-left: -2px; border-radius: 2px; background: var(--live); z-index: 4; pointer-events: none; }
     @keyframes ptRing { from { transform: scale(1); opacity: .9; } to { transform: scale(1.7); opacity: 0; } }
     @keyframes ptPop { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
     #zoomPts .zp-link { position: relative; width: 30px; height: 3px; border-radius: 2px; background: var(--line); flex: none; }
@@ -909,7 +932,7 @@
       background: var(--field-solid, var(--panel)); color: var(--text); border: 1px solid var(--line); font: 600 11px/1 sans-serif; opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 2; }
     #inkColors .swatch:hover .sw-x { opacity: 1; pointer-events: auto; }
     #inkColors .swatch .sw-x:hover { background: var(--warn); color: #fff; border-color: var(--warn); }
-    .zoom-mode button[aria-pressed=true], #animStepMode[aria-pressed=true] { border-color: var(--live); color: var(--live); background: var(--live-soft); }
+    .zoom-mode button[aria-pressed=true] { border-color: var(--live); color: var(--live); background: var(--live-soft); }
     #inkSvg.tool-zoom { cursor: zoom-in; }
     #inkSvg.tool-zoomout { cursor: zoom-out; }
     #inkSvg.tool-pan { cursor: grab; }
@@ -1281,6 +1304,7 @@
     .vb-pick[aria-expanded=true] .vb-caret { transform: rotate(180deg); }
     .vb-pick .vb-val { color: var(--text); max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
     #viewBar .vb-pick output { min-width: 0; color: var(--text); }
+    #stepsBtn[aria-pressed=false] :is(.vb-ic, .vb-name, .vb-val) { color: var(--muted); }
     #viewBar .off .vb-pick output { color: var(--muted); }
     /* Кнопка «Переход» медиапула — сразу после пути папки; поиск и × — справа */
     .pool-bar .pool-path { flex: 0 1 auto; }
@@ -1906,6 +1930,11 @@
     .set-sec[data-sec="dev"] .ctl-steps { margin: 0 0 8px; padding-left: 20px; font-size: 13px; line-height: 1.45; }
     .set-sec[data-sec="dev"] .ctl-steps li { margin-bottom: 4px; }
     .set-sec[data-sec="dev"] .ctl-btns { justify-content: flex-start; gap: 8px; }
+    .set-sec[data-sec="dev"] .dk-row:not([hidden]) { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+    .set-sec[data-sec="dev"] .dk-qr { flex: none; width: 176px; padding: 10px; background: #fff; border-radius: calc(12px * var(--rk, 1)); } /* QR читается только на белом */
+    .set-sec[data-sec="dev"] .dk-qr svg { display: block; width: 100%; height: auto; }
+    .set-sec[data-sec="dev"] .dk-row .ctl-steps { flex: 1 1 260px; }
+    .set-sec[data-sec="dev"] .cu-url { display: block; margin: 8px 0; padding: 8px 10px; border-radius: calc(6px * var(--rk, 1)); background: var(--field); border: 1px solid var(--line); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
     .set-sec[data-sec="dev"] .ctl-cmds { display: grid; gap: 3px; margin-top: 8px; }
     .set-sec[data-sec="dev"] .ctl-cmd { display: grid; grid-template-columns: minmax(150px, auto) 1fr auto; gap: 10px; align-items: center; padding: 4px 6px 4px 10px; border-radius: calc(6px * var(--rk, 1)); background: var(--field); border: 1px solid var(--line); font-size: 12px; }
     .set-sec[data-sec="dev"] .ctl-cmd code { font-size: 12px; color: var(--text); white-space: nowrap; user-select: text; }
@@ -2390,6 +2419,9 @@
     .te-seg button { border: 0 !important; border-radius: 0 !important; background: var(--field); padding: 4px 8px !important; min-width: 28px; }
     .te-seg button + button { border-left: 1px solid var(--line) !important; }
     .te-seg button[aria-pressed=true] { background: var(--live); color: var(--live-ink); }
+    /* общий вид нажатых кнопок редактора красил подпись цветом самой подсветки — её не было видно */
+    #themesView .te-seg button[aria-pressed=true] { color: var(--live-ink); background: var(--live); }
+    #themesView .te-seg.gl button[aria-pressed=true] { background: transparent; }
     .te-seg button .mp-icon { width: 16px; height: 16px; }
     .te-btns { display: flex; flex-wrap: wrap; gap: 4px; }
     .te-xy { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 10px; }
@@ -2420,6 +2452,12 @@
     .theme-card.cur .ttpl { color: var(--text); }
     /* Предпросмотр шаблона рядом с меню «Шаблон ▾» (tplPeek в tools.js): мышь сквозь него — меню не закрывается */
     .tpl-peek { position: fixed; z-index: 1001; margin: 0; padding: 4px; inset: auto; background: var(--panel); border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); pointer-events: none; overflow: visible; }
+    /* Предпросмотр перехода рядом с меню эффектов (trpeek.js) */
+    .tr-peek { color: var(--text); }
+    .tr-peek .trp-l { display: grid; place-items: center; }
+    .tr-peek .trp-l b { font-size: 46cqh; line-height: 1; color: #fff; text-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
+    .tr-peek .trp-cap { display: flex; justify-content: space-between; gap: 10px; padding: 5px 4px 1px; font-size: 12px; line-height: 16px; }
+    .tr-peek .trp-cap span:last-child { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
     .tpl-peek .mini { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; border-radius: calc(5px * var(--rk, 1)); }
 
     /* ----- Эффекты оформления (Настройки → Оформление → Эффекты; tools.js: applyUiFx) ----- */
@@ -3309,6 +3347,143 @@
       .wc-dlg *, .wc-dlg, #tourRoot *, #gdCard *, #gdFrame::after, .gd-anim * { animation: none !important; }
       .gd-m-btn { opacity: 1; }
     }
+
+    /* ===== Шкала времени (timeline.js) и галерея эффектов ===== */
+    .te-tl { flex: none; border-top: 1px solid var(--line); background: var(--panel); }
+    .te-tl-bar { display: flex; align-items: center; gap: 8px; padding: 3px 10px; min-width: 0; }
+    .te-tl-bar .te-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #teTlToggle { background: none; border-color: transparent; padding: 2px 4px; font-size: 13px; font-weight: 600; white-space: nowrap; flex: none; }
+    #teTlToggle::before { content: '▾'; display: inline-block; margin-right: 6px; color: var(--muted); transition: transform .2s; }
+    .te-tl.shut #teTlToggle::before { transform: rotate(-90deg); }
+    .te-tl.shut :is(#teTlPlay, .te-sub) { display: none; }
+    .tl { font-size: 12px; user-select: none; }
+    .tl[hidden] { display: none; }
+    #inkTl { flex: none; margin: 8px 14px 0; border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); background: var(--field); overflow: hidden; }
+    .tl-body { display: flex; max-height: 176px; overflow-y: auto; }
+    .tl-names { flex: none; width: 150px; border-right: 1px solid var(--line); }
+    .tl-corner { height: 31px; }
+    .tl-name { height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px; cursor: pointer; color: var(--text); border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+    .tl-name .mp-icon { width: 15px; height: 15px; flex: none; }
+    .tl-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tl-name.sel, .tl-row.sel { background: color-mix(in srgb, var(--live) 14%, transparent); }
+    .tl-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; padding-left: 8px; }
+    .tl-lane { position: relative; min-width: 100%; }
+    .tl-ruler { position: relative; height: 31px; color: var(--muted); }
+    .tl-ruler .tl-sec { position: absolute; top: 1px; font-size: 11px; font-weight: 600; white-space: nowrap; color: var(--text); }
+    .tl-ruler i { position: absolute; bottom: 0; width: 1px; height: 5px; background: var(--line); font-style: normal; }
+    .tl-ruler i[data-t]::before { content: attr(data-t); position: absolute; bottom: 3px; left: 3px; font-size: 9px; color: var(--muted); }
+    .tl-row { position: relative; height: 24px; border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent); cursor: copy; }
+    #inkTl .tl-row { cursor: default; }
+    .tl-row.to { background: color-mix(in srgb, var(--live) 22%, transparent); }
+    .tl-name.free { color: var(--muted); }
+    #inkTl .tl-name { cursor: default; }
+    .tl-num { float: left; margin-right: 5px; line-height: 17px; font-size: 10px; font-style: normal; font-weight: 700; opacity: .75; pointer-events: none; }
+    .tl-bar.wait { background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--warn) 32%, transparent) 5px 8px), var(--live); outline: 1px dashed var(--warn); }
+    .tl-tip span:first-child:not(:empty) { margin-right: 6px; color: var(--muted); }
+    .tl-mark { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--live); pointer-events: none; }
+    .tl-mark.out { border-left-color: var(--muted); }
+    .tl-head-line { position: absolute; left: 0; top: 14px; bottom: 0; width: 2px; background: var(--text); opacity: 0; pointer-events: none; }
+    .tl-bar { position: absolute; top: 3px; height: 17px; border-radius: calc(5px * var(--rk, 1)); background: var(--live); color: var(--live-ink); cursor: grab; touch-action: none; padding: 0 9px 0 6px; box-sizing: border-box; }
+    .tl-bar > span { display: block; overflow: hidden; text-overflow: clip; white-space: nowrap; line-height: 17px; font-size: 11px; pointer-events: none; }
+    .tl-bar.out { background: var(--field-solid, var(--panel)); color: var(--text); box-shadow: inset 0 0 0 1px var(--muted); }
+    .tl-bar.ink { background: var(--field-solid, var(--panel)); color: var(--text); box-shadow: inset 0 0 0 1px var(--muted), inset 4px 0 0 var(--bc, var(--live)); padding-left: 9px; }
+    .tl-bar.sel { outline: 2px solid var(--text); outline-offset: 1px; }
+    .tl-bar.drag { cursor: grabbing; z-index: 3; opacity: .9; }
+    .tl-edge { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; cursor: ew-resize; border-radius: inherit; }
+    .tl-edge::after { content: ''; position: absolute; right: 3px; top: 4px; bottom: 4px; width: 2px; background: currentColor; opacity: .5; }
+    .tl-tip { position: absolute; left: 0; top: 19px; z-index: 5; padding: 1px 6px; border-radius: calc(4px * var(--rk, 1)); background: var(--panel-solid, var(--panel)); color: var(--text); border: 1px solid var(--line); font-size: 11px; white-space: nowrap; }
+    .tl-none { padding: 8px 12px 10px; color: var(--muted); }
+    .fx-pop { position: fixed; z-index: 1200; padding: 10px; border: 1px solid var(--line); border-radius: calc(12px * var(--rk, 1)); background: var(--panel-solid, var(--panel)); box-shadow: 0 12px 36px rgba(0, 0, 0, .45); }
+    .fx-grid { display: grid; grid-template-columns: repeat(4, 104px); gap: 6px; }
+    .fx-tile { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 4px 6px; font-size: 12px; background: none; border: 1px solid transparent; }
+    .fx-tile:hover { background: var(--field); border-color: var(--line); }
+    .fx-tile[aria-pressed=true] { border-color: var(--live); color: var(--text); }
+    .fx-pic { display: flex; gap: 3px; height: 20px; align-items: center; }
+    .fx-pic i { width: 12px; height: 12px; border-radius: 3px; background: var(--live); }
+    .fx-none .fx-pic i { background: var(--muted); opacity: .5; }
+    .fx-tile:not(.fx-none):hover .fx-pic i { animation: fxT .8s ease both; }
+    .fx-up { --fy: 12px; } .fx-down { --fy: -12px; } .fx-left { --fx: 18px; } .fx-right { --fx: -18px; } .fx-scale { --fs: .3; } .fx-lines, .fx-wordsUp { --fy: 12px; }
+    :is(.fx-lines, .fx-words, .fx-wordsUp, .fx-chars) .fx-pic i:nth-child(2) { animation-delay: .15s !important; }
+    :is(.fx-lines, .fx-words, .fx-wordsUp, .fx-chars) .fx-pic i:nth-child(3) { animation-delay: .3s !important; }
+    /* Режимы «Подготовка» и «Эфир» (airmode.js) */
+    #modeSeg[hidden] { display: none; }
+    #modeSeg button { padding: 3px 12px; font-size: 13px; }
+    html.mode-air :is(#tabThemes, #addMenu, #svcTheme, #libNew, #plNew, #poolAdd, #qAdd, #mcDockEdit, #svcPane .addBtn) { display: none !important; }
+    html.mode-air #svcFeed .air-hide { display: none !important; }
+    /* слой пункта — только подпись, если выбран свой */
+    html.mode-air .ly-pick { pointer-events: none; }
+    html.mode-air .ly-pick:not(.own) { display: none; }
+    /* шапки песен ниже — слайдам больше места */
+    html.mode-air #svcFeed .svc-ihead .kind { display: none; }
+    html.mode-air #svcFeed .svc-ihead { min-height: 0; padding-block: 3px; }
+    html.mode-air #modeAir[aria-pressed=true] { color: var(--live); font-weight: 600; }
+    /* Макросы фразой (mcphraseui.js) */
+    #macrosView.mc-phrase :is(.mc-nodes-only, .mc-canvas) { display: none !important; }
+    #macrosView.mc-phrase .mc-list { max-height: none; flex: 1; }
+    .mc-phr { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 26px 40px; font-size: 16px; }
+    .mc-phr[hidden] { display: none; }
+    .mc-phr > * { max-width: 860px; }
+    .mc-phr h3 { margin: 0 0 8px; }
+    .mcp-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; margin-bottom: 8px; background: var(--field); border: 1px solid var(--line); border-radius: calc(10px * var(--rk, 1)); }
+    .mcp-row > .mp-icon { width: 22px; height: 22px; flex: none; margin-top: 3px; }
+    .mcp-text { flex: 1; min-width: 0; line-height: 1.75; overflow-wrap: anywhere; }
+    .mcp-slot { display: inline; padding: 1px 7px; font: inherit; line-height: 1.4; text-align: left; color: var(--text); background: color-mix(in srgb, var(--live) 16%, transparent); border: 0; border-bottom: 2px solid var(--live); border-radius: calc(4px * var(--rk, 1)); }
+    .mcp-slot:hover { background: color-mix(in srgb, var(--live) 30%, transparent); }
+    .mcp-slot.need { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); border-bottom-color: var(--warn); }
+    .mcp-extra, .mcp-err { display: block; font-size: 12px; line-height: 1.4; color: var(--muted); }
+    .mcp-err { color: var(--warn); }
+    .mcp-bar { display: flex; gap: 2px; flex: none; opacity: .55; }
+    .mcp-row:hover .mcp-bar, .mcp-bar:focus-within { opacity: 1; }
+    .mcp-bar button { padding: 2px 7px; min-width: 26px; background: none; border-color: transparent; }
+    .mcp-bar button:hover:not(:disabled) { border-color: var(--line); }
+    .mcp-bar .mp-icon { width: 15px; height: 15px; }
+    .mcp-row.mcp-if, .mcp-row.mcp-do { margin-left: 26px; max-width: 834px; }
+    .mcp-add.mcp-if, .mcp-add.mcp-do { margin-left: 26px; }
+    .mc-phr .mcp-slot { font-size: 1em; }
+    .mcp-n { flex: none; min-width: 1.2em; text-align: right; color: var(--muted); line-height: 1.75; font-variant-numeric: tabular-nums; }
+    .mcp-lead { margin: 14px 0 8px; font-weight: 600; }
+    .mcp-add { display: block; width: fit-content; margin-bottom: 8px; font-size: 14px; border-style: dashed; background: none; }
+    .mcp-none { color: var(--muted); padding: 10px; }
+    .mcp-pop { position: fixed; z-index: 1100; display: flex; flex-direction: column; gap: 8px; width: 420px; max-width: calc(100vw - 16px); max-height: min(520px, 76vh); padding: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: calc(12px * var(--rk, 1)); box-shadow: 0 12px 36px rgba(0, 0, 0, .45); }
+    .mcp-pop.form { width: 320px; overflow-y: auto; }
+    .mcp-pop.form > .mc-f { flex: none; }
+    .mcp-list { overflow-y: auto; min-height: 0; }
+    .mcp-opt { display: block; width: 100%; padding: 6px 9px; text-align: left; line-height: 1.35; font-size: 14px; background: none; border-color: transparent; }
+    .mcp-opt.cur, .mcp-opt:hover { background: var(--field); border-color: var(--line); }
+    .mcp-opt.on { color: var(--live); font-weight: 600; }
+    .mcp-opt i { color: var(--muted); }
+    /* Мастер экранов (scrwizard.js) */
+    #scrWiz { width: min(780px, 94vw); }
+    .sw-map { margin: 14px auto 18px; }
+    .sw-map .disp-box span { color: var(--text); font-size: 12px; font-weight: 600; }
+    .sw-map .disp-box small { font-size: 10.5px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sw-map .disp-box.sw-hall { background: color-mix(in srgb, var(--live) 30%, var(--field)); }
+    .sw-map .disp-box.sw-air { background: color-mix(in srgb, var(--live) 14%, var(--field)); border-style: double; border-width: 4px; }
+    .sw-roles h3 { font-size: 13px; margin: 12px 0 8px; }
+    .sw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 8px; }
+    .sw-tile { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 8px 10px; text-align: left; background: var(--field); border: 1px solid var(--line); }
+    .sw-tile:hover { border-color: var(--muted); }
+    .sw-tile[aria-pressed=true] { border-color: var(--live); box-shadow: inset 0 0 0 1px var(--live); }
+    .sw-t { display: flex; flex-direction: column; min-width: 0; }
+    .sw-t small { color: var(--muted); font-size: 11.5px; }
+    .sw-tile .mp-icon { width: 22px; height: 22px; flex: none; }
+    /* Функции и настройки в быстром поиске (cmdsearch.js) */
+    .q-row.q-headrow { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); align-items: end; cursor: default; background: none; }
+    .q-row.q-keyed .w { font-weight: 600; color: var(--text); }
+    .q-hot { font-size: 18px; font-weight: 600; }
+    .q-cmdbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .cmd-found { animation: cmdFound 1.1s ease 2; border-radius: calc(6px * var(--rk, 1)); }
+    @keyframes cmdFound { 50% { box-shadow: 0 0 0 3px var(--live); } }
+    /* Готовые стили текста (looks.js) */
+    .txs { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
+    .txs-b { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 3px 5px; background: none; border: 1px solid transparent; min-width: 0; }
+    .txs-b:hover { border-color: var(--live); background: var(--field); }
+    .txs-pic { width: 100%; height: 34px; display: grid; place-items: center; border-radius: calc(6px * var(--rk, 1)); background: #b9c3c9; color: #222; font-size: 18px; }
+    .txs-pic.dark { background: linear-gradient(135deg, #57707f, #33434d); }
+    .txs-pic b { font-size: 18px; line-height: 1.2; }
+    .txs-nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+    .txs-add .txs-pic { background: none; border: 1px dashed var(--line); color: var(--muted); }
+    @keyframes fxT { from { opacity: 0; translate: var(--fx, 0) var(--fy, 0); scale: var(--fs, 1); } }
   </style>
 </head>
 <body>
@@ -3325,6 +3500,11 @@
     <!-- Название открытого плейлиста или библиотеки — по центру строки -->
     <div class="view-title" id="viewTitle"><span id="svcKind"></span><b id="svcName"></b></div>
     <div class="tabs-side end">
+      <!-- Режим работы (airmode.js): виден, если включён в «Настройки → Показ и звук → Показ» -->
+      <span class="view-toggle" id="modeSeg" role="group" aria-label="Режим работы" hidden>
+        <button id="modePrep" aria-pressed="true" title="Подготовка: доступны все редакторы и правка">Подготовка</button>
+        <button id="modeAir" aria-pressed="false" title="Эфир: кнопки правки спрятаны, случайно удалить или передвинуть ничего нельзя">Эфир</button>
+      </span>
       <!-- Удалённое управление (wpui.js): это окно управляет другим компьютером -->
       <div id="wpBar" role="status" hidden>
         <button id="wpBarOpen" title="Это окно управляет другим компьютером: экраны, библиотека и настройки — его. Щелчок — Настройки → Удалённое управление"><span class="wp-dot" aria-hidden="true"></span><span id="wpBarName" data-noi18n></span></button>
@@ -3567,6 +3747,15 @@
             </div>
             <div class="te-space" id="teSpace"></div>
           </div>
+          <!-- Шкала времени: когда появляется каждый объект (timeline.js: TeTl) -->
+          <div class="te-tl" id="teTimeline">
+            <div class="te-tl-bar">
+              <button id="teTlToggle" aria-expanded="true" title="Показать или свернуть шкалу времени">Шкала времени</button>
+              <button id="teTlPlay" class="icon-only" data-icon="show" title="Проиграть: появление слайда и все шаги «Дальше» по порядку"></button>
+              <span class="te-sub">Полоску тяните: когда появится. За край: сколько длится. Щелчок по пустому месту строки — выбрать эффект</span>
+            </div>
+            <div class="tl" id="teTl"></div>
+          </div>
           <div class="te-foot">
             <label title="Какой текст показать на холсте и в миниатюрах (в тему не сохраняется)">Пример
               <select id="teSample">
@@ -3598,6 +3787,7 @@
         <div class="sc-side">
           <div class="te-head">
             <b>Экраны</b><span class="te-sub">программа</span>
+            <button id="scWizBtn" class="icon-only" data-icon="screen" title="Настроить экраны: выбрать, какой монитор — зал, а какой — эфир"></button>
             <button id="scAddScreen" class="icon-only" data-icon="add" title="Новый экран: 16:9, 9:16, 1:1, 4:3 или своё разрешение"></button>
           </div>
           <div class="sc-list" id="scScreens"></div>
@@ -3712,9 +3902,9 @@
             <button id="mcHelp" class="mc-helpbtn" title="Как работают макросы: триггеры, датчики, линии, примеры">?</button>
           </div>
           <div class="mc-list" id="mcList"></div>
-          <div class="te-head te-objs-head"><b>Ноды</b><span class="te-sub">тяните на холст</span></div>
-          <input type="text" id="mcLibFilter" class="mc-lfilter" placeholder="Найти ноду" autocomplete="off">
-          <div class="mc-lib" id="mcLib"></div>
+          <div class="te-head te-objs-head mc-nodes-only"><b>Ноды</b><span class="te-sub">тяните на холст</span></div>
+          <input type="text" id="mcLibFilter" class="mc-lfilter mc-nodes-only" placeholder="Найти ноду" autocomplete="off">
+          <div class="mc-lib mc-nodes-only" id="mcLib"></div>
         </div>
         <div class="splitter" data-split="mcSide" data-min="200" data-max="460"></div>
         <div class="mc-center" id="mcCenterBox">
@@ -3727,15 +3917,20 @@
               <button id="mcStop" data-icon="close" title="Остановить этот макрос (задержки и ожидания прерываются)">Стоп</button>
               <button id="mcStopAll" title="Остановить все макросы">Стоп все</button>
             </span>
-            <span class="te-sep"></span>
-            <span class="te-grp">
+            <span class="te-sep mc-nodes-only"></span>
+            <span class="te-grp mc-nodes-only">
               <button id="mcGroup" data-icon="group" class="icon-only" title="Сгруппировать выделенные ноды (Ctrl+G)"></button>
               <button id="mcNoteBtn" data-icon="text" class="icon-only" title="Комментарий на холсте"></button>
               <button id="mcDel" data-icon="trash" class="icon-only" title="Удалить выделенное (Delete)"></button>
               <button id="mcExport" data-icon="export" class="icon-only" title="Экспорт этого макроса в файл"></button>
             </span>
             <span class="spacer"></span>
-            <span class="te-grp">
+            <!-- Вид макроса: фразой (mcphraseui.js) или схемой из нод -->
+            <span class="view-toggle" id="mcModeSeg" role="group" aria-label="Вид макроса">
+              <button id="mcModePh" aria-pressed="true" title="Макрос словами: когда, если, сделать">Фразой</button>
+              <button id="mcModeNd" aria-pressed="false" title="Макрос схемой из нод: ветки, повторы, данные по линиям">Схемой</button>
+            </span>
+            <span class="te-grp mc-nodes-only">
               <button id="mcFit" data-icon="safe" class="icon-only" title="Показать всё (F)"></button>
               <span class="te-sub" id="mcZoom">100%</span>
             </span>
@@ -3744,6 +3939,7 @@
             <div class="mc-world" id="mcWorld"><svg class="mc-wires" id="mcWires"></svg></div>
             <div class="mc-empty" id="mcEmpty"></div>
           </div>
+          <div class="mc-phr" id="mcPhrase" hidden></div>
         </div>
         <div class="splitter" data-split="mcProps" data-t="next" data-min="240" data-max="520"></div>
         <div class="mc-props">
@@ -3842,6 +4038,10 @@
         <button id="transMsBtn" class="vb-pick" data-es="1" title="Длительность перехода: наведите и подождите — появится шкала; или зажмите и тяните влево (дольше) или вправо (быстрее). Колёсико — по 0,1 с, двойной щелчок — как было"><svg class="vb-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8.6" r="5.9" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.3v3.4l2.2 1.4M6.3 1.2h3.4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg><span class="vb-muted">Время</span><output id="transMsVal"></output></button>
         <input type="range" id="transMs" min="100" max="3000" step="100" hidden aria-hidden="true" tabindex="-1">
       </div>
+      <!-- «Дальше» по шагам анимации (steps.js): выключено — листаются сразу слайды -->
+      <div class="vb-mod" id="stepsMod" data-parts="bible screen">
+        <button id="stepsBtn" class="vb-pick" aria-pressed="true" title="Включено — пробел, → и пульт сначала показывают шаги анимации слайда, потом следующий слайд. Выключено — сразу листают слайды. Shift+→ — один раз перейти к следующему слайду мимо шагов"><svg class="vb-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 13h4V9.5h4V6h4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M11 3l3.2 3L11 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="vb-name">Шаги</span><span class="vb-val" id="stepsVal"></span></button>
+      </div>
       <!-- Сценический экран: макеты, сообщение, таймеры, «только для сцены» (stage.js) -->
       <div class="vb-mod" id="stMod" data-parts="bible screen music">
         <button id="stBtn" data-icon="stage" title="Сценический экран: макеты, сообщение, таймеры">Сцена</button>
@@ -3861,10 +4061,10 @@
           <button id="frzToggle" class="out-toggle frz-toggle" data-icon="freeze" aria-pressed="false" title="Стоп-кадр: экраны зала замрут на том, что сейчас видно, — листайте дальше, после отмены покажется текущий слайд">Стоп-кадр</button>
           <button id="inkOpen" class="icon-only" data-icon="draw" aria-label="Быстрая анимация" title="Быстрая анимация: крупный план, рисование и маркер поверх слайда (Ctrl+E)"></button>
           <button id="inkClear" class="icon-only ink-x" data-icon="close" aria-label="Выйти из быстрой анимации" title="Выйти из быстрой анимации: убрать рисунок и вернуть весь слайд" hidden></button>
-          <!-- NEXT: пошаговая анимация — каждый щелчок проигрывает следующий подготовленный шаг (tools.js: animNext) -->
+          <!-- «Дальше»: каждый щелчок — следующий шаг анимации слайда (tools.js: animNext, steps.js) -->
           <!-- Идёт авто-переключение слайдов (playlist.js: autoT) — щелчок останавливает -->
           <button id="autoBadge" class="auto-badge" title="Слайды переключаются сами — щелчок, чтобы остановить" hidden></button>
-          <button id="animNext" class="anim-next" title="NEXT: проиграть следующий шаг анимации. Правая кнопка — выключить пошаговый режим или сбросить оставшиеся шаги" hidden>NEXT <span id="animNextN"></span></button>
+          <button id="animNext" class="anim-next" title="Показать следующий шаг анимации слайда. Правая кнопка — начать сначала или вернуться на шаг" hidden>Дальше <span id="animNextN"></span></button>
         </div>
         <div class="prev-row">
         <div id="previewWrap"><div id="previewStage"></div>
@@ -4062,12 +4262,23 @@
             <p class="hint">Видео, картинки и музыка на месте, мониторы подключены, шрифты есть, Библия загружена.</p>
           </div>
           <p class="hint" style="margin-bottom:10px">Мониторы, разрешение, экраны и сцены — во вкладке «Редактор → Редактор сцен» (Ctrl+6). Включить вывод — галочки «Зал» и «Сцена» над «Предпросмотром».</p>
+          <p style="margin:0 0 12px"><button type="button" id="setWizBtn" data-icon="screen">Настроить экраны…</button></p>
           <h2 class="set-part" data-icon="show">Показ</h2>
           <div class="out-top">
           <div class="set-group">
             <h2>Плейлист</h2>
             <div class="field"><label class="check"><input type="checkbox" id="plFeed"> Все файлы плейлиста одной лентой</label></div>
             <p class="hint">Включено — все песни и файлы плейлиста идут подряд в одной ленте, их видно, прокручивая вниз. Выключено — щелчок по пункту плейлиста слева открывает только этот пункт.</p>
+          </div>
+          <div class="set-group">
+            <h2>Подготовка и эфир</h2>
+            <div class="field"><label class="check"><input type="checkbox" id="airModeOn"> Показывать переключатель «Подготовка / Эфир»</label></div>
+            <p class="hint">Переключатель появится вверху окна. В «Эфире» спрятаны редакторы, добавление и правка, а Delete и перетаскивание не действуют. Показ, Библия, музыка, поиск и «Быстрая правка» работают как обычно.</p>
+          </div>
+          <div class="set-group">
+            <h2>Кнопка «Дальше»</h2>
+            <div class="field"><label class="check"><input type="checkbox" id="nextSteps"> Сначала шаги анимации, потом следующий слайд</label></div>
+            <p class="hint">Действует на пробел, стрелки, пульт и телефон. Выключено — сразу листаются слайды. Shift+→ — перейти к следующему слайду мимо шагов.</p>
           </div>
           <div class="set-group">
             <h2>Запуск программы</h2>
@@ -4385,6 +4596,21 @@
             </div>
           </div>
           <div class="set-group">
+            <h2>Пульт кнопок: планшет или телефон <span class="info-i" title="Свой пульт с кнопками прямо в браузере планшета или телефона: другие программы не нужны. На кнопку можно поставить любую функцию программы, макрос или несколько команд подряд; кнопки загораются и показывают слайд, таймер, песню. Раскладка хранится на этом компьютере — на всех планшетах она одна.">i</span></h2>
+            <div id="dkOff"><p class="hint">Планшет подключается по Wi-Fi. Кнопка включит управление с других устройств в сети — войти можно только с ключом из QR-кода.</p>
+              <div class="field ctl-btns"><button id="dkOn" class="primary" data-icon="phone">Подключить планшет</button></div></div>
+            <div id="dkBox" class="dk-row" hidden>
+              <div id="dkQr" class="dk-qr" data-noi18n></div>
+              <ol class="ctl-steps">
+                <li>Планшет — в той же сети Wi-Fi. Наведите камеру на QR-код и откройте ссылку.</li>
+                <li>Добавьте страницу на экран «Домой» — пульт будет открываться как приложение.</li>
+                <li>Карандаш вверху справа — правка: коснитесь места и выберите функцию, перетащите кнопку, добавьте страницу.</li>
+                <li>Не показывайте код посторонним: по нему можно управлять программой. «Новый ключ» выше отключает все устройства.</li>
+              </ol>
+            </div>
+            <div class="field ctl-btns"><button id="dkHere" data-icon="deck">Открыть пульт здесь</button><button id="dkCopy" data-icon="copy">Копировать ссылку</button></div>
+          </div>
+          <div class="set-group">
             <h2>Stream Deck напрямую <span class="info-i" title="Плагин для программы Elgato Stream Deck: Companion не нужен. Клавиши показывают, что сейчас на экране, загораются при стоп-кадре, идущем таймере, играющей музыке; есть клавиша с живой картинкой зала.">i</span></h2>
             <ol class="ctl-steps">
               <li>Нужна программа Elgato Stream Deck 7.1 или новее (elgato.com/downloads).</li>
@@ -4393,6 +4619,14 @@
               <li>На этом компьютере плагин находит программу сам. Если Stream Deck подключён к другому компьютеру — включите «С других устройств в сети» и в настройках клавиши («Связь с multiplayerSHOW») укажите адрес, порт и ключ отсюда.</li>
             </ol>
             <div class="field ctl-btns"><button id="ctlSdInstall" class="primary" data-icon="deck">Установить плагин</button><button id="ctlSdDir" data-icon="pool">Папка плагина</button></div>
+          </div>
+          <div class="set-group">
+            <h2>Fifine, Mirabox и другие Stream Dock <span class="info-i" title="Fifine AmpliGame D6, Mirabox и похожие клавиатуры с экранами работают через программу Control Deck (Stream Dock). Плагин тот же, что для Stream Deck: те же действия и подсветка.">i</span></h2>
+            <ol class="ctl-steps">
+              <li>Установите программу своей клавиатуры: Fifine Control Deck или Stream Dock, версия 3.10 или новее.</li>
+              <li>Закройте её, нажмите «Установить плагин» и запустите снова. В списке действий появится раздел multiplayerSHOW.</li>
+            </ol>
+            <div class="field ctl-btns"><button id="ctlDockInstall" class="primary" data-icon="deck">Установить плагин</button><button id="ctlDockDir" data-icon="pool">Папка плагина</button></div>
           </div>
           <div class="set-group">
             <h2>Touch Portal <span class="info-i" title="Touch Portal превращает телефон или планшет в панель кнопок для компьютера (touch-portal.com). Программа подключается к Touch Portal на этом компьютере сама — как его плагин: кнопки переключают слайды, включают стоп-кадр, макросы, таймеры, музыку, а состояния (что на экране, номер слайда, время таймера) можно выводить на кнопки.">i</span></h2>
@@ -4415,6 +4649,15 @@
             </ol>
             <p class="hint">Без модуля: в Companion добавьте модуль «Generic: HTTP Requests», а на кнопку — действие GET с адресом команды из списка ниже (кнопка копирования рядом с командой).</p>
             <div class="field"><button id="ctlModDir" data-icon="pool">Папка модуля</button></div>
+          </div>
+          <div class="set-group">
+            <h2>Macro Deck и любые другие программы <span class="info-i" title="Любая программа или прибор, которые умеют отправлять веб-запрос (HTTP), могут управлять всеми функциями. Выберите функцию — получите готовый адрес.">i</span></h2>
+            <p class="hint">Macro Deck: на кнопку — действие «Send HTTP Request» из раздела HTTP, способ GET, вставьте адрес. Так же — Companion, скрипты, умный дом и всё, что умеет открывать адреса.</p>
+            <label class="field"><span>Функция</span><select id="cuFn" data-noi18n></select></label>
+            <div id="cuParams" data-noi18n></div>
+            <p class="hint" id="cuHelp" data-noi18n></p>
+            <code id="cuUrl" class="cu-url" data-noi18n></code>
+            <div class="field ctl-btns"><button id="cuCopy" class="primary" data-icon="copy">Копировать адрес</button><button id="cuTry" data-icon="show">Попробовать</button></div>
           </div>
           <div class="set-group">
             <h2>Команды</h2>
@@ -4486,7 +4729,7 @@
   <div id="quick" hidden role="dialog" aria-label="Быстрый поиск">
     <div class="q-top">
       <span class="q-ico" data-icon="search"></span>
-      <span class="q-field"><input type="text" id="qInput" placeholder="Название, номер или слова песни — 1175, «Благодать»…" autocomplete="off" spellcheck="false"><button id="qClear" class="q-clear" type="button" title="Стереть" aria-label="Стереть" hidden>×</button></span>
+      <span class="q-field"><input type="text" id="qInput" placeholder="Песня, файл, функция или настройка: 1175, «Благодать», таймер…" autocomplete="off" spellcheck="false"><button id="qClear" class="q-clear" type="button" title="Стереть" aria-label="Стереть" hidden>×</button></span>
       <span class="q-count" id="qCount"></span>
     </div>
     <div class="q-kinds" id="qKinds"></div>
@@ -4830,7 +5073,7 @@
         <div class="fx-sub">Переход</div>
         <label class="fx-row"><span>Эффект</span><select id="fxType" aria-label="Эффект перехода"></select></label>
         <label class="fx-row" id="fxMsRow"><span>Время</span><input type="range" id="fxMs" min="100" max="3000" step="100" aria-label="Длительность перехода"><output id="fxMsVal"></output></label>
-        <div class="fx-sub">Авто-переключение по таймеру</div>
+        <div class="fx-sub">Автопереключение</div>
         <label class="fx-row fx-check"><input type="checkbox" id="fxAuto"><span id="fxAutoLbl"></span></label>
         <label class="fx-row" id="fxSecRow"><span>Через, секунд</span><input type="number" id="fxSec" min="1" max="3600" step="1" aria-label="Секунд на слайд"></label>
         <label class="fx-row fx-check" id="fxLoopRow"><input type="checkbox" id="fxLoop"><span>По кругу — после последнего снова первый</span></label>
@@ -4982,11 +5225,11 @@
       <button class="dlg-x" title="Закрыть">×</button>
     </div>
     <div class="zoom-bar">
-      <b>Крупный план</b>
       <span class="tool-group zoom-mode">
-        <button id="zoomLiveOn" data-icon="output" title="Сразу в эфир: увеличение и перемещение сразу плавно идут у зрителей">Сразу в эфир</button>
-        <button id="zoomLiveOff" data-icon="keyframe" title="Подготовить: увеличивайте, рисуйте, двигайте — зрители ничего не видят. «Готово» или пробел — проиграть всё по порядку (наплыв → прорисовка → перелёт…)">Подготовить</button>
+        <button id="zoomLiveOn" data-icon="output" title="Зрители видят всё, что вы делаете: увеличение, рисунок, маркер. При смене слайда пропадёт">Сразу в эфир</button>
+        <button id="zoomLiveOff" data-icon="keyframe" title="Зрители ничего не видят. Каждое действие становится шагом и сохраняется на слайде; показывают их пробел, → или «Дальше»">Подготовить</button>
       </span>
+      <b>Крупный план</b>
       <span class="tool-group" id="zoomTools">
         <button data-tool="zoom" data-icon="zoom" title="Лупа +: обведите рамкой, что увеличить (щелчок — ×2, колесо мыши — плавно, клавиша +)">Лупа +</button>
         <button data-tool="zoomout" data-icon="zoomOut" title="Лупа −: щелчок — уменьшить в 2 раза от этого места (клавиша −; 0 — весь слайд)">Лупа −</button>
@@ -5000,7 +5243,6 @@
       <button id="zoomAdd" data-icon="keyframe" title="Запомнить текущий крупный план как точку (клавиша P). Щелчок по точке — плавный перелёт к ней, правая кнопка — заменить или удалить">Точка</button>
       <button id="zoomNext" data-icon="show" title="Перелететь к следующей точке (→ или PageDown; ← — назад)">Дальше</button>
       <span class="spacer"></span>
-      <button id="animStepMode" data-icon="keyframe" aria-pressed="false" title="По точкам: каждое действие в окне — увеличение, перемещение, рисунок, маркер — само становится точкой (0 — весь слайд). Щелчок по точке — зрители видят переход к ней с предыдущей; NEXT над предпросмотром или пробел — следующая точка. Правая кнопка по точке — открыть, переделать, удалить">По точкам</button>
       <label class="field-inline" title="Сколько длится плавный наплыв и перелёт">Наплыв
         <select id="zoomMs">
           <option value="500">0,5 с</option>
@@ -5015,19 +5257,19 @@
       <div id="inkStage"></div>
       <svg id="inkSvg"><g id="inkCam"></g><g id="inkSel"></g></svg>
     </div>
+    <!-- Шкала времени шагов (timeline.js: InkTl) -->
+    <div class="tl" id="inkTl" hidden></div>
     <div class="dlg-foot">
-      <label class="check ink-live"><input type="radio" name="inkMode" value="keep"> Запомнить на этом слайде</label>
-      <label class="check ink-live"><input type="radio" name="inkMode" value="temp"> Временно (пропадёт при смене слайда)</label>
       <label class="field-inline ink-off" title="Когда зрители увидят анимацию этого слайда">Запуск
         <select id="inkTrig">
-          <option value="">Кнопкой NEXT (режим «По точкам»)</option>
+          <option value="">По «Дальше» (пробел, →, пульт)</option>
           <option value="show">Сама, как только слайд показали</option>
           <option value="reclick">Повторным щелчком по слайду на экране</option>
         </select>
       </label>
       <span class="spacer"></span>
       <span class="hint" id="inkState"></span>
-      <button id="inkDone" class="primary" data-icon="done" title="Показать подготовленное зрителям (с прорисовкой) и закрыть. Пробел — показать, не закрывая окно">Готово</button>
+      <button id="inkDone" class="primary" data-icon="done" title="Закрыть окно. Подготовленные шаги сохранены на слайде">Готово</button>
     </div>
   </dialog>
 
@@ -5119,10 +5361,13 @@
   <script src="themes.js"></script>
   <script src="renderer.js"></script>
   <script src="libmerge.js"></script>
+  <script src="trpeek.js"></script>
   <script src="playlist.js"></script>
   <script src="chords.js"></script>
   <script src="songs.js"></script>
+  <script src="steps.js"></script>
   <script src="songimport.js"></script>
+  <script src="inksteps.js"></script>
   <script src="tools.js"></script>
   <script src="profpanel.js"></script>
   <script src="cloud.js"></script>
@@ -5132,6 +5377,9 @@
   <script src="vbpick.js"></script>
   <script src="layers.js"></script>
   <script src="themeeditor.js"></script>
+  <script src="timeline.js"></script>
+  <script src="looks.js"></script>
+  <script src="cmdsearch.js"></script>
   <script src="quick.js"></script>
   <script src="richtext.js"></script>
   <script src="quickedit.js"></script>
@@ -5147,6 +5395,12 @@
   <script src="opctl.js"></script>
   <script src="opcast.js"></script>
   <script src="ctlapi.js"></script>
+  <script src="cmdcat.js"></script>
+  <script src="deckapi.js"></script>
+  <script src="mcphrase.js"></script>
+  <script src="mcphraseui.js"></script>
+  <script src="airmode.js"></script>
+  <script src="scrwizard.js"></script>
   <script src="voiceparse.js"></script>
   <script src="voice.js"></script>
   <script src="aiprompt.js"></script>

@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import streamDeck, { SingletonAction } from '@elgato/streamdeck'
 import { MpClient } from '../../companion-src/client.js'
 import { ACTIONS, uuidOf, renderKey, lists, sysLang } from './core.js'
@@ -87,7 +88,24 @@ function paint(rec) {
 	const img = keySvg(renderKey(rec.def.id, rec.settings, st, lang(), online))
 	if (img === rec.img) return
 	rec.img = img
-	rec.action.setImage(img).catch(() => {})
+	put(rec, img)
+}
+// Stream Dock (Fifine, Mirabox) показывает только растр: SVG в PNG переводит сама программа (ctl png); нет связи — готовая картинка действия
+const RASTER = typeof __RASTER__ !== 'undefined' && __RASTER__
+const pngs = new Map() // SVG → PNG
+function fallback(id) {
+	try { return 'data:image/png;base64,' + fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'imgs', 'actions', `${id}-key.png`)).toString('base64') } catch { return undefined }
+}
+async function put(rec, img) {
+	if (!RASTER) return rec.action.setImage(img).catch(() => {})
+	let png = pngs.get(img)
+	if (!png && online) {
+		const r = await client.send('png', { svg: decodeURIComponent(img.replace(/^data:image\/svg\+xml,/, '')), w: 144 })
+		png = r && r.png
+		if (png) { pngs.set(img, png); if (pngs.size > 300) pngs.delete(pngs.keys().next().value) }
+	}
+	if (rec.img !== img) return // пока рисовали, клавиша поменялась
+	rec.action.setImage(png || fallback(rec.def.id)).catch(() => {})
 }
 function paintAll() {
 	for (const rec of shown.values()) paint(rec)
@@ -107,7 +125,7 @@ setInterval(async () => {
 			const buf = Buffer.from(await r.arrayBuffer())
 			const sz = jpegSize(buf) || {}
 			const img = liveSvg(buf.toString('base64'), sz.w, sz.h, !!(st && st.frozen))
-			for (const rec of recs) if (rec.img !== img) { rec.img = img; rec.action.setImage(img).catch(() => {}) }
+			for (const rec of recs) if (rec.img !== img) { rec.img = img; pngs.delete(img); put(rec, img) }
 		}
 	} catch {
 		/* следующая секунда */
@@ -167,6 +185,8 @@ function makeAction(def) {
 			const m = ev.payload || {}
 			if (m.type === 'hello') { pi = { def, action: ev.action }; piInfo() }
 			if (m.type === 'reconnect') connect(true)
+			// Окно настроек «Program function»: каталог и поля выбранной функции — из программы
+			if (m.type === 'cat' || m.type === 'form') client.send(m.type, { id: m.id, x: m.x }).then((r) => streamDeck.ui.sendToPropertyInspector({ type: m.type, id: m.id, res: r || { err: 'no' } })).catch(() => {})
 		}
 	}
 }

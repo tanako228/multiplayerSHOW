@@ -1444,6 +1444,8 @@ const Scene = (() => {
       playIn(el, el._in);
     });
   }
+  // Сколько шагов «по команде» ещё ждут (объекты с одним номером — один шаг)
+  const buildsLeft = (stage) => new Set([...stage.querySelectorAll('.layer:not(.leaving):not(.gone) > .ob[data-wait]')].map((e) => e.dataset.wait)).size;
   // Следующий шаг «по команде»: показать объекты с наименьшим номером порядка. false — ждущих нет
   function buildNext(stage) {
     const waits = [...stage.querySelectorAll('.layer:not(.leaving):not(.gone) > .ob[data-wait]')];
@@ -1971,6 +1973,7 @@ const Scene = (() => {
       g.setAttribute('stroke-opacity', String(s.o != null ? s.o : 0.42));
       g.setAttribute('stroke-linecap', 'butt');
       g.dataset.t = 'mt';
+      if (s.ms) g.dataset.ms = s.ms;
       return g;
     }
     const pts = (s.p || []).map(([x, y]) => [x * W, y * H]);
@@ -2014,20 +2017,40 @@ const Scene = (() => {
     else if (s.t === 'hl') n.setAttribute('stroke-opacity', '0.4');
     else if (s.t === 'mk' && s.o == null) n.setAttribute('stroke-opacity', '0.42');
     n.dataset.t = s.t;
+    if (s.ms) n.dataset.ms = s.ms;
     return n;
   }
 
   // Прорисовка по очереди, как рукой: линия «тянется» от начала к концу (stroke-dashoffset).
   // Скорость — около высоты экрана за 0,8 с; маркер ведётся ровнее и чуть медленнее
-  function animateInk(nodes, H) {
+  const drawMs = (len, H, marker) => Math.round(Math.min(2200, 220 + (len / H) * (marker ? 950 : 800)));
+  // Сколько будет рисоваться фигура (для шкалы времени)
+  function inkTime(n, H) {
+    if (!n) return 400;
+    const marker = ['mk', 'hl', 'mt'].includes(n.dataset.t);
+    let t = 0;
+    for (const p of n.tagName === 'g' ? [...n.children] : [n]) { let len = 0; try { len = p.getTotalLength(); } catch { len = 0; } if (len > 1) t += drawMs(len, H, marker) + 90; }
+    return t || 400;
+  }
+  // at — когда начинается каждая фигура (мс), если они рисуются одновременно (группы шагов: inksteps.js); нет — по очереди
+  function animateInk(nodes, H, at) {
     let delay = 120;
-    for (const n of nodes) {
+    let end = 0;
+    nodes.forEach((n, i) => {
+      if (!n) return;
+      if (at) {
+        delay = 120 + (Number(at[i]) || 0);
+        // До своего начала фигуры не видно совсем (и точки от круглого конца линии тоже)
+        if (delay > 120) n.animate([{ opacity: 0 }, { opacity: 0 }], { duration: delay });
+      }
       const marker = n.dataset.t === 'mk' || n.dataset.t === 'hl' || n.dataset.t === 'mt';
+      const own = Number(n.dataset.ms) || 0; // своё время фигуры (шкала быстрой анимации)
+      const kids = n.tagName === 'g' ? n.children.length || 1 : 1;
       for (const p of n.tagName === 'g' ? [...n.children] : [n]) {
         let len = 0;
         try { len = p.getTotalLength(); } catch { len = 0; }
         if (!(len > 1)) continue;
-        const ms = Math.round(Math.min(2200, 220 + (len / H) * (marker ? 950 : 800)));
+        const ms = own ? Math.max(50, own / kids - 90) : drawMs(len, H, marker);
         p.style.strokeDasharray = `${len} ${len}`;
         p.style.strokeDashoffset = String(len);
         const a = p.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }],
@@ -2035,8 +2058,9 @@ const Scene = (() => {
         a.finished.then(() => { p.style.strokeDasharray = ''; p.style.strokeDashoffset = ''; a.cancel(); }, () => {});
         delay += ms + 90;
       }
-    }
-    return delay; // когда закончится вся прорисовка (мс)
+      end = Math.max(end, delay);
+    });
+    return end || delay; // когда закончится вся прорисовка (мс)
   }
 
   /* Маркер по тексту ('mt') лежит ПОД буквами: свой svg.ink-u внутри верхнего слоя с текстом — над фоном слоя,
@@ -2080,7 +2104,8 @@ const Scene = (() => {
     if (stage._ink && stage._ink.some(isUnder)) setInk(stage, stage._ink);
   }
 
-  // opts.animFrom — фигуры с этого номера появляются анимацией (после «Готово» в окне рисования).
+  // opts.animFrom — фигуры с этого номера появляются анимацией (после «Готово» в окне рисования);
+  // opts.at — массив: когда начинается каждая из них, мс (нет — рисуются по очереди).
   // Возвращает длительность прорисовки в мс (0 — без анимации)
   function setInk(stage, shapes, opts) {
     stage._ink = shapes && shapes.length ? shapes : null;
@@ -2099,7 +2124,7 @@ const Scene = (() => {
     const under = nodes.filter((n, i) => n && isUnder(stage._ink[i]));
     const ok = placeUnder(stage, under, W, H);
     svg.replaceChildren(...nodes.filter((n) => n && !(ok && under.includes(n))));
-    if (opts && Number.isInteger(opts.animFrom)) return animateInk(nodes.slice(opts.animFrom).filter(Boolean), H);
+    if (opts && Number.isInteger(opts.animFrom)) return animateInk(nodes.slice(opts.animFrom), H, opts.at);
     return 0;
   }
 
@@ -2119,5 +2144,5 @@ const Scene = (() => {
     for (const el of stage.querySelectorAll(':scope > .slot, :scope > .layer, :scope > svg.ink')) viewOn(stage, el, Math.max(0, Number(ms) || 0));
   }
 
-  return { richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
+  return { buildsLeft, playIn, inkTime, richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
 })();

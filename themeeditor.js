@@ -97,6 +97,7 @@ const teFitMinis = (root) => requestAnimationFrame(() => root.querySelectorAll('
 
 // Открыть вкладку «Темы» (с нужной темой, если указана) — вместо отдельного окна
 function openThemeTab(id) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   if (id && (Themes.find(teThemes(), id) || teExtThemes().some((t) => t.id === id))) {
     if (teSlide) { teSlideLeave(); teSel = []; }
     if (id !== teThemeId) { teThemeId = id; teTplId = ''; teSel = []; }
@@ -165,6 +166,7 @@ function teSlideLeave() {
 }
 // Открыть слайд в редакторе тем («Изменить в редакторе»); sid нет — первый подходящий слайд презентации
 function openSlideLook(item, sid) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   const it = item && lib.items[item.id];
   const slide = it && (it.slides.find((s) => s.id === sid) || (!sid && it.slides.find((s) => TE_SLIDE_KINDS.includes(s.k))));
   if (!slide || !TE_SLIDE_KINDS.includes(slide.k)) return false;
@@ -855,6 +857,7 @@ function teRect(o) {
 
 let teSnaps = []; // линии привязки, видные во время перетаскивания
 function teRenderOverlay() {
+  if (typeof TeTl !== 'undefined') TeTl.soon();
   const ov = $('teOverlay');
   const tpl = teTpl();
   ov.replaceChildren();
@@ -1352,6 +1355,8 @@ function teObjMenu(e) {
     { label: 'Вырезать', key: 'Ctrl+X', fn: () => teCopy(true) },
     { label: 'Вставить', key: 'Ctrl+V', fn: tePaste },
     { label: 'Дублировать', key: 'Ctrl+D', fn: teDup },
+    '-',
+    ...Looks.objItems(),
     '-',
     { label: 'На передний план', key: 'Ctrl+Shift+]', fn: () => teZ('front') },
     { label: 'Вперёд', key: 'Ctrl+]', fn: () => teZ(1) },
@@ -2022,7 +2027,9 @@ function teFontPicker(anchor, cur, pick) {
 
 function teInspText(fs, o) {
   const U = teUi;
-  let b = U.sec(fs, 'Текст', true);
+  let b = U.sec(fs, 'Готовый стиль', true);
+  b.append(Looks.strip([o]));
+  b = U.sec(fs, 'Текст', true);
   U.row(b, 'Что выводить', U.sel(o, 'bind', 'static', Object.entries(Themes.BINDS), true));
   if (o.bind === 'static') {
     const ta = Object.assign(document.createElement('textarea'), { id: 'teTextVal', rows: 3, value: o.text || '' });
@@ -2128,13 +2135,14 @@ function teInspAnim(fs, o) {
   const a = o.anim;
   const b = U.sec(fs, 'Анимация', false, a.in.type !== 'none' || a.out.type !== 'none');
   const types = [['none', 'нет'], ['fade', 'проявление'], ['move', 'выезд'], ['scale', 'масштаб'], ['blur', 'из размытия']];
+  U.btns(b, [['Выбрать эффект…', (e) => TeTl.gallery({ anchor: e.currentTarget.getBoundingClientRect() }, o), 'Галерея: наведите на плитку — эффект играет на холсте', 'keyframe']]);
   U.row(b, 'Появление', U.sel(o, 'anim.in.type', 'none', types, true));
   if (a.in.type !== 'none') {
     if (o.kind === 'text') U.row(b, 'Как', U.sel(o, 'anim.in.by', 'all', [['all', 'целиком'], ['lines', 'по строкам'], ['words', 'по словам'], ['chars', 'по буквам']]));
     U.row(b, 'Длительность', U.num(o, 'anim.in.ms', 600, { step: 50, min: 0 }), teEl('span', 'te-hint', 'мс'));
     U.row(b, 'Задержка', U.num(o, 'anim.in.delay', 0, { step: 50, min: 0 }), teEl('span', 'te-hint', 'мс'));
     if (a.in.type === 'move') U.row(b, 'Откуда', U.seg(o, 'anim.in.dir', 'up', [['up', '↑', 'Снизу вверх'], ['down', '↓', 'Сверху вниз'], ['left', '←', 'Справа налево'], ['right', '→', 'Слева направо']]));
-    U.row(b, 'Запуск', U.sel(o, 'anim.in.trigger', 'slide', [['slide', 'вместе со слайдом'], ['cmd', 'по команде (клавиша N)']], true));
+    U.row(b, 'Запуск', U.sel(o, 'anim.in.trigger', 'slide', [['slide', 'вместе со слайдом'], ['cmd', 'по «Дальше»']], true));
     if (a.in.trigger === 'cmd') U.row(b, 'Порядок', U.num(o, 'anim.in.order', 1, { step: 1, min: 1 }));
   }
   U.row(b, 'Исчезновение', U.sel(o, 'anim.out.type', 'none', types, true));
@@ -2143,8 +2151,8 @@ function teInspAnim(fs, o) {
     U.row(b, 'Задержка', U.num(o, 'anim.out.delay', 0, { step: 50, min: 0 }), teEl('span', 'te-hint', 'мс'));
     if (a.out.type === 'move') U.row(b, 'Куда', U.seg(o, 'anim.out.dir', 'down', [['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→']]));
   }
-  U.hint(b, '«По команде» — объект ждёт: клавиша N показывает следующий по порядку. Исчезновение играет, когда слайд убирают или меняют шаблон.');
-  U.btns(b, [['Проверить', () => teRenderCanvas(true), 'Проиграть анимации на холсте', 'show']]);
+  U.hint(b, 'По «Дальше» — объект ждёт: пробел, → или пульт показывает следующий по порядку. То же самое мышью — на шкале времени под холстом. Исчезновение играет, когда слайд убирают или меняют шаблон.');
+  U.btns(b, [['Проверить', () => TeTl.play(), 'Проиграть анимации на холсте', 'show']]);
 }
 
 function teInspMulti(fs, sel) {
@@ -2169,6 +2177,7 @@ function teInspMulti(fs, sel) {
   U.row(b, 'Непрозрачность', r);
   const texts = sel.filter((o) => o.kind === 'text');
   if (texts.length) {
+    b.append(Looks.strip(texts));
     const fb = teEl('button', 'te-fontbtn', 'Шрифт для всех текстов…');
     fb.addEventListener('click', () => teFontPicker(fb, texts[0].font, (f) => teEdit(() => texts.forEach((o) => { o.font = f; }), { list: false })));
     U.row(b, 'Шрифт', fb);
@@ -2242,7 +2251,7 @@ $('teUnderSel').addEventListener('change', async () => {
   teSyncBar();
   teRenderUnder();
 });
-$('tePlay').addEventListener('click', () => teRenderCanvas(true));
+$('tePlay').addEventListener('click', () => TeTl.play());
 $('teApply').addEventListener('click', teApply);
 $('teRevert').addEventListener('click', teRevert);
 $('teUndo').addEventListener('click', () => libUndo());
@@ -2259,7 +2268,7 @@ function teKey(e) {
   if (ctrl) {
     if (k === 'Enter' || k === 'NumpadEnter') { teApply(); return true; }
     if (k === 'KeyA') { teSel = teObjs().filter((o) => !o.hidden).map((o) => o.id); teSelChanged(); return true; }
-    if (k === 'KeyC' && has) { teCopy(false); return true; }
+    if (k === 'KeyC' && !e.shiftKey && has) { teCopy(false); return true; }
     if (k === 'KeyX' && has) { teCopy(true); return true; }
     if (k === 'KeyV' && !e.shiftKey) { tePaste(); return true; }
     if (k === 'KeyD' && has) { teDup(); return true; }

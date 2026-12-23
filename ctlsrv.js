@@ -15,11 +15,11 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 const API = 1;
-const NAME_RE = /^[a-z][a-z0-9.]{0,31}$/;
+const NAME_RE = /^[a-z][a-zA-Z0-9.]{0,47}$/; // act.clearLayer, key.trNext — команды каталога (cmdcat.js)
 const BAD_MAX = 20;       // неверных ключей с одного адреса за минуту
 const BAD_MS = 60000;
 const PING_MS = 15000;    // WebSocket: проверка, что устройство живо
-const BODY_MAX = 64 * 1024;
+const BODY_MAX = 256 * 1024; // страница пульта кнопок (deck.page) целиком
 
 let o = {};               // из main.js: { call(a, x) → Promise<res>, want(on), ips() → [адреса этого ПК], t(text), changed() }
 let cfg = { on: false, key: '', lan: false };
@@ -126,7 +126,7 @@ function route(req, res, u) {
   let body = '';
   let big = false;
   req.setEncoding('utf8');
-  req.on('data', (c) => { if (big) return; body += c; if (body.length > BODY_MAX) { big = true; send(res, 413, { ok: false, error: 'big', message: 'body > 64 KB' }); req.destroy(); } });
+  req.on('data', (c) => { if (big) return; body += c; if (body.length > BODY_MAX) { big = true; send(res, 413, { ok: false, error: 'big', message: 'body > 256 KB' }); req.destroy(); } });
   req.on('end', async () => {
     if (big) return;
     const x = params(u, body, req.headers['content-type']);

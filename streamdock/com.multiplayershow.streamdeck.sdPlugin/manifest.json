@@ -1,0 +1,285 @@
+{
+	"UUID": "com.multiplayershow.streamdeck",
+	"Name": "multiplayerSHOW",
+	"Version": "1.1.0.0",
+	"Author": "multiplayerSHOW",
+	"Description": "Control multiplayerSHOW (church presentation software): slides, clear, freeze, macros, timers, Bible, music, stage messages. Keys show what is on screen.",
+	"Category": "multiplayerSHOW",
+	"CategoryIcon": "imgs/plugin/category.png",
+	"Icon": "imgs/plugin/marketplace.png",
+	"CodePath": "bin/plugin.js",
+	"PropertyInspectorPath": "ui/pi.html",
+	"SDKVersion": 2,
+	"Software": {
+		"MinimumVersion": "3.10"
+	},
+	"OS": [
+		{
+			"Platform": "windows",
+			"MinimumVersion": "10"
+		},
+		{
+			"Platform": "mac",
+			"MinimumVersion": "12"
+		}
+	],
+	"Nodejs": {
+		"Version": "20"
+	},
+	"Actions": [
+		{
+			"Name": "Slide",
+			"UUID": "com.multiplayershow.streamdeck.slide",
+			"Icon": "imgs/actions/slide.png",
+			"Tooltip": "Next / previous slide or playlist item, or go to slide number",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/slide-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "On screen",
+			"UUID": "com.multiplayershow.streamdeck.now",
+			"Icon": "imgs/actions/now.png",
+			"Tooltip": "Shows what is on screen (presentation, slide, Bible passage). Press — next slide",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/now-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Hall preview",
+			"UUID": "com.multiplayershow.streamdeck.preview",
+			"Icon": "imgs/actions/preview.png",
+			"Tooltip": "Live picture of what the hall sees. Press — as set up (nothing, next slide or freeze)",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/preview-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Clear screen",
+			"UUID": "com.multiplayershow.streamdeck.clear",
+			"Icon": "imgs/actions/clear.png",
+			"Tooltip": "Clear everything, text, media, overlays, lower thirds or one layer",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/clear-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Freeze / outputs",
+			"UUID": "com.multiplayershow.streamdeck.toggle",
+			"Icon": "imgs/actions/toggle.png",
+			"Tooltip": "Freeze, output “Hall” or output “Stage”: toggle, on or off; lights up when on",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/toggle-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Macro",
+			"UUID": "com.multiplayershow.streamdeck.macro",
+			"Icon": "imgs/actions/macro.png",
+			"Tooltip": "Runs a macro of the program",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/macro-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Timer",
+			"UUID": "com.multiplayershow.streamdeck.timer",
+			"Icon": "imgs/actions/timer.png",
+			"Tooltip": "Shows a timer; press — start / pause, reset or restart",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/timer-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Bible",
+			"UUID": "com.multiplayershow.streamdeck.bible",
+			"Icon": "imgs/actions/bible.png",
+			"Tooltip": "Next / previous verse or show a passage; shows the passage on screen",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/bible-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Music / video",
+			"UUID": "com.multiplayershow.streamdeck.media",
+			"Icon": "imgs/actions/media.png",
+			"Tooltip": "Music or video on screen: play / pause, stop, next, previous, volume, mute",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/media-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Stage message",
+			"UUID": "com.multiplayershow.streamdeck.message",
+			"Icon": "imgs/actions/message.png",
+			"Tooltip": "Shows a message on the stage screen; empty text — removes it. Lights up while a message is shown",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/message-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Lower third",
+			"UUID": "com.multiplayershow.streamdeck.plate",
+			"Icon": "imgs/actions/plate.png",
+			"Tooltip": "Shows a lower third (name, title); without a choice — hides it",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/plate-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Show presentation",
+			"UUID": "com.multiplayershow.streamdeck.show",
+			"Icon": "imgs/actions/show.png",
+			"Tooltip": "Shows a song or presentation by its name, from the chosen slide",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/show-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Program function",
+			"UUID": "com.multiplayershow.streamdeck.function",
+			"Icon": "imgs/actions/function.png",
+			"Tooltip": "Any function of the program: pick it from the full list and set its options",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/function-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		},
+		{
+			"Name": "Any command",
+			"UUID": "com.multiplayershow.streamdeck.command",
+			"Icon": "imgs/actions/command.png",
+			"Tooltip": "Any command of the program by name (Settings → External devices → Commands)",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/actions/command-key.png",
+					"ShowTitle": false
+				}
+			],
+			"UserTitleEnabled": false,
+			"PropertyInspectorPath": "ui/pi.html",
+			"SupportedInMultiActions": true
+		}
+	],
+	"CodePathMac": "bin/plugin.js",
+	"CodePathWin": "bin/plugin.js"
+}

@@ -201,7 +201,7 @@ const Compose = (() => {
   /* Рисунок и крупный план — только там, где виден тот же слайд, на котором рисуют:
      в блоке/экране программы — если в нём есть слой этого слайда (фон без «Презентаций» — без рисунка);
      в блоке «Текущий слайд» — если он показывает тот же слайд (крупный план там не нужен — виден весь слайд) */
-  const setInk = (el, d, anim) => (d && !Array.isArray(d) ? Scene.setInk(el, d.shapes, anim ? { animFrom: d.animFrom } : undefined) : Scene.setInk(el, d));
+  const setInk = (el, d, anim) => (d && !Array.isArray(d) ? Scene.setInk(el, d.shapes, anim ? { animFrom: d.animFrom, at: d.at } : undefined) : Scene.setInk(el, d));
   // Слой рисунка — верхний непустой видимый (как topLayer в renderer.js; Overlay — только если больше ничего нет)
   function inkLayer() {
     let ov = null;

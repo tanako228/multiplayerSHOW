@@ -196,6 +196,16 @@ export const ACTIONS = [
 		},
 	},
 	{
+		// Любая функция программы из каталога (cmdcat.js): список и поля окно настроек получает от программы
+		id: 'function', name: 'Program function', icon: 'command', tooltip: 'Any function of the program: pick it from the full list and set its options',
+		cmd: (s) => (s.fn ? [String(s.fn), { ...(s.x || {}) }] : null),
+		render: (s, st, lang) => {
+			const x = s.x || {}
+			const on = st && ((s.fn === 'freeze' && st.frozen) || (s.fn === 'hall' && st.hall) || (s.fn === 'stage' && st.stage) || (s.fn === 'macro' && (st.running || []).includes(x.id)))
+			return { icon: 'command', text: s.label || s.auto || t(lang, 'pick'), bg: on ? COLORS.green : COLORS.idle }
+		},
+	},
+	{
 		id: 'command', name: 'Any command', icon: 'command', tooltip: 'Any command of the program by name (Settings → External devices → Commands)',
 		cmd: (s) => {
 			if (!s.a) return null

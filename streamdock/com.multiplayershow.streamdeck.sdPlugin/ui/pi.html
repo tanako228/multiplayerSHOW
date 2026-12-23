@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+	<meta charset="utf-8" />
+	<link rel="stylesheet" href="pi.css" />
+</head>
+<body>
+	<div id="link" class="link"><span class="dot"></span><span id="linkText"></span></div>
+	<div id="fields"></div>
+	<details id="conn">
+		<summary id="connTitle"></summary>
+		<div class="row"><label id="lHost" for="host"></label><input id="host" placeholder="127.0.0.1" spellcheck="false" /></div>
+		<div class="row"><label id="lPort" for="port"></label><input id="port" type="number" min="1" max="65535" placeholder="8090" /></div>
+		<div class="row"><label id="lKey" for="key"></label><input id="key" type="password" spellcheck="false" autocomplete="off" /></div>
+		<div class="row"><label id="lLang" for="lang"></label><select id="lang"><option value="">Auto</option><option value="en">English</option><option value="ru">Русский</option><option value="et">Eesti</option></select></div>
+		<p id="connHint" class="hint"></p>
+		<div class="row"><span></span><button id="retry" type="button"></button></div>
+	</details>
+	<script src="pi.js"></script>
+</body>
+</html>

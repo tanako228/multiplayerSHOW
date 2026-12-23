@@ -107,12 +107,15 @@ function vcShow(s) {
   vcCtxSet(s.bi, s.ci, s.whole ? 0 : s.v2, 'shown');
   openChapter(s.bi, s.ci);
   if (s.whole) { flashStatus(`Открыта глава: ${s.ref}`); return; }
-  showVerses(s.bi, s.ci, s.v1, s.v2);
-  scrollToVerse(s.v1);
+  // Место выросло, пока читают (16 → 16–19): на экран — только стих, который читают сейчас
+  const v1 = s.cur || s.v1, v2 = s.cur || s.v2;
+  showVerses(s.bi, s.ci, v1, v2);
+  scrollToVerse(v1);
 }
 function vcShowTop() { if (vcSugs[0]) vcShow(vcSugs[0]); else flashStatus('Голос: места ещё не названы'); }
 // Только открыть главу, на экран не выводить
-function vcPeek(s) { openChapter(s.bi, s.ci); if (!s.whole) { refSel = { v1: s.v1, v2: s.v2 }; updateBibleHighlight(); scrollToVerse(s.v1); } setTab('bible'); }
+// Выросшее место: выделен весь прочитанный отрезок, стих, который читают сейчас, — сильнее (refSel.cur)
+function vcPeek(s) { openChapter(s.bi, s.ci); if (!s.whole) { refSel = { v1: s.v1, v2: s.v2, cur: s.cur || 0 }; updateBibleHighlight(); scrollToVerse(s.cur || s.v1); } setTab('bible'); }
 
 /* ---------- Панель ---------- */
 
@@ -369,9 +372,9 @@ function vcCards(list) {
     const card = svEl('div', 'vc-sug' + (i === 0 && Date.now() - s.at < 8000 ? ' new' : ''));
     const bt = svEl('div', 'bt');
     const show = svBtn(s.whole ? 'Открыть главу' : 'Показать', () => vcShow(s), 'primary', s.whole ? 'bible' : 'show');
-    show.title = s.whole ? 'Открыть главу во вкладке «Библия»' : 'Вывести стихи на экран';
+    show.title = s.whole ? 'Открыть главу во вкладке «Библия»' : s.cur ? `Вывести на экран стих ${s.cur} — его читают сейчас` : 'Вывести стихи на экран';
     const peek = svBtn('Найти', () => vcPeek(s));
-    peek.title = 'Открыть во вкладке «Библия», на экран не выводить';
+    peek.title = s.cur ? `Открыть во вкладке «Библия»: выделить прочитанные стихи ${s.v1}–${s.v2}, стих ${s.cur} — сильнее; на экран не выводить` : 'Открыть во вкладке «Библия», на экран не выводить';
     const del = svBtn('×', () => { vcSugs = vcSugs.filter((y) => y !== s); vcPaint(); });
     del.title = 'Убрать из списка';
     bt.append(show, ...(s.whole ? [] : [peek]), del);
@@ -381,6 +384,7 @@ function vcCards(list) {
     rf.dataset.noi18n = tx.dataset.noi18n = '';
     top.append(rf);
     if (s.words) { const by = svEl('span', 'vc-by', 'по словам'); by.title = 'Найдено по тексту, который читают'; top.append(by); }
+    if (s.cur) { const by = svEl('span', 'vc-by', `читают ${s.cur}`); by.title = '«Показать» выведет только этот стих'; top.append(by); }
     if (s.alt) { const by = svEl('span', 'vc-by', 'или'); by.title = 'Запасной вариант: стих назван без книги — то же число в другом недавнем месте'; top.append(by); }
     card.append(top, tx, bt);
     list.append(card);
@@ -530,7 +534,7 @@ function vsRun() {
     // Читают дальше: следующий стих после недавней находки берём при меньшем перевесе —
     // соседний стих похож словами, и одного «явно впереди» тут может не быть
     const now = Date.now();
-    const p = vcSugs.find((s) => s.words && now - s.at < 120000);
+    const p = vcSugs.find((s) => !s.whole && !s.alt && now - s.at < 120000);
     const nx = p && res.find((r) => r.bi === p.bi && r.ci === p.ci && r.v1 === p.v2 + 1);
     const t = res[0];
     const ok = nx && nx.pairs >= 2 && nx.hits >= 3 && (t === nx || (t.bi === p.bi && t.ci === p.ci && t.v1 >= p.v1 && t.v1 <= p.v2));
@@ -546,10 +550,13 @@ function vsAdd(r) {
   const now = Date.now();
   const recent = (s) => !s.whole && s.bi === r.bi && s.ci === r.ci && now - s.at < 120000;
   // Читают дальше: следующий стих той же главы — та же карточка становится «16–17»
-  const prev = vcSugs.find((s) => s.words && recent(s) && r.v1 >= s.v1 && r.v1 <= s.v2 + 1);
+  // Так же растёт и место, названное голосом («Иоанна 3:16», потом читают 17-й) — у карточки появляется cur
+  const prev = vcSugs.find((s) => !s.alt && recent(s) && r.v1 >= s.v1 && r.v1 <= s.v2 + 1);
   if (prev) {
     if (r.v1 === prev.v2 + 1) {
       prev.v2 = r.v1;
+      prev.cur = r.v1;
+      prev.text = bible.books[r.bi].chapters[r.ci][r.v1 - 1] || prev.text;
       prev.ref = `${bible.books[r.bi].name} ${r.ci + 1}:${prev.v1}–${prev.v2}`;
       vcCtxSet(r.bi, r.ci, prev.v2, 'words');
       flashStatus('По словам: ' + prev.ref);

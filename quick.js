@@ -8,7 +8,7 @@
    В строке — библиотека пункта; правая кнопка — «Открыть в библиотеке» (gotoItem) и «Показать в проводнике». */
 
 const Q_ROW = 30; // высота строки списка (список рисуется только видимой частью — песен тысячи)
-const Q_KINDS = [['all', 'Все'], ['song', 'Песни'], ['pres', 'Презентации'], ['image', 'Фото'], ['video', 'Видео'], ['audio', 'Музыка'], ['map', 'Карты'], ['block', 'Блоки']];
+const Q_KINDS = [['all', 'Все'], ['song', 'Песни'], ['pres', 'Презентации'], ['image', 'Фото'], ['video', 'Видео'], ['audio', 'Музыка'], ['map', 'Карты'], ['block', 'Блоки'], ['cmd', 'Функции']];
 
 let qAll = [];        // все пункты: { item } из библиотеки или { file } с диска
 let qFiles = null;    // файлы с диска (читаются при открытии окна)
@@ -25,6 +25,7 @@ const qNorm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е');
 
 // Вид пункта для фильтра: песня, презентация, фото, видео, музыка
 function qKindOf(r) {
+  if (r.cmd) return 'cmd';
   if (r.mp) return 'map';
   if (r.item && typeof isBlock === 'function' && isBlock(r.item)) return 'block'; // пустые и заполненные блоки (plblock.js)
   if (r.file) return r.file.type === 'presentation' ? 'pres' : r.file.type;
@@ -53,7 +54,8 @@ function qGoto(kind, id, item) {
 // Двойной щелчок, Enter: открыть там, где лежит. Пункт — в открытом сейчас списке, иначе в библиотеке, иначе в плейлисте;
 // точка карты — на «Картах»; файл с диска — его папка в медиапуле
 function qOpen(r = qRes[qSel]) {
-  if (!r) return;
+  if (!r || r.head) return;
+  if (r.cmd) { Cmds.run(r); return; }
   if (r.mp) { qMapGoto(r); return; }
   if (r.file) { qPoolGoto(r.file); return; }
   const places = itemPlaces(r.item);
@@ -83,7 +85,8 @@ async function qPoolGoto(f) {
 function qMenu(e, i) {
   qPick(i);
   const r = qRes[i];
-  if (!r) return;
+  if (!r || r.head) return;
+  if (r.cmd) { showMenu(e, [{ label: 'Выполнить', key: 'Enter', fn: () => Cmds.run(r) }, ...(r.cmd.act ? [{ label: 'Назначить клавишу…', fn: () => { closeQuick(); openSettings('keys'); } }] : [])]); return; }
   const pl = lib.playlists.find((p) => p.id === qPlId);
   const add = pl ? [{ label: `Добавить в плейлист «${pl.name}»`, key: 'Ctrl+Enter', fn: quickAdd }] : [];
   if (r.file) { showMenu(e, [{ label: 'Открыть в медиапуле', key: 'Enter', fn: () => qPoolGoto(r.file) }, ...(add.length ? ['-', ...add] : []), ...revealItems(r.file.path)]); return; }
@@ -154,7 +157,13 @@ function qSearch() {
     }
     qRes = tiers.flat();
   }
-  qSel = 0;
+  // Функции и настройки (cmdsearch.js) — отдельной частью под песнями и файлами
+  if (qKind === 'cmd') qRes = words.length ? Cmds.find(q, words) : Cmds.list();
+  else if (qKind === 'all' && words.length) {
+    const cmds = Cmds.find(q, words).slice(0, 30);
+    if (cmds.length) qRes = [...qRes, { head: true, name: 'Функции и настройки' }, ...cmds];
+  }
+  qSel = qRes[0] && qRes[0].head ? 1 : 0;
   $('qList').scrollTop = 0;
   qRenderKinds();
   qRenderList();
@@ -163,15 +172,17 @@ function qSearch() {
 
 function qRenderKinds() {
   $('qKinds').replaceChildren(...Q_KINDS.map(([k, name]) => {
-    const n = k === 'all' ? qAll.length : qAll.filter((r) => r.kind === k).length;
-    const b = Object.assign(document.createElement('button'), { className: 'q-kind' + (k === qKind ? ' on' : ''), textContent: `${name} ${n}` });
+    const n = k === 'cmd' ? Cmds.list().length : k === 'all' ? qAll.length : qAll.filter((r) => r.kind === k).length;
+    const b = Object.assign(document.createElement('button'), { className: 'q-kind' + (k === qKind ? ' on' : ''), textContent: `${I18n.t(name)} ${n}` });
     b.addEventListener('click', () => { qKind = k; qSearch(); $('qInput').focus(); });
     return b;
   }));
-  $('qCount').textContent = qFiles ? `Найдено: ${qRes.length}` : `Найдено: ${qRes.length} · читаю папки…`;
+  const found = qRes.filter((r) => !r.head).length;
+  $('qCount').textContent = qFiles ? `Найдено: ${found}` : `Найдено: ${found} · читаю папки…`;
 }
 
 function qIcon(r) {
+  if (r.cmd) return Icons.el(r.cmd.icon);
   if (r.mp) return r.mp.pt ? mpDot(MapView.colorOf(r.mp.pt), MapView.iconOf(r.mp.pt), 'q-mpdot') : Object.assign(mpEl('span', 'q-mpsw'), { style: '--c:' + r.mp.rt.color });
   if (r.item) return itemIcon(r.item);
   return ico({ image: 'image', video: 'video', audio: 'audio', presentation: 'deck' }[r.file.type] || 'custom');
@@ -189,11 +200,13 @@ function qRenderList() {
     const r = qRes[i];
     const row = Object.assign(document.createElement('div'), { className: 'q-row' + (i === qSel ? ' sel' : '') });
     row.style.top = i * Q_ROW + 'px';
-    const where = r.mp ? 'Карта «' + r.mp.m.name + '»' : r.item ? qWhereShort(r.item) : baseName(r.file.dir || '');
+    if (r.head) { row.className = 'q-row q-headrow'; row.textContent = r.name; rows.push(row); continue; }
+    const where = r.cmd ? r.cmd.key || r.cmd.where : r.mp ? 'Карта «' + r.mp.m.name + '»' : r.item ? qWhereShort(r.item) : baseName(r.file.dir || '');
     row.append(qIcon(r), Object.assign(document.createElement('span'), { className: 'n', textContent: r.name }),
       Object.assign(document.createElement('span'), { className: 'w', textContent: where }));
     row.addEventListener('mousedown', (e) => { e.preventDefault(); qTipHide(); if (e.button === 0 && i !== qSel) qPick(i); });
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); qMenu(e, i); });
+    if (r.cmd) { row.classList.toggle('q-keyed', !!r.cmd.key); row.addEventListener('click', () => qOpen(r)); rows.push(row); continue; }
     row.addEventListener('dblclick', () => qOpen(r));
     row.addEventListener('mouseenter', () => qTipArm(row, r));
     row.addEventListener('mouseleave', qTipHide);
@@ -205,7 +218,9 @@ function qRenderList() {
 
 function qPick(i) {
   if (!qRes.length) return;
+  const was = qSel;
   qSel = Math.max(0, Math.min(qRes.length - 1, i));
+  if (qRes[qSel].head) qSel = qSel < was && qSel > 0 ? qSel - 1 : Math.min(qRes.length - 1, qSel + 1); // заголовок части не выбирается
   const list = $('qList');
   const top = qSel * Q_ROW;
   if (top < list.scrollTop) list.scrollTop = top;
@@ -256,6 +271,7 @@ function qPreview() {
   const r = qRes[qSel];
   if (!r) return;
   box.append(qEl('h3', 'q-title', r.name));
+  if (r.cmd) { Cmds.preview(box, r); return; }
   if (r.mp) { qMapPreview(box, r); return; }
   if (r.item) {
     // Где лежит — ссылки: щелчок открывает библиотеку (плейлист) и показывает в ней этот пункт
@@ -387,7 +403,8 @@ function qRenderPl() {
 async function quickAdd() {
   const r = qRes[qSel];
   const pl = lib.playlists.find((p) => p.id === qPlId);
-  if (!r) return;
+  if (!r || r.cmd || r.head) return;
+  if (AirMode.deny()) return;
   if (!pl) { qMsg('Сначала создайте плейлист'); return; }
   let added = [];
   if (r.mp) { const sl = mpSlideOf(qMpTarget(r)); added = [{ id: newId(), type: 'pres', kind: 'map', name: sl.name, slides: [sl] }]; lib.items[added[0].id] = added[0]; }
@@ -420,6 +437,7 @@ async function openQuick(focusSearch) {
   $('quick').hidden = false;
   if (!was) {
     qCollect();
+    Cmds.list(true);
     qRenderPl();
     qSearch();
     // Файлы с диска — каждый раз заново (папки могли поменяться), список песен виден сразу

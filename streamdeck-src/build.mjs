@@ -3,6 +3,7 @@
 //   node build.mjs --dev   — только папка dist/…sdPlugin, без упаковки (для `streamdeck link`)
 import fs from 'node:fs'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import * as esbuild from 'esbuild'
@@ -17,6 +18,10 @@ const out = path.join(root, 'streamdeck')
 
 fs.rmSync(path.join(here, 'dist'), { recursive: true, force: true })
 for (const d of ['bin', 'ui', 'imgs/plugin', 'imgs/actions']) fs.mkdirSync(path.join(dir, d), { recursive: true })
+
+// Папка bin — модули ES: без этого Node 20 в программах устройств прочитает plugin.js как CommonJS
+const PKG = JSON.stringify({ type: 'module' })
+fs.writeFileSync(path.join(dir, 'bin', 'package.json'), PKG)
 
 // Код: один файл, ws и SDK внутри
 await esbuild.build({
@@ -75,6 +80,37 @@ const manifest = {
 }
 fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, '\t'))
 console.log('Папка плагина:', dir)
+
+/* Stream Dock (Fifine Control Deck, Mirabox): тот же плагин для похожей программы. Отличия: SDK Elgato заменён своим
+   маленьким клиентом того же протокола (src/streamdock.js — SDK проверяет версию программы Elgato), картинки — PNG
+   (растр делает Electron из node_modules программы: src/raster.cjs), у manifest — CodePathWin/CodePathMac. */
+const dock = path.join(root, 'streamdock', `${PLUGIN}.sdPlugin`)
+fs.rmSync(path.join(root, 'streamdock'), { recursive: true, force: true })
+fs.cpSync(dir, dock, { recursive: true })
+await esbuild.build({
+	entryPoints: [path.join(here, 'src', 'plugin.js')],
+	bundle: true, platform: 'node', format: 'esm', target: 'node20',
+	outfile: path.join(dock, 'bin', 'plugin.js'),
+	external: ['bufferutil', 'utf-8-validate'],
+	alias: { '@elgato/streamdeck': path.join(here, 'src', 'streamdock.js') },
+	define: { __RASTER__: 'true' },
+	banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
+	logLevel: 'warning',
+})
+const electron = createRequire(path.join(root, 'package.json'))('electron') // путь к electron.exe
+const env = { ...process.env }
+delete env.ELECTRON_RUN_AS_NODE
+execFileSync(electron, [path.join(here, 'src', 'raster.cjs'), dock], { stdio: 'inherit', env })
+const mf = structuredClone(manifest)
+delete mf.$schema
+mf.CodePathWin = mf.CodePathMac = mf.CodePath
+mf.Software = { MinimumVersion: '3.10' }
+mf.Nodejs = { Version: '20' }
+mf.CategoryIcon += '.png'
+mf.Icon += '.png'
+for (const a of mf.Actions) { a.Icon += '.png'; a.States[0].Image += '.png'; a.PropertyInspectorPath = mf.PropertyInspectorPath; a.SupportedInMultiActions = true }
+fs.writeFileSync(path.join(dock, 'manifest.json'), JSON.stringify(mf, null, '\t'))
+console.log('Stream Dock:', dock)
 if (process.argv.includes('--dev')) process.exit(0)
 
 // Проверка и упаковка — CLI Elgato (через node: npx/ps1 в PowerShell бывают запрещены)

@@ -162,7 +162,12 @@ function vbSet(id, v) {
 }
 function vbTransMenu() {
   const cur = settings.transType;
-  vbOpen($('transBtn'), Scene.TRANS.map(([v, t]) => ({ label: t, check: v === cur, fn: () => vbSet('transType', v) })), 'vb-compact');
+  const tr = (v) => ({ type: v, ms: settings.transMs });
+  let peek = null; // эффект под мышью играет в окошке рядом (trpeek.js)
+  vbOpen($('transBtn'), TrPeek.items(Scene.TRANS, cur, tr, () => peek, (v) => vbSet('transType', v)), 'vb-compact');
+  if (!ctxMenu || ctxMenu.dataset.tag !== 'vb:transBtn') return;
+  peek = TrPeek.open();
+  TrPeek.first(peek, cur, tr);
 }
 
 /* ----- Медиапул: появление и исчезание в одном меню ----- */
@@ -198,6 +203,10 @@ function poolTrMenu() {
   const cols = Object.assign(document.createElement('div'), { className: 'ptr-cols' });
   box.append(sync, cols);
   const ui = {};
+  let peek = null; // окошко с эффектом под мышью (trpeek.js)
+  // Общий переход у исчезания — просто гаснет (Scene.clear без exit), поэтому exit только у своего
+  const peekAt = (w, v, el) => peek && peek.show(el, () => (v ? { type: v, ms: ptrGet(w).ms, exit: w === 'Out' } : w === 'Out' && settings.transType !== 'none' ? { type: 'fade', ms: settings.transMs } : transition()), { out: w === 'Out', key: v });
+  const peekSel = (w) => { const b = ui[w].btns.find((x) => x.classList.contains('on')); if (b) peekAt(w, b.dataset.v, b); };
   // Галочки синхронизации: включили — вторая сторона (исчезание) берёт значение первой (появления)
   for (const [k, text, tip] of [
     ['type', 'Одинаковый эффект', 'Появление и исчезание — одним эффектом: меняете один, меняется и другой'],
@@ -223,7 +232,7 @@ function poolTrMenu() {
     h.append(document.createTextNode(w === 'In' ? 'Появление' : 'Исчезание'));
     const sl = ExpSlider.create({
       min: 100, max: 5000, step: 100, value: ptrGet(w).ms, label: w === 'In' ? 'Длительность появления' : 'Длительность исчезания',
-      fmt: secTxt, onInput: (v) => { ptrPut(w, { ms: v }); paint(w); },
+      fmt: secTxt, onInput: (v) => { ptrPut(w, { ms: v }); paint(w); peekSel(w); },
     });
     const tm = Object.assign(document.createElement('div'), { className: 'ptr-tm' });
     tm.append(sl.el);
@@ -236,6 +245,8 @@ function poolTrMenu() {
       b.innerHTML = '<span class="ctx-tick"></span><span class="ctx-lbl"></span>';
       b.lastChild.textContent = n;
       b.addEventListener('click', () => { ptrPut(w, { type: v }); paint(); });
+      b.addEventListener('pointerenter', () => peekAt(w, v, b));
+      b.addEventListener('focus', () => peekAt(w, v, b));
       list.append(b);
       return b;
     });
@@ -258,6 +269,9 @@ function poolTrMenu() {
   vbOpen($('poolTrBtn'), [{ el: box }], 'ptr-menu');
   // выбранные эффекты — в видимой части списков
   for (const w of ['In', 'Out']) { const b = ui[w].list.querySelector('.on'); if (b) ui[w].list.scrollTop = b.offsetTop - ui[w].list.offsetTop - 60; }
+  if (!ctxMenu || !ctxMenu.contains(box)) return;
+  peek = TrPeek.open();
+  peekSel('In');
 }
 
 // Подпись кнопки

@@ -563,6 +563,7 @@ setInterval(() => {
 /* ----- Команды с телефона (право «Может листать»): тем же путём, что стрелки и щелчок по слайду ----- */
 
 function grStep(d) {
+  if (Steps.take(d)) return; // шаги анимации слайда — раньше следующего слайда (steps.js)
   if (bShown && bible && bShown.bid === bible.id) { bibleStep(d); return; }
   // Пункт не из ленты (из библиотеки слева) — листаем внутри него
   if (plShown && plShown.view !== workKey()) {

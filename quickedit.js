@@ -5,9 +5,9 @@
    (slide.elements), надписи своего вида слайда (slide.look, «Изменить в редакторе») и стихи Библии (только в этом слайде, файл Библии не меняется).
    Значок «Быстрая анимация» в углу слайда — анимация этого слайда (tools.js: openInkFor), зрители её не видят до запуска.
    «Готово», Ctrl+Enter или щелчок мимо окна — сохранить; Esc или «Отмена» — без изменений.
-   Слайд был на экране — после правки показывается заново. Анимации и рисунки слайда переезжают на новый текст (ключ слайда — по тексту). */
+   Слайд был на экране — после правки показывается заново. Анимация и рисунки остаются у слайда (ключ — его id, tools.js: slideKey). */
 
-let qe = null; // { item, sid, key, oldKey, onScreen, edits: Map(поле → текст), wrap, pop, stage, from }
+let qe = null; // { item, sid, key, onScreen, edits: Map(поле → текст), wrap, pop, stage, from }
 
 // У слайда есть точки быстрой анимации (tools.js: ptsStore)
 function qeHasAnim(item, slide) {
@@ -27,7 +27,7 @@ function openQuickEdit(key, sid) {
   if (!slide || !['text', 'bible', 'custom'].includes(slide.k)) return;
   const item = entry.item;
   const tile = document.querySelector(`#svcFeed .sl[data-key="${key}"][data-sid="${sid}"] .pic`);
-  qe = { item: item.id, sid, key, oldKey: slideKey(contentOf(item, slide)), onScreen: slideOnScreen(key, sid), edits: new Map(), from: tile ? tile.getBoundingClientRect() : null };
+  qe = { item: item.id, sid, key, onScreen: slideOnScreen(key, sid), edits: new Map(), from: tile ? tile.getBoundingClientRect() : null };
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const wrap = el('div', 'qe-wrap');
@@ -233,8 +233,6 @@ function qeApply() {
   }
   if (!changed) return false;
   touched(item); // у песни — и в её текст (слайды песни при этом собираются заново, id те же)
-  const now = qeRefFresh(item.id, slide.id);
-  if (now) qeMoveAnim(qe.oldKey, slideKey(contentOf(now.item, now.slide)));
   renderService();
   return true;
 }
@@ -243,15 +241,6 @@ function qeRefFresh(itemId, sid) {
   const slide = item && item.slides.find((s) => s.id === sid);
   return slide ? { item, slide } : null;
 }
-// Ключ слайда — по его тексту: новая правка — новый ключ. Точки анимации, рисунок и крупные планы — туда же
-function qeMoveAnim(from, to) {
-  if (!from || !to || from === to) return;
-  const move = (store, save) => { if (store[from] && !store[to]) { store[to] = store[from]; delete store[from]; save(); } };
-  move(ptsStore, savePtsStore);
-  move(inkStore, saveInkStore);
-  move(zoomStore, saveZoomStore);
-}
-
 async function qeClose(save, now) {
   if (!qe) return;
   const q = qe;
@@ -294,7 +283,7 @@ function animPtsOf(item, slide) {
 function animBadge(el, pic, item, slide) {
   const list = animPtsOf(item, slide);
   if (!list) return;
-  const b = Object.assign(document.createElement('span'), { className: 'anim-badge', title: `Быстрая анимация: точек ${list.length}` + ({ show: ' · сама при показе', reclick: ' · повторным щелчком' }[slide.animOn] || ' · кнопкой NEXT') + '\nНаведите мышь — посмотреть' });
+  const b = Object.assign(document.createElement('span'), { className: 'anim-badge', title: `Быстрая анимация: точек ${list.length}` + ({ show: ' · сама при показе', reclick: ' · повторным щелчком' }[slide.animOn] || ' · по «Дальше»') + '\nНаведите мышь — посмотреть' });
   b.append(Icons.el('draw'));
   // Правая кнопка по значку — меню: убрать анимацию со слайда или открыть её
   b.addEventListener('contextmenu', (e) => {
@@ -376,17 +365,14 @@ async function animPeek(pic, item, slide) {
   try { c = contentOf(item, slide); } catch { peek.remove(); return; }
   Scene.show(stage, { ...c, sound: false }, { type: 'none', ms: 0 });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const base = Number(settings.zoomMs) || 1000;
   while (!peek._stop) {
     Scene.setView(stage, null, 0);
     Scene.setInk(stage, []);
     await sleep(400);
-    const shapes = [];
-    for (const s of list) {
+    // Части одна за другой; внутри части всё одновременно, как у зрителей
+    for (const p of InkSteps.sections(list)) {
       if (peek._stop) return;
-      if (s.t === 'view') { const ms = Number(s.ms) || base; Scene.setView(stage, s.v || null, ms); await sleep(ms + 150); continue; }
-      shapes.push(s);
-      const ms = Scene.setInk(stage, shapes.slice(), { animFrom: shapes.length - 1 }) || 400;
+      const ms = ptsSection(list, p.first, () => !peek._stop, (s, from, at) => Scene.setInk(stage, s, { animFrom: from, at }), (v, t) => Scene.setView(stage, v, t)).ms;
       await sleep(ms + 150);
     }
     await sleep(1400);

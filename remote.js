@@ -98,6 +98,7 @@ window.api.onRemoteCmd(({ token, cmd, sid, text, op, shape, v }) => {
   const live = rmLive(item.id);
   const i = live ? item.slides.findIndex((s) => s.id === live) : -1;
   if (cmd === 'show' && g.show) show(sid);
+  else if ((cmd === 'next' || cmd === 'prev') && g.show && live && Steps.take(cmd === 'next' ? 1 : -1)) { /* сыграл шаг анимации слайда */ }
   else if (cmd === 'next' && g.show) { const s = item.slides[i + 1]; if (s) show(s.id); }
   else if (cmd === 'prev' && g.show) { const s = i < 0 ? item.slides[0] : item.slides[i - 1]; if (s) show(s.id); }
   else if (cmd === 'clear' && g.show && live) {

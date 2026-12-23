@@ -301,6 +301,7 @@ function scInitKeepLive() {
 
 // Экраны и сцены — «Редактор → Редактор сцен» (вкладка 'scenes', renderer.js setTab)
 function openScreensTab(sel) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   if (sel) { scSel = sel; scIt = null; }
   const was = scTabOn;
   document.querySelectorAll('dialog[open]').forEach((d) => d.close());
@@ -2069,7 +2070,9 @@ function scLayerChecks(cur, on) {
 function scTransRows(tr, on, none) {
   const t = tr && tr.type ? tr : null;
   return [
-    scRow('Переход', scSelect([...(none ? [['', none]] : []), ...SC_TRANS], t ? t.type : '', (v) => on(v ? { type: v, ms: t ? t.ms : 600 } : null, true))),
+    // меню с предпросмотром эффекта (trpeek.js)
+    scRow('Переход', TrPeek.select(scSelect([...(none ? [['', none]] : []), ...SC_TRANS], t ? t.type : '', (v) => on(v ? { type: v, ms: t ? t.ms : 600 } : null, true)),
+      () => (t && t.ms) || 600, none ? transition : null)),
     t && t.type !== 'none' ? scRow('Время', scRange(t.ms || 600, 100, 3000, 100, (v) => on({ ...t, ms: v }), ' мс', 600)) : null,
   ];
 }

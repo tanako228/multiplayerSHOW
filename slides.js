@@ -69,7 +69,9 @@ const Slides = (() => {
   // Копия слайдов с новыми id — для вставки
   function copy(slides) {
     return JSON.parse(JSON.stringify(slides)).map((s) => {
+      const from = s.id;
       s.id = newId();
+      if (from && typeof animCopied === 'function') animCopied(from, s.id); // быстрая анимация слайда (tools.js)
       if (s.elements) s.elements.forEach((e) => { e.id = newId(); });
       return s;
     });

@@ -9,6 +9,7 @@ const cast = require('./cast');
 const team = require('./teamsrv');
 const sysvol = require('./sysvol'); // громкость Windows (кнопки громкости планшета)
 const tab = require('./tabsrv'); // приложение для планшета: окно программы по сети (tab/, /tab/…)
+const deck = require('./decksrv'); // пульт кнопок для планшета: страница /deck/
 const ctl = require('./ctlsrv'); // внешние устройства: API /ctl/… для Stream Deck (Companion), пультов, своих программ
 const tpb = require('./tpbridge'); // Touch Portal: программа подключается к нему сама как плагин
 const voice = require('./voicesrv'); // Библия по голосу: модели Vosk и окно распознавания
@@ -738,15 +739,17 @@ function sendDisplays() {
 }
 
 function closeOutput() {
-  if (output && !output.isDestroyed()) output.close();
+  const win = output;
   output = null;
   outputDisplayId = null;
+  if (win && !win.isDestroyed()) win.destroy(); // не close(): зависшая страница вывода не должна остаться на экране
   sendOutputState();
   guardSync();
 }
 
 // Мониторы, на которые можно выводить: все, кроме того, где окно программы (решение владельца, не возвращать)
-const outAllowed = (id) => { const c = ctlDisplay(); return !c || c.id !== Number(id); };
+// и единственный монитор: вывод закрыл бы программу целиком
+const outAllowed = (id) => { const c = ctlDisplay(); return (!c || c.id !== Number(id)) && screen.getAllDisplays().length > 1; };
 
 function openOutput(displayId) {
   const display = screen.getAllDisplays().find((d) => d.id === displayId);
@@ -1109,13 +1112,16 @@ function saverTick() {
 
 /* ---------- Защита экранов показа: Win+D и курсор ----------
    Экран показа — монитор, на котором открыто окно вывода («Зал», «Сцена»), кроме монитора с окном программы
-   (проверка на одном мониторе — там вывод остаётся обычным окном).
+   (там вывода не бывает никогда — п. 3).
    1) Win+D / «Свернуть всё» сворачивает программу, но не показ: окна вывода без кнопки «свернуть» и поверх всех окон;
       если Windows всё же свернула — тут же возвращаем, не забирая фокус у окна программы. Всегда, без настройки.
    2) Курсор не уходит на экраны показа (Настройки → Показ и звук, guardCursor): ClipCursor — рамка вокруг остальных
       мониторов. Windows сама иногда снимает рамку (Alt+Tab, UAC) — ставим заново раз в 250 мс. Курсор оказался на экране
       показа (включили «Зал», когда он был там) — переносим в центр монитора программы. Мониторы стоят так, что рамка
-      задела бы экран показа, — рамки нет, курсор проверяется 60 раз в секунду и возвращается назад. */
+      задела бы экран показа, — рамки нет, курсор проверяется 60 раз в секунду и возвращается назад.
+   3) Вывод не закрывает программу (решение владельца 23.12.2026, не возвращать). Монитор отключили — Windows
+      перекидывает его окна на оставшийся, где программа. Поэтому guardTick смотрит, где окна НА САМОМ ДЕЛЕ: монитора нет,
+      монитор один или на нём окно программы — вывод закрывается; окно унесло с его монитора — возвращаем, не вышло — закрываем. */
 let guardCfg = { cursor: true };
 let guardTimer = null; // проверка раз в 250 мс, пока открыт хоть один вывод на монитор
 let guardFast = null; // частая проверка курсора, когда рамкой не обойтись
@@ -1170,6 +1176,10 @@ function fullOn(win) {
 }
 const isFull = (win) => (IS_MAC ? sameRect(win.getBounds(), screen.getDisplayMatching(win.getBounds()).bounds) : win.isFullScreen());
 
+// Окно программы сейчас тащат мышью: проезжая над экраном показа, оно вывод не закрывает — только когда отпустят ('moved')
+let ctlDragAt = 0;
+const ctlDragging = () => Date.now() - ctlDragAt < 3000;
+
 const ctlDisplay = () => (control && !control.isDestroyed() ? screen.getDisplayMatching(control.getBounds()) : null);
 
 // Окно вывода на мониторе: без кнопки «свернуть»; свернулось (Win+D) — сразу назад, без фокуса
@@ -1180,7 +1190,7 @@ function guardWin(win, displayId) {
 function guardRestore(win, displayId) {
   if (win.isDestroyed() || !win.isMinimized()) return;
   const ctl = ctlDisplay();
-  if (ctl && ctl.id === displayId) return; // вывод на мониторе программы — пусть сворачивается
+  if (ctl && ctl.id === displayId) return; // на монитор программы не возвращаем
   win.showInactive();
   if (!isFull(win)) fullOn(win);
 }
@@ -1196,8 +1206,23 @@ function guardSync() {
 function guardTick() {
   const ctl = ctlDisplay();
   const shows = new Set();
+  const all = screen.getAllDisplays();
+  const lost = []; // окна, которым здесь не место, — закрыть
   for (const { win, display } of guardWins()) {
     const mine = !!ctl && ctl.id === display;
+    const home = all.find((d) => d.id === display);
+    if (!home || all.length < 2 || (mine && !ctlDragging())) { lost.push(win); continue; }
+    // Окно не на своём мониторе (Windows перенесла при отключении или смене расположения): вернуть, за 1 с не вышло — закрыть
+    if (!mine && win.isVisible() && !win.isMinimized() && screen.getDisplayMatching(win.getBounds()).id !== display) {
+      win.strayN = (win.strayN || 0) + 1;
+      if (win.strayN > 4) { lost.push(win); continue; }
+      if (win.isAlwaysOnTop()) win.setAlwaysOnTop(false); // пока не вернулось — не поверх программы
+      if (!IS_MAC && win.isFullScreen()) win.setFullScreen(false);
+      win.setBounds(home.bounds);
+      fullOn(win);
+      continue;
+    }
+    win.strayN = 0;
     if (win.isAlwaysOnTop() === mine) { if (mine) win.setAlwaysOnTop(false); else win.setAlwaysOnTop(true, IS_MAC ? MAC_LEVEL : 'floating'); }
     if (mine) continue;
     shows.add(display);
@@ -1205,6 +1230,16 @@ function guardTick() {
     if (IS_MAC && !win.isMinimized() && !isFull(win)) fullOn(win); // macOS сдвинула окно (сменили разрешение, мониторы)
   }
   guardCursor(shows, ctl);
+  if (lost.length) guardDrop(lost);
+}
+
+// Закрыть окна вывода, оказавшиеся на мониторе программы. Выходы экранов откроются снова сами, когда их монитор вернётся
+function guardDrop(wins) {
+  let ch = false;
+  for (const [key, x] of screenWins) if (wins.includes(x.win)) { screenWins.delete(key); closeScreenWin(x); ch = true; }
+  if (ch) sendScreensState();
+  if (wins.includes(output)) closeOutput(); // сам позовёт guardSync
+  else guardSync();
 }
 
 // Снять рамку и частую проверку
@@ -1322,10 +1357,26 @@ function createControl() {
   control.loadFile('index.html');
   // Окно программы перенесли на другой монитор: там выводить нельзя — выходы экранов оттуда уходят (и возвращаются,
   // когда окно уберут), вывод зала закрывается; список мониторов в окне программы обновляется
-  control.on('moved', () => {
+  const ctlPlaced = () => {
+    if (!control || control.isDestroyed()) return;
+    const c = ctlDisplay();
+    ctlAt = c ? c.id : null;
     if (output && !output.isDestroyed() && !outAllowed(outputDisplayId)) closeOutput();
     syncScreens();
     sendDisplays();
+  };
+  let ctlAt = null;
+  let ctlMoveT = null;
+  control.on('will-move', () => { ctlDragAt = Date.now(); });
+  control.on('moved', () => { ctlDragAt = 0; ctlPlaced(); });
+  // Перенесла сама Windows (монитор отключили, Win+Shift+стрелка) — 'moved' не приходит, только 'move'
+  control.on('move', () => {
+    clearTimeout(ctlMoveT);
+    ctlMoveT = setTimeout(() => {
+      if (!control || control.isDestroyed() || ctlDragging()) return;
+      const c = ctlDisplay();
+      if (c && c.id !== ctlAt) ctlPlaced();
+    }, 200);
   });
   // Перед выходом спрашиваем, чтобы случайно не закрыть программу посреди служения
   let confirmed = false;
@@ -1494,15 +1545,23 @@ app.whenReady().then(() => {
   createSplash();
   setTimeout(() => { try { fixShortcuts(); } catch { /* не мешать работе */ } }, 5000);
 
-  const onDisplaysChanged = () => {
-    sendDisplays();
-    // Если выбранный монитор отключили — закрываем вывод
-    if (output && !screen.getAllDisplays().some((d) => d.id === outputDisplayId)) closeOutput();
+  const displaysCheck = () => {
+    // Если выбранный монитор отключили (или остался только монитор программы) — закрываем вывод.
+    // Сначала закрыть, потом сообщить список: иначе окно программы перенесло бы открытый вывод на другой монитор
+    if (output && (!screen.getAllDisplays().some((d) => d.id === outputDisplayId) || !outAllowed(outputDisplayId))) closeOutput();
     syncScreens(); // выходы экранов: монитор отключили — окно закрывается, подключили снова — открывается
+    sendDisplays();
+  };
+  let displaysT = [];
+  const onDisplaysChanged = () => {
+    displaysCheck();
+    // Windows ещё секунду-две переставляет окна и мониторы — проверить, когда всё встанет
+    displaysT.forEach(clearTimeout);
+    displaysT = [700, 2500].map((ms) => setTimeout(displaysCheck, ms));
   };
   screen.on('display-added', onDisplaysChanged);
   screen.on('display-removed', onDisplaysChanged);
-  screen.on('display-metrics-changed', sendDisplays);
+  screen.on('display-metrics-changed', onDisplaysChanged); // расположение, разрешение, главный монитор
 
   ipcMain.handle('displays:get', () => listDisplays());
 
@@ -1583,11 +1642,11 @@ app.whenReady().then(() => {
     return res.find((r) => r && Number.isFinite(r.t)) || null;
   });
 
-  // opts.animFrom — с какой фигуры начинается новое (его выводят с анимацией прорисовки)
+  // opts.animFrom — с какой фигуры начинается новое (его выводят с анимацией прорисовки); opts.at — когда начинается каждая новая фигура, мс
   ipcMain.handle('output:ink', (_e, shapes, opts) => {
     currentInk = Array.isArray(shapes) && shapes.length ? shapes : null;
     const anim = opts && Number.isInteger(opts.animFrom) && currentInk;
-    toOutputs('output:ink', anim ? { shapes: currentInk, animFrom: opts.animFrom } : currentInk);
+    toOutputs('output:ink', anim ? { shapes: currentInk, animFrom: opts.animFrom, ...(Array.isArray(opts.at) ? { at: opts.at } : {}) } : currentInk);
   });
 
   // Крупный план (Быстрая анимация): view = { x, y, z } или null — весь слайд; ms — длительность наплыва
@@ -1906,7 +1965,7 @@ app.whenReady().then(() => {
     { id: 'bibleSet', lib: ['verseSplits'], set: ['bibleId', 'bSlots', 'vSplit', 'vMinFont', 'vMaxChars', 'vMaxParts', 'trShort', 'showTr', 'refShort', 'textFont', 'textScale', 'textColor', 'textBg'] },
     { id: 'bookmarks', ls: ['cp.bookmarks'] },
     { id: 'settings' },
-    { id: 'layout', set: ['sizes', 'asideOrder', 'prevH', 'prevScreen', 'bmOpen', 'bmDock', 'bmSizeV', 'bmSizeH', 'lyFold', 'tmFold', 'sideFold', 'contentFold', 'poolOpen', 'poolH', 'poolSrc', 'scaleBible', 'scaleScreen'], ls: ['cp.themeEditor', 'cp.zoomPts', 'cp.animPts', 'cp.session'] },
+    { id: 'layout', set: ['sizes', 'asideOrder', 'prevH', 'prevScreen', 'bmOpen', 'bmDock', 'bmSizeV', 'bmSizeH', 'lyFold', 'tmFold', 'sideFold', 'contentFold', 'airSide', 'airCont', 'poolOpen', 'poolH', 'poolSrc', 'scaleBible', 'scaleScreen'], ls: ['cp.themeEditor', 'cp.zoomPts', 'cp.animPts', 'cp.session'] },
     { id: 'look', set: ['uiTheme', 'uiColors', 'uiGlow', 'uiGlass', 'uiRadius', 'uiAlpha', 'uiFont', 'uiCaps', 'uiCorner'], ls: ['cp.look'] },
     { id: 'keys', set: ['keys'] },
     { id: 'presets', ls: ['cp.presets'] },
@@ -2652,7 +2711,7 @@ app.whenReady().then(() => {
   // Токен DNS-провайдера — зашифрован Windows (safeStorage), без шифрования — только если его нет в системе
   team.setup(ipcMain, {
     dir: app.getPath('userData'), appDir: path.join(__dirname, 'app'), ips: rmIps, handler: rmHandle,
-    wpUpgrade: (req, sock, head) => tab.upgrade(req, sock, head) || wp.upgrade(req, sock, head), // планшет (tab/) по https; другой компьютер — через дверь
+    wpUpgrade: (req, sock, head) => ctl.upgrade(req, sock, head) || tab.upgrade(req, sock, head) || wp.upgrade(req, sock, head), // планшет (tab/) по https; другой компьютер — через дверь
     name: () => devName(), // имя в списке компьютеров на телефоне (teampeers.js), как в удалённом управлении
     libFile: () => profiles.libFile(), ver: app.getVersion(), // файл открытого профиля (общие песни приходят через libSaved)
     want: () => rmWant(), http: () => ({ running: !!rmSrv && !!rmPort, port: rmPort, err: rmErr }),
@@ -3393,6 +3452,7 @@ function wpWatchSend(ch, d) {
 
 function wpSetup() {
   const isOp = () => !!control && !control.isDestroyed() && /\/index\.html$/i.test(new URL(control.webContents.getURL() || 'file:///x').pathname);
+  deck.setup({ hostOk: (req) => team.hostOk(req), on: () => ctl.on(), ver: app.getVersion() });
   tab.setup({ hostOk: (req) => team.hostOk(req), ver: app.getVersion(), name: devName, on: () => wp.hostOn(),
     // планшет выбирает компьютер в сети: этот — «дверь» к остальным (tabsrv.js: /tab/pcs, /tab/pc/<id>/…)
     pcs: (fresh) => wp.pcs(fresh), pcAddr: (id) => wp.pcAddr(id), pcSelf: () => wp.pcSelf(), selfId: () => wp.pcSelf().id });
@@ -3568,6 +3628,7 @@ function rmSend(res, code, type, body, extra) {
 const rmJson = (res, x) => rmSend(res, 200, 'application/json; charset=utf-8', JSON.stringify(x));
 
 function rmHandle(req, res) {
+  if (deck.route(req, res, new URL(req.url, 'http://x'))) return; // пульт кнопок: /deck/ (decksrv.js) — страница без данных, вход по ключу /ctl
   if (ctl.route(req, res, new URL(req.url, 'http://x'))) return; // внешние устройства: /ctl/… (ctlsrv.js) — со своим ключом
   // Кто стучится: телефон (не этот компьютер) — запомнить и сказать окну оператора (не чаще раза в 3 с)
   const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -3978,6 +4039,35 @@ ipcMain.handle('ctl:config', (_e, c) => {
   return ctlInfo();
 });
 ipcMain.handle('ctl:info', () => ctlInfo());
+// Нода макроса «Веб-запрос» (cmdcat.js: act.http): только http(s), 8 секунд, первые 16 КБ ответа текстом
+ipcMain.handle('ctl:http', async (_e, r) => {
+  let u;
+  try { u = new URL(String((r && r.url) || '')); } catch { return { err: uiT('Неверный адрес: нужен http://… или https://…') }; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return { err: uiT('Неверный адрес: нужен http://… или https://…') };
+  const method = ['GET', 'POST', 'PUT'].includes(r.method) ? r.method : 'GET';
+  const body = method === 'GET' ? undefined : String(r.body || '').slice(0, 65536);
+  try {
+    const res = await fetch(u, { method, body, headers: body ? { 'Content-Type': /^\s*[[{]/.test(body) ? 'application/json' : 'text/plain; charset=utf-8' } : {}, signal: AbortSignal.timeout(8000) });
+    let text = '';
+    const dec = new TextDecoder();
+    if (res.body) for await (const c of res.body) { text += dec.decode(c, { stream: true }); if (text.length > 16384) break; } // выход из цикла закрывает поток
+    return { status: res.status, text: text.slice(0, 16384) };
+  } catch (e) { return { err: e && e.name === 'TimeoutError' ? uiT('Нет ответа за 8 секунд') : uiT('Не удалось связаться с этим адресом') }; }
+});
+// Пульт кнопок в окне на этом же компьютере: та же страница, что на планшете; ключ — после #, на сервер не уходит
+let deckWin = null;
+ipcMain.handle('ctl:deckOpen', () => {
+  if (!ctl.on() || !rmPort) return { err: 'off' };
+  if (deckWin && !deckWin.isDestroyed()) { deckWin.show(); deckWin.focus(); return { ok: true }; }
+  deckWin = new BrowserWindow({ width: 1120, height: 720, minWidth: 360, minHeight: 320, backgroundColor: '#101318', title: uiT('Пульт кнопок'), autoHideMenuBar: true, icon: path.join(__dirname, 'brand', 'icon-256.png'),
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  deckWin.on('page-title-updated', (e) => e.preventDefault());
+  deckWin.on('closed', () => { deckWin = null; });
+  deckWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  deckWin.webContents.on('will-navigate', (e, to) => { if (!String(to).startsWith(`http://127.0.0.1:${rmPort}/deck/`)) e.preventDefault(); });
+  deckWin.loadURL(`http://127.0.0.1:${rmPort}/deck/#k=${encodeURIComponent((ctlCfgLast && ctlCfgLast.key) || '')}`);
+  return { ok: true };
+});
 ipcMain.handle('ctl:state', (_e, s) => { ctl.state(s); });
 ipcMain.handle('ctl:done', (_e, r) => {
   const w = r && ctlWait.get(r.rid);
@@ -3990,7 +4080,18 @@ ipcMain.handle('ctl:done', (_e, r) => {
 ipcMain.handle('ctl:modDir', () => shell.openPath(ctlInfo().mod));
 // Плагин Stream Deck (streamdeck/, собирается streamdeck-src/build.mjs): open — отдать файл программе Stream Deck, иначе — показать папку
 // Плагины устройств: kind 'sd' — Stream Deck (streamdeck/*.streamDeckPlugin), 'tp' — Touch Portal (touchportal/*.tpp)
-const CTL_PLUG = { sd: ['streamdeck', '.streamDeckPlugin'], tp: ['touchportal', '.tpp'] };
+const CTL_PLUG = { sd: ['streamdeck', '.streamDeckPlugin'], tp: ['touchportal', '.tpp'], dock: ['streamdock', '.sdPlugin'] };
+// Stream Dock (Fifine Control Deck, Mirabox): своего установщика файлов нет — папка плагина копируется в папку программы
+const DOCK_DIR = () => path.join(app.getPath('appData'), 'HotSpot', 'StreamDock');
+function dockInstall(src) {
+  if (!fs.existsSync(DOCK_DIR())) return { err: 'noapp' };
+  const to = path.join(DOCK_DIR(), 'plugins', path.basename(src));
+  try {
+    fs.rmSync(to, { recursive: true, force: true });
+    fs.cpSync(src, to, { recursive: true });
+    return { ok: true };
+  } catch (e) { return { err: ['EBUSY', 'EPERM', 'EACCES'].includes(e && e.code) ? 'busy' : String((e && e.message) || e) }; }
+}
 ipcMain.handle('ctl:plugin', async (_e, kind, open) => {
   const [sub, ext] = CTL_PLUG[kind] || CTL_PLUG.sd;
   const dir = path.join(__dirname, sub).replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked');
@@ -3999,6 +4100,7 @@ ipcMain.handle('ctl:plugin', async (_e, kind, open) => {
   if (!file) return { err: 'none' };
   const full = path.join(dir, file);
   if (!open) { shell.showItemInFolder(full); return { ok: true }; }
+  if (kind === 'dock') return dockInstall(full);
   const err = await shell.openPath(full); // нет программы Stream Deck / Touch Portal — Windows не знает, чем открыть
   return err ? { err } : { ok: true };
 });

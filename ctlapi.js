@@ -35,8 +35,11 @@ const CTL_CMDS = [
   { a: 'video.stop', d: 'Видео: стоп и в начало' },
   { a: 'video.vol', p: 'd=10', d: 'Громкость видео: v=0…100 или d=±шаг' },
   { a: 'video.mute', p: 'on=toggle', d: 'Видео: без звука — 1, 0 или toggle' },
+  { a: 'event', p: 'name=…&value=', d: 'Сигнал макросам: запускает макросы с триггером «Сигнал с пульта или устройства»' },
+  { a: 'macro.stop', d: 'Остановить все макросы' },
   { a: 'undo', d: 'Отменить последнюю правку (Ctrl+Z)' },
   { a: 'state', d: 'Что сейчас на экране, таймеры, макросы, музыка — JSON' },
+  { a: 'cat', d: 'Каталог всех функций программы (act.… и key.…) — JSON; каждая работает как команда' },
   { a: 'help', d: 'Список команд — JSON' },
 ];
 const CTL_DEF = { on: false, lan: false, key: '', tp: false };
@@ -96,13 +99,15 @@ function ctlState() {
   st.hall = grp('hall');
   st.stage = grp('stage');
   st.layers = layerDefs().map((l) => ({ id: l.id, name: layerName(l), kind: l.kind, on: !!layerOn[l.id], label: layerOn[l.id] ? layerOn[l.id].label || '' : '' }));
-  st.macros = opMacros();
+  st.macros = opMacros().map((m) => { const ic = String((lib.macros.find((y) => y.id === m.id) || {}).icon || ''); return ic && ic.length < 40 ? { ...m, icon: ic } : m; });
   st.timers = (lib.timers || []).map((t) => {
     const ms = stTimerMs(t);
     return { id: t.id, name: t.name || '', mode: t.mode || 'down', run: t.mode === 'to' || !!(stRun[t.id] || {}).run, text: stFmt(ms, t.mode === 'up'), over: t.mode !== 'up' && ms < 0 };
   });
   st.plates = { list: ltList().map((p) => ({ id: p.id, name: p.name || p.title || '' })), live: ltLiveId() };
   st.msg = stMsg.text || '';
+  st.running = [...new Set([...mcRuns].map((r) => r.macro.id))]; // идущие макросы — подсветка кнопок
+  st.deck = Deck.rev(); // раскладка пульта кнопок поменялась — планшет перечитает (deckapi.js)
   const p = opPlayer();
   if (p) {
     st.music = { name: p.a.name, play: p.a.play, vol: p.a.vol, mute: p.a.mute, t: p.a.t, d: p.a.d };
@@ -200,8 +205,41 @@ async function ctlDo(a, x) {
       return { ok: true, on: want };
     }
     case 'undo': return opDo('undo', {});
-    default: return { err: ctlT('Неизвестная команда'), unknown: true };
+    case 'macro.stop': mcStopAll(); return { ok: true };
+    case 'event': return { ok: true, fired: !!mcEmit('device', { name: String(x.name || '').slice(0, 100), value: String(x.value == null ? '' : x.value).slice(0, 2000) }) };
+    // Каталог всех функций (cmdcat.js): список, поля команды, поиск презентаций и файлов
+    case 'cat': return { groups: CmdCat.list() };
+    case 'form': { const f = CmdCat.form(String(x.id || ''), x.x && typeof x.x === 'object' ? x.x : {}); return f ? { form: f } : ctlErr('Неизвестная команда'); }
+    case 'find': return ctlFindAny(x);
+    case 'png': return ctlPng(x);
+    default:
+      if (a.startsWith('deck.')) return Deck.cmd(a, x);
+      return CmdCat.run(a, x); // act.… и key.…
   }
+}
+
+// Поиск для полей «Презентация» и «Файл»: { what: 'item' | 'file', q, song, kinds }
+async function ctlFindAny(x) {
+  const words = ctlNorm(x.q).split(' ').filter(Boolean);
+  const ok = (s) => { const n = ctlNorm(s); return words.every((w) => n.includes(w)); };
+  if (x.what === 'file') {
+    const kinds = Array.isArray(x.kinds) && x.kinds.length ? x.kinds : null;
+    const all = await opPoolIndex();
+    return { list: all.filter((f) => (!kinds || kinds.includes(f.type)) && ok(f.name)).slice(0, 80).map((f) => ({ id: f.path, name: f.name, sub: baseName(f.dir) })) };
+  }
+  return { list: mcItems(x.song ? (it) => !!it.song || it.kind === 'song' : (it) => Array.isArray(it.slides)).filter((it) => ok(it.name)).slice(0, 80).map((it) => ({ id: it.id, name: it.name, sub: ctlT(Slides.PRES_NAMES[it.kind] || 'Презентация') })) };
+}
+// SVG → PNG: клавиши Stream Dock (Fifine, Mirabox) понимают только растр, а плагин рисует их в SVG
+async function ctlPng(x) {
+  const svg = String(x.svg || '');
+  if (!svg.startsWith('<svg') || svg.length > 200000) return ctlErr('Не картинка SVG');
+  const n = Math.max(48, Math.min(288, Number(x.w) || 144));
+  const img = new Image();
+  img.src = 'data:image/svg+xml,' + encodeURIComponent(svg);
+  await img.decode();
+  const c = Object.assign(document.createElement('canvas'), { width: n, height: n });
+  c.getContext('2d').drawImage(img, 0, 0, n, n);
+  return { png: c.toDataURL('image/png') };
 }
 
 window.api.onCtlCall(async (c) => {
@@ -209,7 +247,7 @@ window.api.onCtlCall(async (c) => {
   let res;
   try { res = await ctlDo(String(c.a || ''), c.x && typeof c.x === 'object' ? c.x : {}); } catch (e) { res = { err: (e && e.message) || ctlT('Ошибка в программе') }; }
   window.api.ctlDone({ rid: c.rid, res: res || { ok: true } }).catch(() => {});
-  if (ctlWantOn && !['help', 'state'].includes(c.a)) { ctlTick(); setTimeout(ctlTick, 80); } // кнопка Stream Deck загорается сразу
+  if (ctlWantOn && !['help', 'state', 'cat', 'form', 'find', 'png', 'deck.get'].includes(c.a)) { ctlTick(); setTimeout(ctlTick, 80); } // кнопка Stream Deck загорается сразу
 });
 
 let ctlWantOn = false;
@@ -277,6 +315,14 @@ function ctlPaint() {
     ok: 'Подключено к Touch Portal.',
   }[tp] || '';
   $('ctlTpStat').hidden = tp === 'off';
+  // Пульт кнопок: QR с адресом и ключом — только когда включён доступ из сети (иначе планшет не достучится)
+  const ready = !!c.on && !!c.lan && !!ctlBase() && !ctlBlocked;
+  $('dkOff').hidden = ready || !!ctlBlocked;
+  $('dkBox').hidden = !ready;
+  $('dkHere').disabled = !!ctlBlocked; $('dkCopy').hidden = !ready;
+  const url = ready ? dkUrl() : '';
+  if (url !== dkQrFor) { dkQrFor = url; $('dkQr').innerHTML = url ? QR.svg(url, 6) : ''; }
+  cuPaint();
   // Команды: адрес для Companion «Generic: HTTP Requests», своих кнопок и скриптов
   const box = $('ctlCmds');
   if (!box.childElementCount) {
@@ -331,6 +377,72 @@ $('ctlTpInstall').addEventListener('click', async () => {
   if (r && r.err) flashStatus(r.err === 'none' ? 'Файл плагина не найден — переустановите программу' : 'Не открылось. Установлен ли Touch Portal? Файл плагина — в «Папке плагина»', true);
   else flashStatus('Подтвердите импорт в окне Touch Portal');
 });
+let dkQrFor = '';
+const dkUrl = () => `${ctlBase()}/deck/#k=${encodeURIComponent(ctlCfg().key)}`;
+$('dkOn').addEventListener('click', () => {
+  Object.assign(ctlCfg(), { on: true, lan: true });
+  saveSettings();
+  ctlApply();
+  window.api.remoteFw().then((f) => { if (f) rmFw = f; ctlPaint(); }).catch(() => {});
+});
+$('dkCopy').addEventListener('click', () => { if (ctlBase()) ctlCopy(dkUrl(), 'Ссылка скопирована'); });
+$('dkHere').addEventListener('click', async () => {
+  if (!ctlCfg().on) { ctlCfg().on = true; saveSettings(); }
+  let r = null;
+  for (let i = 0; i < 12; i++) { // сервер только что включили — ждём порт
+    if (!i) { try { const n = await window.api.ctlConfig({ on: true, lan: !!ctlCfg().lan, key: ctlCfg().key, tp: !!ctlCfg().tp }); if (n) ctlNet = n; } catch { break; } }
+    r = await window.api.ctlDeckOpen().catch(() => null);
+    if (r && r.ok) { ctlPaint(); return; }
+    await new Promise((f) => setTimeout(f, 250));
+  }
+  flashStatus('Пульт не открылся: сервер программы не запустился', true);
+});
+
+/* Конструктор адреса: любая функция каталога (cmdcat.js) → готовый адрес для Macro Deck, Deckboard, Companion, скриптов */
+let cu = { id: 'next', x: {} };
+let cuFilled = false;
+function cuUrl() {
+  const f = CmdCat.form(cu.id, cu.x);
+  const q = (f ? f.params : []).filter((p) => p.v !== '' && p.v != null).map((p) => `${p.id}=${encodeURIComponent(p.t === 'check' ? (p.v ? 1 : 0) : p.v)}`);
+  return `${ctlBase() || 'http://127.0.0.1:8090'}/ctl/${cu.id}?${[`key=${encodeURIComponent(ctlCfg().key)}`, ...q].join('&')}`;
+}
+function cuPaint() {
+  if (typeof lib === 'undefined' || !lib) return;
+  if (!cuFilled) {
+    cuFilled = true;
+    $('cuFn').replaceChildren(...CmdCat.list().map((g) => { const o = document.createElement('optgroup'); o.label = g.name; o.append(...g.list.map((c) => new Option(c.name, c.id))); return o; }));
+    $('cuFn').value = cu.id;
+    cuFields();
+  }
+  $('cuUrl').textContent = cuUrl();
+}
+function cuFields() {
+  const f = CmdCat.form(cu.id, cu.x);
+  $('cuParams').replaceChildren(...(f ? f.params : []).map((p) => {
+    const row = Object.assign(document.createElement('label'), { className: 'field' });
+    row.append(Object.assign(document.createElement('span'), { textContent: p.name }));
+    let i;
+    if (p.t === 'select') { i = document.createElement('select'); i.append(...p.opts.map(([v, n]) => new Option(n, v))); i.value = p.v; }
+    else if (p.t === 'check') i = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!p.v });
+    else i = Object.assign(document.createElement('input'), { type: p.t === 'num' ? 'number' : 'text', value: p.text || p.v, placeholder: p.t === 'item' ? ctlT('Название презентации') : p.t === 'file' ? ctlT('Имя файла из медиапула') : '' });
+    i.addEventListener(p.t === 'select' || p.t === 'check' ? 'change' : 'input', () => { cu.x[p.id] = p.t === 'check' ? i.checked : i.value; if (p.t === 'select' || p.t === 'check') cuFields(); $('cuUrl').textContent = cuUrl(); });
+    row.append(i);
+    return row;
+  }));
+  $('cuHelp').textContent = f ? f.help : '';
+}
+$('cuFn').addEventListener('change', (e) => { cu = { id: e.target.value, x: {} }; cuFields(); $('cuUrl').textContent = cuUrl(); });
+$('cuCopy').addEventListener('click', () => ctlCopy(cuUrl(), 'Адрес команды скопирован'));
+$('cuTry').addEventListener('click', async () => { const r = await ctlDo(cu.id, { ...cu.x }); if (r && r.err) flashStatus(r.err, true); });
+// Stream Dock (Fifine Control Deck, Mirabox): плагин копируется в папку их программы
+$('ctlDockInstall').addEventListener('click', async () => {
+  if (ctlBlocked) return;
+  if (!ctlCfg().on) { ctlCfg().on = true; saveSettings(); ctlApply(); }
+  const r = await window.api.ctlPlugin('dock', true).catch(() => ({ err: 'no' }));
+  if (r && r.ok) flashStatus('Плагин установлен — перезапустите программу Control Deck или Stream Dock');
+  else flashStatus({ none: 'Файл плагина не найден — переустановите программу', noapp: 'Программа Fifine Control Deck или Stream Dock на этом компьютере не найдена', busy: 'Плагин занят: закройте Control Deck или Stream Dock и нажмите ещё раз' }[r && r.err] || 'Плагин не установился', true);
+});
+$('ctlDockDir').addEventListener('click', () => { window.api.ctlPlugin('dock', false).catch(() => {}); });
 $('ctlTpDir').addEventListener('click', () => { window.api.ctlPlugin('tp', false).catch(() => {}); });
 $('ctlSdDir').addEventListener('click', () => { window.api.ctlPlugin('sd', false).catch(() => {}); });
 $('ctlFwFix').addEventListener('click', async () => {
@@ -343,6 +455,7 @@ window.api.onCtlInfo((n) => { if (n) ctlNet = n; ctlPaint(); });
 
 // Раздел открыли — свежие сведения и брандмауэр
 function ctlShow() {
+  cuFilled = false;
   window.api.ctlInfo().then((n) => { if (n) ctlNet = n; ctlPaint(); }).catch(() => {});
   if (ctlCfg().lan) window.api.remoteFw().then((f) => { if (f) rmFw = f; ctlPaint(); }).catch(() => {});
   ctlPaint();

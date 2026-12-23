@@ -38,7 +38,7 @@ const DEFAULTS = {
   outAutoOn: false, // при запуске: вывод на монитор и экраны/сцены — как были (выключено — всё выключено)
   inkKeep: false, poolOpen: false, poolH: 240, poolFolders: [], poolCur: '', poolFit: 'contain',
   poolSrc: false, // в медиапуле открыт раздел «Источники»
-  uiTheme: '', uiColors: {}, uiGlow: 0, uiGlass: '', uiRadius: 6, uiAlpha: 16, uiBlur: 18, uiFont: '', uiCaps: false, uiCorner: 'smooth', plFeed: true, // uiGlow/uiGlass/uiRadius/uiAlpha/uiBlur/uiFont/uiCaps — эффекты оформления (tools.js, applyUiColors)
+  uiTheme: '', uiColors: {}, uiGlow: 0, uiGlass: '', uiRadius: 6, uiAlpha: 16, uiBlur: 18, uiFont: '', uiCaps: false, uiCorner: 'smooth', plFeed: true, nextSteps: true, // uiGlow/uiGlass/uiRadius/uiAlpha/uiBlur/uiFont/uiCaps — эффекты оформления (tools.js, applyUiColors)
   // uiTheme — тема программы (UI_THEMES в tools.js), пусто — «Тёмно-синяя» sideFold: false, contentFold: false,
   musicRoot: '', musicSrc: null, musicVol: 0.8, fadeOut: 2, fadeIn: 1, autoNext: true,
   scaleBible: 190, scaleScreen: 170, // ширина слайда-миниатюры (Scale под предпросмотром)
@@ -543,6 +543,7 @@ function prevScreenMenu(at) {
     ...scenes.map((sc) => ({ label: mark('scene:' + sc.id) + sc.name + off(sc.on, (sc.outputs || []).length), fn: () => pick('scene:' + sc.id) })),
     ...(outs.length ? ['-', ...outs] : []),
     '-',
+    { label: 'Мастер экранов…', fn: () => ScreensWizard.open() }, // картинка мониторов: где зал, где эфир (scrwizard.js)
     { label: 'Настроить экраны и сцены…', fn: () => { if (typeof openScreensTab === 'function') openScreensTab(); } },
   ]);
 }
@@ -735,17 +736,24 @@ document.querySelectorAll('.splitter').forEach((sp) => {
 // Монитор узнаётся по месту (как в Windows: Параметры → Дисплей), имени и разрешению — dispKey «имя|1920x1080@x,y».
 // id у Windows ненадёжный: после перезагрузки два одинаковых монитора могут поменяться id. Порядок поиска:
 // то же место и разрешение → тот же id → то же имя и разрешение → то же имя → единственный дополнительный монитор
+// Монитор отключили во время работы (dispSeen — все, что были подключены с запуска): замену среди остальных мониторов
+// не ищем — вывод просто выключается (решение владельца 23.12.2026), ждём его самого, пусть и с новым id.
+// На монитор с окном программы «похожим» не переходим никогда
+const dispSeen = new Set();
 const dispKey = (d) => (d ? `${d.name || ''}|${d.pw || d.bw}x${d.ph || d.bh}@${d.bx || 0},${d.by || 0}` : '');
 function dispFind(id, key) {
   if (!displays.length) return null;
+  const gone = dispSeen.has(Number(id)) && !displays.some((d) => d.id === Number(id));
+  const pool = gone ? displays.filter((d) => !dispSeen.has(d.id)) : displays;
+  const away = pool.filter((d) => !d.here);
   const [nm = '', size = '', pos = ''] = String(key || '').split(/[|@]/);
   const sz = (d) => `${d.pw || d.bw}x${d.ph || d.bh}`;
   const at = (d) => `${d.bx || 0},${d.by || 0}`;
-  const ext = displays.filter((d) => !d.primary);
-  return (pos && (displays.find((d) => at(d) === pos && sz(d) === size && d.name === nm) || displays.find((d) => at(d) === pos && sz(d) === size)))
-    || displays.find((d) => d.id === Number(id))
-    || (size && displays.find((d) => d.name === nm && sz(d) === size))
-    || (nm && displays.find((d) => d.name === nm))
+  const ext = away.filter((d) => !d.primary);
+  return (pos && (pool.find((d) => at(d) === pos && sz(d) === size && d.name === nm) || away.find((d) => at(d) === pos && sz(d) === size)))
+    || pool.find((d) => d.id === Number(id))
+    || (size && away.find((d) => d.name === nm && sz(d) === size))
+    || (nm && away.find((d) => d.name === nm))
     || (ext.length === 1 ? ext[0] : null);
 }
 // Другой монитор вместо сохранённого id (null — id верный или найти нечего)
@@ -849,7 +857,17 @@ function dispPick(cur, pick) {
   dlg.showModal();
 }
 
+// Монитор, на который что-то назначено, отключили — сказать, что вывод выключен
+function dispLost(list) {
+  for (const d of displays) {
+    if (list.some((x) => x.id === d.id)) continue;
+    const t = d.here ? [] : dispTaken(d.id, '', -2);
+    if (t.length) Notify.show({ kind: 'warn', id: 'displost' + d.id, title: 'Монитор отключён', text: `${d.label}: ${t.map((x) => I18n.t(x.name)).join(', ')}. Вывод на него выключен.` });
+  }
+}
+
 function fillDisplays(list) {
+  try { dispLost(list); } catch { /* библиотека ещё не загружена */ }
   displays = list;
   const keep = Number(displaySel.value) || Number(settings.outDisplay);
   displaySel.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Не назначен' }),
@@ -869,9 +887,11 @@ function fillDisplays(list) {
   // Раньше окно оставалось на чужом мониторе до «выключить — включить»
   if (stillThere && outputOpen && outDispNow != null && outDispNow !== stillThere.id) window.api.openOutput(stillThere.id);
   try { dispFix(); } catch { /* библиотека ещё не загружена — dispFix позовёт scInit */ }
+  for (const d of list) dispSeen.add(d.id);
   sendOutputSettings();
   layoutPreview();
   if (typeof scOutputChanged === 'function') scOutputChanged(); // список мониторов в Редакторе сцен
+  if (typeof ScreensWizard !== 'undefined') ScreensWizard.seen(list); // новый монитор — предложить настроить
 }
 
 let outDispNow = null; // на каком мониторе сейчас открыт вывод зала (сообщает main.js)
@@ -1301,6 +1321,7 @@ function present(build, label, instant, layer, trOwn) {
   if (isOverlay(id)) entry.marks = {};
   else queueMicrotask(() => { entry.marks = { live, bShown, plShown }; });
   layersChanged();
+  if (typeof syncNextBtn === 'function') queueMicrotask(syncNextBtn); // «Дальше» над предпросмотром: сколько шагов у этого слайда
   // Media Action шаблона темы: вместе со слайдом — свой фон в слой «Медиа» (если там уже не он)
   const tpl = content.style && content.style.tpls ? Scene.pickTpl(content) : null;
   if (tpl && tpl.media && tpl.media.url) mediaAction(tpl.media, instant);
@@ -1325,6 +1346,7 @@ function buildStep() {
   window.api.layers({ cmd: 'build' });
   Compose.progLayers({ cmd: 'build' });
   if (!Scene.buildNext(prevStage)) flashStatus('Нет объектов темы, ждущих команды');
+  if (typeof syncNextBtn === 'function') syncNextBtn();
 }
 
 // Тема для текста, картинок или своих слайдов (см. playlist.js); без неё — «Текст Библии» из настроек
@@ -2541,6 +2563,8 @@ function updateBibleHighlight() {
       if (extra) row.classList.toggle('marked', extra(v));
       // refSel.keys — место из нескольких глав или с пропусками (иконка Библии у презентации, brefReveal)
       else row.classList.toggle('sel', !!refSel && (refSel.keys ? refSel.keys.has(rowKey(row)) : bi === bBi && ci === bCi && v >= refSel.v1 && v <= refSel.v2));
+      // refSel.cur — стих, который читают сейчас (голос: место выросло 16 → 16–19)
+      if (!extra) row.classList.toggle('cur', !!refSel && !refSel.keys && !!refSel.cur && bi === bBi && ci === bCi && v === refSel.cur);
     });
   };
   mark(versesEl, 'main', null);
@@ -3347,6 +3371,7 @@ function addResult({ items, errors }) {
 }
 
 async function pickFiles() {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   if (tab === 'bible') return pickBibles();
   if (tab !== 'music') return inLists(svcAddFiles)();
   addResult(await window.api.pickMedia({ slideWidth: slideWidth() }));
@@ -3379,7 +3404,13 @@ window.addEventListener('drop', async (e) => {
 
 /* ---------- Кнопки и клавиши ---------- */
 
+// Пробел и стрелки: сначала шаги слайда на экране (steps.js), потом следующий слайд
 function step(d) {
+  const here = tab === 'service' ? !!plShown && plShown.view === workKey() : tab === 'bible' && !!bible && !!bShown && bShown.bid === bible.id;
+  if (here && Steps.take(d)) return;
+  stepSlide(d);
+}
+function stepSlide(d) {
   if (tab === 'service') plStep(d);
   else if (tab === 'bible' && bible) bibleStep(d);
   else if (d > 0) nextMedia();
@@ -3393,6 +3424,9 @@ const ACTIONS = [
   ['Показ', [
     ['next', 'Следующий слайд или стих', ['ArrowRight', 'PageDown', 'Space'], () => step(1)],
     ['prev', 'Предыдущий слайд или стих', ['ArrowLeft', 'PageUp'], () => step(-1)],
+    ['nextSlide', 'Сразу следующий слайд, мимо шагов анимации', ['Shift+ArrowRight'], () => stepSlide(1)],
+    ['prevSlide', 'Сразу предыдущий слайд, мимо шагов анимации', ['Shift+ArrowLeft'], () => stepSlide(-1)],
+    ['nextSteps', '«Дальше» по шагам анимации: включить или выключить', [], () => Steps.set(!Steps.on())],
     ['clear', 'Очистить все слои', ['Escape', 'KeyB'], () => clearScreen()],
     ['clearPres', 'Очистить слой «Презентации»', ['F2'], () => clearKind('pres')],
     ['clearMedia', 'Очистить слой «Медиа»', ['F3'], () => clearKind('media')],
@@ -3408,8 +3442,8 @@ const ACTIONS = [
     ['output', 'Включить или выключить вывод в зал', ['F9'], () => $('outToggle').click()],
     ['draw', 'Быстрая анимация: крупный план и рисование поверх слайда', ['Ctrl+KeyE'], () => openInk()],
     ['inkClear', 'Стереть рисунок с экрана', ['Ctrl+Shift+KeyE'], () => inkWipeLive()],
-    ['animNext', 'Быстрая анимация: NEXT — следующий шаг', [], () => animNext()],
-    ['animStep', 'Быстрая анимация: включить или выключить режим «По точкам»', [], () => setAnimStep(!settings.animStep)],
+    ['animNext', 'Анимация слайда: следующий шаг', [], () => animNext()],
+    ['animStep', 'Быстрая анимация: «Сразу в эфир» или «Подготовить»', [], () => setAnimStep(!settings.animStep)],
     ['zoomNext', 'Крупный план: к следующей точке', [], () => zoomStep(1)],
     ['zoomPrev', 'Крупный план: к предыдущей точке', [], () => zoomStep(-1)],
     ['zoomFit', 'Крупный план: плавно весь слайд', [], () => { zoomCur = -1; setViewTo(null); }],
@@ -3418,6 +3452,8 @@ const ACTIONS = [
   ['Правка', [
     ['undo', 'Отменить последнее действие', ['Ctrl+KeyZ'], () => libUndo()],
     ['redo', 'Повторить отменённое', ['Ctrl+Shift+KeyZ', 'Ctrl+KeyY'], () => libRedo()],
+    ['copyLook', 'Копировать оформление слайда, песни или объекта темы', ['Ctrl+Shift+KeyC'], () => Looks.copy()],
+    ['pasteLook', 'Вставить оформление', ['Ctrl+Shift+KeyV'], () => Looks.paste()],
   ]],
   ['Окна', [
     ['pool', 'Медиапул', ['F8'], () => togglePool()],
@@ -3537,6 +3573,7 @@ window.addEventListener('keydown', (e) => {
   if (!action) return;
   if (typing && (action[0] === 'undo' || action[0] === 'redo')) return; // в поле ввода — отмена набранного текста
   e.preventDefault();
+  if (typeof AirMode !== 'undefined' && !AirMode.allow(action[0])) return; // в «Эфире» правка выключена (airmode.js)
   action[3]();
 });
 

@@ -83,6 +83,7 @@ const Songs = (() => {
         if (was && was.look) s.look = was.look; // свой вид слайда (редактор тем)
         if (was && was.notes) s.notes = was.notes; // заметка к слайду и сценический макет (stage.js)
         if (was && was.stage) s.stage = was.stage;
+        if (was && was.animOn) s.animOn = was.animOn; // когда запускать быструю анимацию (tools.js)
         out.push(s);
       });
     }
@@ -337,6 +338,7 @@ let songDraft = null;   // { arrangements, arr, number, sheets } — правк�
 const curArr = () => songDraft.arrangements.find((a) => a.id === songDraft.arr) || null;
 
 function openSongDialog(item) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return;
   if (!item && plNoCreate()) return; // новая песня — только в библиотеке (playlist.js)
   songEditing = item;
   const s = item && item.song;
