@@ -75,10 +75,20 @@ const PhraseUi = (() => {
   }
   function place() {
     if (!pop) return;
-    const r = pop.at, w = pop.getBoundingClientRect();
-    const low = r.bottom + 6 + w.height > innerHeight - 8;
-    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w.width - 8)) + 'px';
-    pop.style.top = Math.max(8, low && r.top - w.height - 6 > 8 ? r.top - w.height - 6 : Math.min(r.bottom + 6, innerHeight - w.height - 8)) + 'px';
+    // Строка, которую правят, и панель свойств справа остаются видны: окно — под строкой или над ней
+    // (где места хватает, иначе где больше) и в границах средней колонки, если она не уже окна
+    const r = pop.at, c = $('mcCenterBox').getBoundingClientRect(), top = pop.scrollTop;
+    pop.style.maxHeight = '';
+    const w = pop.getBoundingClientRect();
+    const under = innerHeight - r.bottom - 14, over = r.top - 14;
+    const down = under >= Math.min(w.height, 320) || under >= over;
+    pop.style.maxHeight = Math.min(w.height, Math.max(120, down ? under : over)) + 'px';
+    const fit = c.width >= w.width + 16;
+    const lo = fit ? c.left + 8 : 8, hi = (fit ? c.right : innerWidth) - w.width - 8;
+    pop.style.left = Math.max(lo, Math.min(r.left, hi)) + 'px';
+    pop.style.top = down ? r.bottom + 6 + 'px' : 'auto';
+    pop.style.bottom = down ? 'auto' : innerHeight - r.top + 6 + 'px';
+    pop.scrollTop = top;
   }
   window.addEventListener('pointerdown', (e) => { if (pop && !pop.contains(e.target)) close(); }, true);
   window.addEventListener('keydown', (e) => { if (pop && e.key === 'Escape' && !mcKeyWait) { e.preventDefault(); e.stopPropagation(); close(); } }, true);
@@ -87,7 +97,7 @@ const PhraseUi = (() => {
   function pickList(at, rows) {
     const b = open(at, 'list');
     const q = el('input', 'mcp-q');
-    q.type = 'search';
+    q.type = 'text'; // не search: темы оформляют только text и number
     q.placeholder = 'Найти…';
     const list = el('div', 'mcp-list');
     let cur = 0, vis = [];
@@ -141,7 +151,7 @@ const PhraseUi = (() => {
     draw();
     const f = b.querySelector('input:not([type=checkbox]), textarea, select');
     if (f) { f.focus(); if (f.select) f.select(); }
-    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'search') { e.preventDefault(); close(); } });
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.target.closest('.mc-ipick')) { e.preventDefault(); close(); } });
   }
   // Щелчок по месту в фразе
   function slotEdit(at, u, id, save) {

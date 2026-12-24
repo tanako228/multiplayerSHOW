@@ -481,6 +481,20 @@ function thumbContent(item, slide) {
   return content;
 }
 let thumbIO = null;
+// Видимые миниатюры рисуются сразу, запас за краем ленты — понемногу между кадрами (до 6 мс за кадр):
+// подгонка текста двух десятков слайдов разом замораживала окно на 0,1–0,2 с при открытии песни
+const thumbQ = [];
+let thumbQT = 0;
+function thumbNext() {
+  thumbQT = 0;
+  const t = performance.now();
+  while (thumbQ.length && performance.now() - t < 6) {
+    const pic = thumbQ.shift(), f = pic._fill;
+    pic._fill = null;
+    if (f && pic.isConnected) f(); // лента уже другая — не рисуем зря
+  }
+  if (thumbQ.length) thumbQT = setTimeout(thumbNext, 16);
+}
 function thumbLater(pic, fill) {
   const root = $('svcFeed');
   if (!thumbIO && root && typeof IntersectionObserver === 'function') {
@@ -488,10 +502,13 @@ function thumbLater(pic, fill) {
       for (const e of list) {
         if (!e.isIntersecting || !e.target._fill) continue;
         thumbIO.unobserve(e.target);
+        const r = e.boundingClientRect, b = root.getBoundingClientRect();
+        if (r.bottom < b.top || r.top > b.bottom) { thumbQ.push(e.target); continue; }
         const f = e.target._fill;
         e.target._fill = null;
         f();
       }
+      if (thumbQ.length && !thumbQT) thumbQT = setTimeout(thumbNext, 120); // сначала — плавное появление видимых
     }, { root, rootMargin: '1200px 0px' });
   }
   if (!thumbIO) { fill(); return; }
@@ -649,6 +666,12 @@ function renderSide() {
   $('plList').replaceChildren(...lib.playlists.map((p) => row('pl', p, p.entries.length)));
   $('libList').replaceChildren(...lib.libraries.map((l) => row('lib', l, l.items.length)));
   renderContent();
+  placeSide(sideScroll);
+}
+
+// Колонка слева встаёт на место: что свёрнуто, где точки, прокрутка. Сами списки не трогает — этого хватает
+// при переходе «Экран» ↔ «Библия» (setTab): списки те же, а пересборка сотни строк тормозила анимацию перехода
+function placeSide(sideScroll) {
   // Свёрнутые панели — точками в ряд: синяя «Библиотеки» слева, красная «Содержание» справа
   const v = listsTab() ? findView() : null;
   const sideFold = foldOf('sideFold');
@@ -789,7 +812,8 @@ function renderContent() {
    остальные дорисовываются при прокрутке. Тысячи кнопок замедляли всё окно: любая правка перестраивала
    список ~0,5 с, а смена слайда перебирала все строки. Маленькие списки рисуются целиком, как раньше */
 const VIRT_MIN = 150;   // с какого числа пунктов рисовать только видимые
-const VIRT_PAD = 12;    // строк запаса сверху и снизу
+const VIRT_PAD = 24;    // строк запаса сверху и снизу
+const VIRT_EDGE = 8;    // осталось меньше стольких строк запаса — дорисовать (не на каждую строку прокрутки)
 let contentRows = null; // { entries, make, rowH, from, to }
 
 function contentFill(entries, make, keepTop) {
@@ -815,10 +839,23 @@ function contentFill(entries, make, keepTop) {
   list.replaceChildren();
   box.scrollTop = keepTop;
   contentPaint(true);
+  contentRemeasure();
   requestAnimationFrame(() => { if (Math.abs(box.scrollTop - keepTop) > 1) { box.scrollTop = keepTop; contentPaint(); } });
 }
 
-// Нарисовать строки, попавшие в окно «Содержания» (и запас вокруг)
+// Уточнить высоту строки — средняя по нарисованным (при масштабе она дробная, по двум строкам накапливалась бы ошибка)
+function contentRemeasure() {
+  const list = $('contentList'), a = list.firstElementChild, b = list.lastElementChild, n = list.childElementCount;
+  if (!contentRows || n < 2 || !a.offsetHeight) return false;
+  const h = (b.offsetTop - a.offsetTop) / (n - 1);
+  if (!(h > 0) || Math.abs(h - contentRows.rowH) < .05) return false;
+  contentRows.rowH = h;
+  contentPaint(true);
+  return true;
+}
+
+// Нарисовать строки, попавшие в окно «Содержания» (и запас вокруг).
+// list.offsetTop — отступ от #contentBox: у него position: relative (index.html), иначе нижние строки не дорисуются
 function contentPaint(force) {
   const r = contentRows;
   if (!r) return;
@@ -826,9 +863,10 @@ function contentPaint(force) {
   if (box.hidden) return;
   const n = r.entries.length, h = r.rowH;
   const top = box.scrollTop - list.offsetTop;
-  const from = Math.max(0, Math.floor(top / h) - VIRT_PAD);
-  const to = Math.min(n, Math.ceil((top + box.clientHeight) / h) + VIRT_PAD);
-  if (!force && from === r.from && to === r.to) return;
+  const seeA = Math.max(0, Math.floor(top / h)), seeB = Math.min(n, Math.ceil((top + box.clientHeight) / h));
+  if (!force && r.from >= 0 && r.from <= Math.max(0, seeA - VIRT_EDGE) && r.to >= Math.min(n, seeB + VIRT_EDGE)) return;
+  const from = Math.max(0, seeA - VIRT_PAD);
+  const to = Math.min(n, seeB + VIRT_PAD);
   // Строка под мышью при перетаскивании или в фокусе — не пересоздаём (иначе пропадёт перетаскивание и Tab)
   const keep = new Map();
   for (const el of list.children) keep.set(el.dataset.key, el);
@@ -837,16 +875,18 @@ function contentPaint(force) {
   const rows = r.entries.slice(from, to).map((x) => (!force && keep.get(x.key)) || r.make(x));
   list.style.paddingTop = from * h + 'px';
   list.style.paddingBottom = (n - to) * h + 'px';
-  list.replaceChildren(...rows);
+  // Оставшиеся строки не трогаем: только убрать ушедшие и вставить новые — прокрутка без рывков
+  const stay = new Set(rows);
+  for (const el of [...list.children]) if (!stay.has(el)) el.remove();
+  let at = list.firstChild;
+  for (const el of rows) { if (el === at) at = at.nextSibling; else list.insertBefore(el, at); }
   paintSubs();
 }
 $('contentBox').addEventListener('scroll', () => { if (contentRows) contentPaint(); }, { passive: true });
 new ResizeObserver(() => {
   if (!contentRows) return;
   // Панель показали или поменялся масштаб — перемерить строку
-  const a = $('contentList').querySelector('.svc-sub');
-  if (a && a.nextElementSibling) { const h = a.nextElementSibling.offsetTop - a.offsetTop; if (h > 0 && h !== contentRows.rowH) { contentRows.rowH = h; return contentPaint(true); } }
-  contentPaint();
+  if (!contentRemeasure()) contentPaint();
 }).observe($('contentBox'));
 
 // Строка пункта в «Содержании»: в большом списке её может не быть на странице — сначала прокрутить к ней

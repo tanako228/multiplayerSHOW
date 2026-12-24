@@ -30,15 +30,15 @@
     html { overflow: hidden; }
     body { display: flex; flex-direction: column; font-size: 14px; overflow: clip; }
 
-    /* Плавные углы — суперэллипс (Оформление → «Форма углов», tools.js applyUiFx, класс ui-sq).
-       Рамки, тени, обводка и обрезка содержимого сами идут по этой форме; радиусы при этом крупнее (SQ_K в tools.js).
-       Слайды и экраны (.layer, .slot, .cmp-screen) — как в зале, их не трогаем. Круги и «таблетки» (50 %, 999px)
-       остаются круглыми — у них свой corner-shape: round. Всё в :where() — вес 0, любой класс сильнее
-       (@scope не годится: в Chromium его правила весят как :scope и обгоняют классы за счёт «близости»). */
-    :where(html.ui-sq) *, :where(html.ui-sq) *::before, :where(html.ui-sq) *::after { corner-shape: superellipse(2); } /* псевдоэлементы внутри :where() не работают */
-    :where(html.ui-sq) :where(.layer, .slot, .cmp-screen, .layer *, .slot *, .cmp-screen *),
-    :where(html.ui-sq) :where(.layer, .slot, .cmp-screen, .layer *, .slot *, .cmp-screen *)::before,
-    :where(html.ui-sq) :where(.layer, .slot, .cmp-screen, .layer *, .slot *, .cmp-screen *)::after { corner-shape: round; }
+    /* Плавные углы — суперэллипс (Оформление → «Форма углов», tools.js applyUiFx, класс ui-sq): ТОЛЬКО крупные
+       поверхности — окна, меню, всплывающие и большие панели, там он виден. Кнопки, строки, поля и значки «?» — обычная
+       дуга: на 6–14 px разницы на глаз нет, а каждая рамка и тень по такой кривой рисуется в несколько раз дольше.
+       Был на всех элементах сразу — переключение вкладок и вход в настройки рвались (замер 24.12.2026, DEVELOPER-NOTES).
+       Радиус у суперэллипса крупнее: --rk-sq (= --rk × SQ_K); детям возвращаем обычный --rk0. Всё в :where() — вес 0 */
+    :where(html.ui-sq) :where(dialog, .ui-pop, .ctx-menu, .note-pop, .ly-pop, #srcPop, .st-pop, #quick,
+      .svc-side, .ly-box, .bm-box, .mu-pane, #bookNav, #mcQuick, #tmBox) { corner-shape: superellipse(2); --rk: var(--rk-sq); }
+    :where(html.ui-sq) :where(dialog, .ui-pop, .ctx-menu, .note-pop, .ly-pop, #srcPop, .st-pop, #quick,
+      .svc-side, .ly-box, .bm-box, .mu-pane, #bookNav, #mcQuick, #tmBox) > * { --rk: var(--rk0); }
     input[type=radio] { corner-shape: round; } /* круглая по умолчанию браузера */
 
     .spacer { flex: 1; }
@@ -71,7 +71,8 @@
     [data-icon] { display: inline-flex; align-items: center; gap: 7px; }
     [data-icon][hidden] { display: none; }
     .mp-icon { width: 18px; height: 18px; flex: none; display: inline-flex; }
-    .mp-icon svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .35)); }
+    .mp-icon svg { width: 100%; height: 100%; display: block; overflow: visible; } /* тень — подложка .mpi-sh внутри значка (icons.js); filter: drop-shadow на полусотне значков тормозил перерисовку */
+    .mp-icon .mpi-sh { display: inline; }
     html.ui-sq .mpi-r { display: none; } /* плавные углы: у плитки значка — контур суперэллипса (icons.js tile) */
     html.ui-sq .mpi-s { display: inline; }
     /* Вкладки наверху и лупа: без подложки под мышью — значок подпрыгивает и чуть поворачивается, надпись приподнимается;
@@ -119,9 +120,6 @@
     .peek-bar button { flex: none; padding: 2px 8px; font-size: 12px; }
     #peekClose { padding: 2px 6px; line-height: 0; }
     #peekClose .mp-icon { width: 14px; height: 14px; }
-    .prev-foot { display: flex; justify-content: center; margin-top: 4px; }
-    .prev-foot .prev-pick { padding: 1px 8px; font-size: 11px; line-height: 1.4; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .prev-foot .prev-pick:hover, .prev-foot .prev-pick.on { color: var(--text); }
     /* Карточка «куда идёт картинка» — при наведении на «Зал» / «Сцена» над предпросмотром */
     .out-info { position: fixed; z-index: 960; width: 280px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); padding: 8px 10px; font-size: 12px; pointer-events: none; }
     .out-info[hidden] { display: none; }
@@ -342,7 +340,7 @@
     .svc-col { width: var(--w, 240px); flex: none; display: flex; flex-direction: column; gap: 8px; min-height: 0; position: relative; }
     /* Списки — по своей высоте (до 45%), «Содержание» — остаток: длинная библиотека не выдавливает списки */
     .svc-col > .svc-side { width: auto; flex: 0 0 auto; max-height: 45%; }
-    .svc-col > .svc-content { flex: 1 1 0; max-height: none; min-height: 140px; }
+    .svc-col > .svc-content { flex: 1 1 0; max-height: none; min-height: 140px; position: relative; overflow-anchor: none; } /* relative — от панели считаются видимые строки (contentPaint) */
     .svc-content[hidden] { display: none; }
     /* Стрелка в заголовке: свернуть панель в точку, остальным — больше места */
     .svc-fold { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; border-radius: calc(5px * var(--rk, 1)); padding: 5px 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; text-align: left; }
@@ -529,6 +527,7 @@
     /* Слайд: картинка 16:9 и полоска с номером и подписью; на экране — оранжевая рамка и полоска */
     .sl { position: relative; border: 2px solid transparent; border-radius: calc(5px * var(--rk, 1)); overflow: hidden; cursor: pointer; background: var(--field); }
     .sl .pic { position: relative; aspect-ratio: 16 / 9; background: #000; overflow: hidden; }
+    .sl .pic > .layer { contain: strict; } /* подгонка размера текста в миниатюре не пересчитывает раскладку всего окна */
     .sl:hover { border-color: var(--muted); }
     .sl.sel { border-color: color-mix(in srgb, var(--text) 22%, transparent); }
     .sl.sel .cap { background: color-mix(in srgb, var(--text) 14%, var(--field)); }
@@ -1015,7 +1014,7 @@
     dialog.wide { width: min(900px, 94vw); height: min(640px, 88vh); }
     dialog.wide[open] { display: flex; flex-direction: column; }
     .set-wrap { flex: 1; min-height: 0; display: flex; }
-    .set-nav { width: 200px; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 12px; border-right: 1px solid var(--line); }
+    .set-nav { width: 224px; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 12px; border-right: 1px solid var(--line); }
     .set-nav button { text-align: left; background: none; border: 0; border-radius: calc(6px * var(--rk, 1)); padding: 9px 12px; }
     .set-nav button:hover { background: var(--field); }
     .set-nav button[aria-current=true] { background: var(--live-soft); color: var(--live); font-weight: 600; }
@@ -1097,13 +1096,23 @@
     .set-group .field { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
     .set-group .field > select { max-width: 260px; min-width: 0; }
     .set-group .hint { color: var(--muted); font-size: 12px; line-height: 1.4; margin: 4px 0 0; }
-    .key-row { display: grid; grid-template-columns: 1fr repeat(3, 120px); gap: 6px; align-items: center; padding: 3px 0; }
-    .key-row .act { color: var(--text); }
-    .key-row .grp { grid-column: 1 / -1; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding-top: 10px; }
+    /* Горячие клавиши (renderer.js: renderKeys): у действия — плашки сочетаний с «×», «+» и «вернуть как было» */
+    .key-bar { display: flex; gap: 8px; align-items: center; }
+    .key-bar input { flex: 1; min-width: 0; }
+    .key-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; min-height: 40px; padding: 5px 0; border-top: 1px solid var(--line); box-sizing: border-box; }
+    .key-row .act { flex: 1 1 240px; min-width: 0; color: var(--text); }
+    .key-row .key-set { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+    .key-chip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: calc(6px * var(--rk, 1)); background: var(--field); overflow: hidden; }
+    .key-chip.wait { border-color: var(--live); }
+    #setDialog .key-chip button { border: 0; border-radius: 0; background: none; box-shadow: none; padding: 4px 9px; min-height: 26px; }
+    #setDialog .key-chip .key-x { padding: 4px 7px 4px 2px; color: var(--muted); }
+    #setDialog .key-chip .key-x:hover { color: var(--warn); }
+    #setDialog .key-set > button { padding: 4px 8px; min-height: 28px; color: var(--muted); }
+    .key-note { flex: 1 0 100%; margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+    .key-note.warn { color: var(--warn); }
     .key { padding: 5px 6px; font-size: 13px; font-family: inherit; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .key.empty-key { color: var(--muted); }
     .key.wait { border-color: var(--live); color: var(--live); }
-    #keysReset { margin-top: 14px; }
     .btns-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
     /* Темы программы: карточка — образец окна (фон, панель, строки текста, акцент) и название */
     .ui-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 8px; }
@@ -1592,7 +1601,7 @@
     /* ----- Макросы (macros.js): слева макросы и ноды, по центру холст, справа свойства и журнал ----- */
     body.mc-mode aside, body.mc-mode .workspace > .splitter[data-split=aside] { display: none; }
     body.mc-mode main { padding: 0; overflow: clip; } /* clip: не прокрутить даже фокусом — иначе края редактора срезались */
-    #macrosView { height: 100%; display: flex; min-height: 0; --c-trigger: #e5484d; --c-sensor: #12a594; --c-action: #3e8bff; --c-logic: #f5a524; --c-value: #8e4ec6; }
+    #macrosView { height: 100%; display: flex; min-height: 0; --sg: 0px; /* панели вплотную: холст не наезжает на них */ --c-trigger: #e5484d; --c-sensor: #12a594; --c-action: #3e8bff; --c-logic: #f5a524; --c-value: #8e4ec6; }
     #macrosView[hidden] { display: none; }
     #macrosView button { padding: 4px 9px; font-size: 12px; }
     #macrosView button.icon-only { padding: 3px 4px; }
@@ -1622,7 +1631,10 @@
     .mc-litem .mp-icon, .mc-picker .mp-icon { width: 16px; height: 16px; }
     .mc-center { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
     .mc-center.none .te-bar > :not(.mc-on) { visibility: hidden; }
-    .mc-on { gap: 6px; color: var(--text); font-size: 13px; }
+    /* Длинное название сжимается с «…», а не сталкивает кнопки на вторую строку */
+    .mc-center .te-bar > .mc-on { flex: 1 1 90px; min-width: 0; gap: 6px; color: var(--text); font-size: 13px; }
+    .mc-on b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mc-center .te-bar > .spacer { display: none; }
     .mc-on input { margin: 0; accent-color: var(--live); }
     .mc-canvas { flex: 1; position: relative; overflow: hidden; min-height: 0; cursor: default; touch-action: none;
       background-color: color-mix(in srgb, var(--ink) 80%, #000); background-image: radial-gradient(circle, color-mix(in srgb, var(--line) 90%, transparent) 1px, transparent 1.2px); }
@@ -1676,7 +1688,7 @@
     .mc-empty { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); color: var(--muted); font-size: 13px; text-align: center; max-width: 360px; line-height: 1.5; pointer-events: none; }
     .mc-empty[hidden] { display: none; }
     .mc-props { width: var(--w, 300px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
-    .mc-props-body { flex: 1 1 55%; min-height: 120px; overflow-y: auto; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 9px; }
+    .mc-props-body { flex: 1 1 0; min-height: 120px; overflow-y: auto; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 9px; }
     .mc-f { display: flex; flex-direction: column; align-items: stretch; gap: 4px; font-size: 12px; }
     .mc-f > span { color: var(--muted); }
     .mc-f > small { color: var(--muted); font-size: 11px; line-height: 1.35; }
@@ -1718,14 +1730,14 @@
     .mc-test[hidden] { display: none; }
     .mc-test-wrap { position: relative; width: 100%; overflow: hidden; background: #000; border-radius: calc(4px * var(--rk, 1)); box-shadow: 0 0 0 2px #f5c400; }
     #mcTestStage { position: absolute; left: 0; top: 0; overflow: hidden; background: #000; transform-origin: 0 0; }
-    .mc-test-cap { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #f5c400; padding-top: 4px; }
+    .mc-test-cap { display: flex; align-items: center; gap: 6px; font-size: 11px; color: color-mix(in srgb, #e0b000 60%, var(--text)); padding-top: 4px; }
     .mc-test-cap span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #macrosView .mc-test-cap button { padding: 0 6px; background: none; border-color: transparent; }
-    .mc-log { flex: 1 1 45%; min-height: 80px; overflow-y: auto; padding: 0 8px 8px; font-size: 11px; }
+    .mc-log { flex: 0 1 auto; min-height: 56px; max-height: 32%; overflow-y: auto; padding: 0 8px 8px; font-size: 11px; }
     .mc-lrow { display: flex; gap: 6px; padding: 2px 4px; border-radius: calc(4px * var(--rk, 1)); cursor: pointer; line-height: 1.4; }
     .mc-lrow:hover { background: var(--field); }
     .mc-lrow time { color: var(--muted); flex: none; }
-    .mc-lrow.err { color: var(--warn); } .mc-lrow.warn { color: #f5a524; } .mc-lrow.ok { color: #7fd69a; } .mc-lrow.test { color: #f5c400; }
+    .mc-lrow.err { color: var(--warn); } .mc-lrow.warn { color: color-mix(in srgb, #f5a524 65%, var(--text)); } .mc-lrow.ok { color: color-mix(in srgb, #46a758 65%, var(--text)); } .mc-lrow.test { color: color-mix(in srgb, #e0b000 60%, var(--text)); }
     .mc-picker { position: fixed; z-index: 1001; width: 280px; max-height: 360px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); padding: 6px; gap: 4px; }
     .mc-picker input { padding: 5px 8px; font-size: 13px; }
     .mc-plist { overflow-y: auto; display: flex; flex-direction: column; }
@@ -1779,15 +1791,44 @@
     .mc-chip .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mc-chip .mp-icon { width: 18px; height: 18px; }
     .mc-chip button { padding: 1px 8px; font-size: 11px; }
-    /* Быстрые макросы под «Предпросмотром»: занимают свободное место колонки */
-    #mcQuick { flex: 1 1 0; min-height: 150px; display: flex; flex-direction: column; margin: 0; }
+    /* Быстрые макросы под «Предпросмотром» */
+    #mcQuick { flex: none; display: flex; flex-direction: column; margin: 0; } /* рост — по числу макросов, предел — asMcFit (aside.js) */
     /* Экран в «Предпросмотре» (renderer.js: prevScreenSync) — поверх программы, под «Просмотром» */
     #prevScreen { position: absolute; inset: 0; background: #000; overflow: hidden; z-index: 1; }
-    .prev-head button.prev-pick { line-height: 1.2; padding: 2px 8px; font-size: 11px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-    .prev-head button.prev-pick.on { color: var(--live); border-color: var(--live); }
     .prev-head button.auto-badge { line-height: 1.2; padding: 2px 8px; font-size: 11px; font-weight: 700; background: var(--live); color: var(--live-ink); border-color: var(--live); }
     .svc-ihead button.auto-chip { color: var(--live); border-color: var(--live); font-size: 11px; }
-    /* Блоки под предпросмотром: порядок — settings.asideOrder; ⠿ слева — тянуть выше/ниже */
+    /* Рабочая область под предпросмотром (aside.js): ряд значков #asBar и разделы #asBlks */
+    #asBar { flex: none; display: flex; align-items: center; gap: 3px; margin: -10px 0 -8px; }
+    #asBar > button { position: relative; flex: 0 1 33px; min-width: 0; height: 26px; padding: 0; display: grid; place-items: center; border-radius: calc(5px * var(--rk, 1)); }
+    #asBar .mp-icon { width: 18px; height: 18px; }
+    #asBar > .as-gap { flex: 1; order: 98; }
+    #asBar > button[aria-pressed=false] .mp-icon { filter: saturate(.45); opacity: .7; }
+    #asBar > button[aria-pressed=false]:hover .mp-icon { filter: none; opacity: 1; }
+    #asBar > button[aria-pressed=true] { background: color-mix(in srgb, var(--live) 22%, var(--field)); border-color: color-mix(in srgb, var(--live) 60%, var(--line)); }
+    #asBar > button.busy::after { content: ''; position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; border-radius: 50%; corner-shape: round; background: #22c55e; }
+    #asBar > #prevPick { order: 99; background: none; border-color: transparent; }
+    #asBar > #prevPick:hover { border-color: var(--line); background: var(--field); }
+    #asBar > #prevPick.on { border-color: var(--live); } /* в предпросмотре не «Основной» */
+    #asBlks { display: flex; flex-direction: column; gap: 16px; }
+    #asBlks[hidden], .as-blk[hidden] { display: none !important; }
+    /* Предпросмотр на месте: прокручиваются только разделы (поля — чтобы ⠿ слева и рамки не обрезались) */
+    aside.as-pin { overflow: hidden; }
+    aside.as-pin > div:not(#asBlks) { flex: none; }
+    aside.as-pin > #asBlks { flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 -14px -14px; padding: 2px 4px 14px 14px; scrollbar-gutter: stable; }
+    aside.as-pin > #asBlks::-webkit-scrollbar { width: 10px; }
+    #asBlks > .as-blk { flex: none; }
+    aside.as-one .blk-grip, aside.as-one .blk-x { display: none; }
+    .ly-head button.blk-x, #player button.blk-x { flex: none; width: 22px; height: 22px; padding: 0; line-height: 1; font-size: 15px; background: none; border-color: transparent; color: var(--muted); }
+    .ly-head button.blk-x:hover, #player button.blk-x:hover { color: var(--text); border-color: var(--line); }
+    #ltbRows { display: flex; flex-direction: column; gap: 4px; padding: 0 2px 2px; }
+    .ltb-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 8px; border: 1px solid var(--line); border-radius: calc(6px * var(--rk, 1)); background: var(--field); }
+    .ltb-row.on { border-color: var(--live); }
+    .ltb-t { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; line-height: 1.3; }
+    .ltb-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+    .ltb-t > small { color: var(--muted); font-size: 11px; }
+    .ltb-row button { flex: none; font-size: 11px; padding: 3px 9px; }
+    .ltb-row button.on { background: var(--live); color: var(--live-ink); border-color: var(--live); }
+    .as-form .te-seg { flex: none; flex-wrap: nowrap; }
     .as-blk { position: relative; margin: 0; }
     .as-blk > .blk-grip { position: absolute; left: -13px; top: 3px; width: 12px; height: 22px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; line-height: 22px; cursor: grab; opacity: 0; }
     .as-blk:hover > .blk-grip, .as-blk > .blk-grip:focus-visible { opacity: .9; }
@@ -1883,15 +1924,52 @@
     /* ----- Темы (Theme Editor, themeeditor.js): слева темы и объекты, по центру холст, справа свойства ----- */
     /* «Экраны» (screens.js): в «Настройки → Экран и вывод»; окно настроек в этом разделе — большое */
     dialog.wide.sc-big { width: min(1560px, 98vw); height: min(960px, 96vh); }
-    .set-sec.sec-out:not([hidden]) { display: flex; flex-direction: column; min-height: 100%; }
-    .out-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 22px; }
-    .out-top .set-group { margin-bottom: 14px; }
-    /* Узкая колонка: длинный список уходит под подпись во всю ширину — не обрезается и не залезает в соседнюю колонку */
-    .out-top .field { flex-wrap: wrap; row-gap: 6px; }
-    .out-top .field > select { flex: 1 1 auto; max-width: 100%; }
-    /* Части раздела «Экран и вывод»: Показ, Звук */
-    .set-part { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px; font-weight: 600; }
-    .set-part .mp-icon { width: 20px; height: 20px; }
+    /* Окно «Настройки»: группа — карточка, строка — название с «?» слева, настройка справа (.set-rows — с линиями между строками) */
+    #setDialog .set-body { padding: 16px 20px; }
+    #setDialog .set-group { max-width: 760px; margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: calc(10px * var(--rk, 1)); background: color-mix(in srgb, var(--field) 40%, transparent); box-sizing: border-box; }
+    #setDialog .set-group > h2 { display: flex; align-items: center; gap: 8px; }
+    #setDialog .set-group > h2 .mp-icon { width: 20px; height: 20px; flex: none; }
+    #setDialog .field[hidden] { display: none; }
+    #setDialog .field > span:first-child { min-width: 0; }
+    #setDialog .field > select { max-width: 300px; }
+    #setDialog .set-rows > .field { min-height: 44px; margin: 0; padding: 6px 0; border-top: 1px solid var(--line); box-sizing: border-box; }
+    #setDialog .set-rows { padding-bottom: 6px; }
+    #setDialog label.field { cursor: pointer; color: var(--text); }
+    .key-bar button:disabled { opacity: .45; cursor: default; }
+    #setDialog .field .info-i, #setDialog .ds-t .info-i { vertical-align: 1px; margin-left: 3px; }
+    .set-ctl { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+    .set-ctl select { min-width: 0; max-width: 300px; }
+    .set-ctl code { color: var(--muted); font-size: 12px; }
+    .set-nav .set-gap { margin-top: 12px; }
+    .set-save { max-width: 760px; margin: 0 0 12px; }
+    /* «Оформление» — длинная страница: группы ниже экрана рисуются, только когда до них докрутили (вход в настройки быстрее) */
+    .set-sec[data-sec="look"] > .set-group:nth-of-type(n+3) { content-visibility: auto; contain-intrinsic-size: auto 420px; }
+    #setDialog details > summary { cursor: pointer; color: var(--muted); }
+    #setDialog details { margin-top: 10px; }
+    #setDialog .set-group > details:only-child { margin-top: 0; }
+    /* Переключатель. У тем со своими переключателями (data-ui-deco) вид — их: поэтому слабый :where */
+    :where(html:not([data-ui-deco=azure]) #setDialog) input[type=checkbox].sw { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 34px; height: 20px; margin: 0; border: 0; border-radius: 999px; corner-shape: round; background: color-mix(in srgb, var(--muted) 45%, transparent); cursor: pointer; transition: background .18s; }
+    :where(html:not([data-ui-deco=azure]) #setDialog) input[type=checkbox].sw::before { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; corner-shape: round; background: #fff; transition: left .18s; }
+    :where(html:not([data-ui-deco=azure]) #setDialog) input[type=checkbox].sw:checked { background: var(--live); }
+    :where(html:not([data-ui-deco=azure]) #setDialog) input[type=checkbox].sw:checked::before { left: 17px; background: var(--live-ink); }
+    :where(html:not([data-ui-deco=azure]) #setDialog) input[type=checkbox].sw:disabled { opacity: .4; cursor: default; }
+    #setDialog input.sw:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+    .ui-theme.ui-th-new { align-items: center; justify-content: center; min-height: 86px; color: var(--muted); border-style: dashed; }
+    /* Внешние устройства: плитка — что подключаем, под ней — шаги этого устройства */
+    .dev-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+    #setDialog .dev-tiles button { display: grid; grid-template-columns: auto 1fr; align-items: center; justify-items: start; column-gap: 10px; padding: 10px 12px; text-align: left; }
+    .dev-tiles .mp-icon { grid-row: 1 / span 2; width: 26px; height: 26px; }
+    .dev-tiles .dt-n { font-weight: 600; }
+    .dev-tiles small { grid-column: 2; color: var(--muted); font-size: 11.5px; }
+    .dev-tiles .dt-s { color: var(--live); }
+    .dev-tiles .dt-s:empty { display: none; }
+    #setDialog .dev-tiles button[aria-pressed=true] { border-color: var(--live); box-shadow: 0 0 0 1px var(--live); }
+    .dev-steps { list-style: none; counter-reset: ds; margin: 0; padding: 0; }
+    .dev-steps li { counter-increment: ds; display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 5px 0; border-top: 1px solid var(--line); box-sizing: border-box; }
+    .dev-steps li:first-child { border-top: 0; }
+    .dev-steps li::before { content: counter(ds); flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; corner-shape: round; background: var(--field); border: 1px solid var(--line); box-sizing: border-box; color: var(--muted); font-size: 12px; }
+    .dev-steps li.ok::before { content: "✓"; background: var(--live); border-color: var(--live); color: var(--live-ink); }
+    .dev-steps .ds-t { flex: 1; min-width: 0; }
     .cl-acct { display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); background: var(--field); }
     .cl-acct[hidden] { display: none; }
     .cl-acct-av { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; corner-shape: round; background: var(--live); color: var(--live-ink); font-weight: 700; font-size: 15px; }
@@ -1904,7 +1982,7 @@
     .set-sec[data-sec="data"] button:disabled { opacity: .45; cursor: default; filter: saturate(.4); }
     .set-sec[data-sec="data"] details summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }
     .set-sec[data-sec="data"] .set-group h2 { display: flex; align-items: center; gap: 7px; }
-    /* Знак «i»: навели — снизу подсказка (motion.js, без задержки и пошире) */
+    /* Знак «?»: навели (на планшете — коснулись) — снизу подсказка (motion.js, без задержки и пошире) */
     /* Удалённое управление (wpui.js) */
     /* Лёгкий вид (perfui.js): никакого размытия и подкраски под стеклом — даже blur(0) с saturate() видеокарта пересчитывает на каждый кадр */
     html.perf-lite *, html.perf-lite *::before, html.perf-lite *::after { backdrop-filter: none !important; }
@@ -1924,16 +2002,22 @@
     .set-sec[data-sec="perf"] .pf-row .pf-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .set-sec[data-sec="perf"] .pf-bar { height: 6px; border-radius: 3px; background: var(--field); overflow: hidden; margin: 2px 0 8px; }
     .set-sec[data-sec="perf"] .pf-bar > i { display: block; height: 100%; background: var(--live); }
+    /* Графики нагрузки (perfui.js) */
+    .pf-ch { position: relative; margin: 0 0 14px; }
+    .pf-ch:last-child { margin-bottom: 0; }
+    .pf-ch-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 4px; font-size: 12px; color: var(--muted); }
+    .pf-ch-h b { color: var(--text); font-size: 13px; }
+    .pf-ch-h i { display: inline-block; width: 14px; height: 2px; margin-right: 5px; vertical-align: 3px; border-radius: 1px; }
+    .pf-ch svg { display: block; width: 100%; height: 110px; overflow: visible; }
+    .pf-ch text { fill: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+    .pf-tip { position: absolute; z-index: 1; pointer-events: none; padding: 4px 8px; border: 1px solid var(--line); border-radius: calc(6px * var(--rk, 1)); background: var(--field-solid, var(--panel)); color: var(--text); font-size: 12px; line-height: 1.45; white-space: nowrap; }
     .set-sec[data-sec="dev"] .ctl-line > span { flex: none; min-width: 60px; }
     .set-sec[data-sec="dev"] .ctl-sel { flex: 1; min-width: 0; user-select: text; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
     .set-sec[data-sec="dev"] .ctl-key { letter-spacing: .5px; }
-    .set-sec[data-sec="dev"] .ctl-steps { margin: 0 0 8px; padding-left: 20px; font-size: 13px; line-height: 1.45; }
-    .set-sec[data-sec="dev"] .ctl-steps li { margin-bottom: 4px; }
-    .set-sec[data-sec="dev"] .ctl-btns { justify-content: flex-start; gap: 8px; }
     .set-sec[data-sec="dev"] .dk-row:not([hidden]) { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
     .set-sec[data-sec="dev"] .dk-qr { flex: none; width: 176px; padding: 10px; background: #fff; border-radius: calc(12px * var(--rk, 1)); } /* QR читается только на белом */
     .set-sec[data-sec="dev"] .dk-qr svg { display: block; width: 100%; height: auto; }
-    .set-sec[data-sec="dev"] .dk-row .ctl-steps { flex: 1 1 260px; }
+    .set-sec[data-sec="dev"] .dk-row .dev-steps { flex: 1 1 260px; }
     .set-sec[data-sec="dev"] .cu-url { display: block; margin: 8px 0; padding: 8px 10px; border-radius: calc(6px * var(--rk, 1)); background: var(--field); border: 1px solid var(--line); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
     .set-sec[data-sec="dev"] .ctl-cmds { display: grid; gap: 3px; margin-top: 8px; }
     .set-sec[data-sec="dev"] .ctl-cmd { display: grid; grid-template-columns: minmax(150px, auto) 1fr auto; gap: 10px; align-items: center; padding: 4px 6px 4px 10px; border-radius: calc(6px * var(--rk, 1)); background: var(--field); border: 1px solid var(--line); font-size: 12px; }
@@ -2045,7 +2129,7 @@
     .wb-name[hidden] { display: none; }
     .wb-places button .ic { width: 18px; height: 18px; flex: none; margin-right: 8px; display: inline-flex; }
     .info-i { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; border-radius: 50%; corner-shape: round; box-sizing: border-box;
-      border: 1.5px solid var(--muted); color: var(--muted); font: italic 700 10.5px/1 Georgia, 'Times New Roman', serif; cursor: help;
+      border: 1.5px solid var(--muted); color: var(--muted); font: 700 10.5px/1 system-ui, sans-serif; cursor: help;
       transition: color .15s, border-color .15s, background .15s, transform .25s cubic-bezier(.3, 1.6, .5, 1); user-select: none; }
     .info-i:hover { color: var(--live-ink, #fff); background: var(--live); border-color: var(--live); transform: scale(1.12); }
     /* «Что сохранять»: одна таблица — строка на часть данных, две галочки: облако и резервная копия */
@@ -2499,6 +2583,62 @@
       backdrop-filter: blur(calc(var(--blur, 18px) * 1.33)) saturate(1.6);
     }
     html.ui-glow.ui-liquid button.primary:not(.on), html.ui-glow.ui-liquid button[aria-pressed=true] { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 -1px 1px rgba(0, 0, 0, .25), var(--glow); }
+    /* Оформление тем (deco в UI_THEMES, tools.js) — у каждой своя таблица <style data-deco-css>, включена только таблица
+       выбранной темы (applyUiFx ставит media). Все сразу держать нельзя: браузер примерял бы правила всех тем к каждому
+       элементу — пересчёт стилей был вдвое дольше в любой теме. Правило темы — только в её таблицу; здесь — общее */
+    /* Крутилка (как термостат «69°»): кольцо рисок, горящих до значения, тёмная ручка с тёплым свечением снизу и белой меткой */
+    .ui-knob { display: none; }
+    html.ui-ctl .knobbed { display: none !important; }
+    html.ui-ctl .ui-knob { display: inline-block; position: relative; flex: none; width: 46px; height: 46px; border-radius: 50%; corner-shape: round; cursor: ns-resize; touch-action: none; outline: none; justify-self: start; }
+    html.ui-ctl .ui-knob.off { opacity: .4; pointer-events: none; }
+    .ui-knob > i { position: absolute; display: block; border-radius: 50%; corner-shape: round; }
+    .ui-knob .kn-ticks, .ui-knob .kn-arc { inset: 0;
+      mask: repeating-conic-gradient(from -136deg, #000 0 2deg, transparent 2deg 13.5deg), radial-gradient(circle closest-side, transparent 0 74%, #000 75% 100%, transparent 0), conic-gradient(from -136deg, #000 0 272deg, transparent 0);
+      mask-composite: intersect; }
+    .ui-knob .kn-ticks { background: color-mix(in srgb, var(--text) 28%, transparent); }
+    .ui-knob .kn-arc { background: conic-gradient(from -136deg, var(--brown), var(--live) calc(var(--pct, 0%) * .75), transparent 0); filter: drop-shadow(0 0 3px var(--live)); }
+    .ui-knob .kn-cap { inset: 9px;
+      background: radial-gradient(90% 60% at 50% 110%, color-mix(in srgb, var(--live) 45%, transparent), transparent 70%), linear-gradient(180deg, #2b2b30, #0e0e10);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 4px 10px rgba(0, 0, 0, .55); }
+    .ui-knob .kn-cap b { position: absolute; left: calc(50% - 1px); top: 3px; width: 2px; height: 8px; border-radius: 1px; background: #fff; box-shadow: 0 0 6px #fff;
+      transform-origin: 50% 11px; transform: rotate(var(--ang, -135deg)); } /* 11px — от верха метки до центра ручки (28/2 − 3) */
+    .ui-knob:hover .kn-cap, .ui-knob:focus-visible .kn-cap { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 0 0 2px color-mix(in srgb, var(--live) 60%, transparent), 0 4px 10px rgba(0, 0, 0, .55); }
+    html.ui-ctl .fade-box output { margin-left: auto; }
+    /* Карточка темы в настройках: свечение снизу, акцент — градиентная «таблетка» */
+    .ui-th-pv[data-deco=aura] { background: radial-gradient(70% 60% at 50% 115%, color-mix(in srgb, var(--e) 55%, transparent), transparent 70%), var(--a); }
+    .ui-th-pv[data-deco=aura] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: linear-gradient(135deg, var(--e), var(--f)); box-shadow: 0 0 8px var(--e); }
+    .ui-th-pv[data-deco=amber] i:nth-child(3) { border-radius: 999px; corner-shape: round; box-shadow: 0 0 8px var(--e); }
+    .ui-th-pv[data-deco=amber] i:nth-child(2) { background: repeating-linear-gradient(90deg, var(--d) 0 1px, transparent 1px 4px); height: 6px; box-shadow: none; }
+    .ui-th-pv[data-deco=sunset] { background: radial-gradient(70% 50% at 50% 120%, rgba(255, 160, 120, .7), transparent 70%), var(--a); }
+    .ui-th-pv[data-deco=sunset] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: #fffaf4; box-shadow: 0 0 4px #fff, 0 0 10px #ff9a7a; }
+    .ui-th-pv[data-deco=azure] { background: radial-gradient(70% 70% at 0% 0%, color-mix(in srgb, var(--e) 30%, transparent), transparent 70%), var(--a); }
+    .ui-th-pv[data-deco=azure] i:nth-child(1) { border-radius: 4px; box-shadow: inset 2px 0 0 var(--e); }
+    .ui-th-pv[data-deco=azure] i:nth-child(3) { border-radius: 4px; box-shadow: 0 2px 6px -1px var(--e); }
+    .ui-th-pv[data-deco=spectral] { background: radial-gradient(60% 70% at 0% 110%, color-mix(in srgb, var(--e) 75%, transparent), transparent 70%),
+      radial-gradient(50% 60% at 0% 0%, color-mix(in srgb, var(--f) 60%, transparent), transparent 70%), radial-gradient(45% 60% at 100% 0%, rgba(38, 140, 120, .5), transparent 70%), var(--a); }
+    .ui-th-pv[data-deco=spectral] i:nth-child(1) { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .25); }
+    .ui-th-pv[data-deco=spectral] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: linear-gradient(135deg, #ffb070, var(--e)); box-shadow: 0 0 10px var(--e); }
+    /* Дымка с параллаксом (04.12.2026, переделана ради скорости — на хорошем ПК тема подвисала). Клубы нарисованы ОДИН раз
+       на двух маленьких холстах (tools.js hazePaint, ~1/4 экрана) и растянуты на весь экран — размытым клубам это не вредит.
+       НЕ делать их CSS-градиентами: Chromium заново рисовал градиентные слои (по 4 Мп) при каждом сдвиге — видеокарта 30–40 %;
+       готовый холст видеокарта только двигает. Двигаются только от мыши (hazeMove пишет transform каждому холсту по data-d),
+       постоянной анимации нет. Лёгкий вид и «меньше движения» — без сдвига. */
+    #uiHaze { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; contain: strict; }
+    /* Сдвиг — СТУПЕНЬКАМИ (22 шага за 0,9 с, ~24 кадра/с, с замедлением как ease-out): между шагами картинка не меняется и видеокарта
+       не собирает кадр. Плавный переход (60 кадров/с) на большом окне стоил видеокарте +20 %, ступеньки — почти 0 (замер 17.12.2026). */
+    #uiHaze .hz { position: absolute; left: -4%; top: -4%; width: 108%; height: 108%; will-change: transform; transition: transform .9s;
+      transition-timing-function: linear(0 0%, 0 4.5%, 0.13 4.5%, 0.13 9.1%, 0.249 9.1%, 0.249 13.6%, 0.356 13.6%, 0.356 18.2%, 0.452 18.2%, 0.452 22.7%, 0.539 22.7%, 0.539 27.3%, 0.615 27.3%, 0.615 31.8%, 0.683 31.8%, 0.683 36.4%, 0.742 36.4%, 0.742 40.9%, 0.794 40.9%, 0.794 45.5%, 0.838 45.5%, 0.838 50.0%, 0.875 50.0%, 0.875 54.5%, 0.906 54.5%, 0.906 59.1%, 0.932 59.1%, 0.932 63.6%, 0.952 63.6%, 0.952 68.2%, 0.968 68.2%, 0.968 72.7%, 0.98 72.7%, 0.98 77.3%, 0.988 77.3%, 0.988 81.8%, 0.994 81.8%, 0.994 86.4%, 0.997 86.4%, 0.997 90.9%, 0.999 90.9%, 0.999 95.5%, 1 95.5%, 1 100%); }
+    html.perf-lite #uiHaze .hz { transition: none; transform: none !important; will-change: auto; }
+    @media (prefers-reduced-motion: reduce) { #uiHaze .hz { transition: none; transform: none !important; } }
+    .ui-th-pv[data-deco=coral] { background: radial-gradient(60% 60% at 15% 100%, color-mix(in srgb, var(--e) 35%, transparent), transparent 70%), linear-gradient(180deg, #3b4350, var(--a)); }
+    .ui-th-pv[data-deco=coral] i:nth-child(1) { border-radius: 4px; background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--e) 50%, transparent); }
+    .ui-th-pv[data-deco=coral] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: var(--e); box-shadow: 0 0 10px var(--e); }
+    .ui-th-pv[data-deco=flare] { background: radial-gradient(45% 60% at 20% 100%, color-mix(in srgb, var(--e) 45%, transparent), transparent 70%),
+      radial-gradient(40% 55% at 90% 10%, rgba(138, 61, 255, .45), transparent 70%), var(--a); }
+    .ui-th-pv[data-deco=flare] i:nth-child(1) { border-radius: 5px; background: rgba(255, 255, 255, .07); }
+    .ui-th-pv[data-deco=flare] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: linear-gradient(90deg, var(--e), #e5367f); box-shadow: 0 0 10px var(--e); }
+  </style>
+  <style data-deco-css="aura" media="not all">
     /* Оформление темы «Жар» / «Неон» (deco: 'aura', tools.js: UI_THEMES): чёрный фон с тёплым свечением снизу
        и цветными размытыми лентами сверху, матовое стекло, кнопки-«таблетки» с градиентом, светящийся «живой» слайд */
     html[data-ui-deco=aura], html[data-ui-deco=aura] body {
@@ -2551,27 +2691,8 @@
     html[data-ui-deco=aura] input[type=checkbox]:indeterminate::before { left: 8px; }
     html[data-ui-deco=aura] input[type=checkbox]:disabled { opacity: .4; cursor: default; }
     html[data-ui-deco=aura] input[type=checkbox]:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
-    /* Крутилка (как термостат «69°»): кольцо рисок, горящих до значения, тёмная ручка с тёплым свечением снизу и белой меткой */
-    .ui-knob { display: none; }
-    html.ui-ctl .knobbed { display: none !important; }
-    html.ui-ctl .ui-knob { display: inline-block; position: relative; flex: none; width: 46px; height: 46px; border-radius: 50%; corner-shape: round; cursor: ns-resize; touch-action: none; outline: none; justify-self: start; }
-    html.ui-ctl .ui-knob.off { opacity: .4; pointer-events: none; }
-    .ui-knob > i { position: absolute; display: block; border-radius: 50%; corner-shape: round; }
-    .ui-knob .kn-ticks, .ui-knob .kn-arc { inset: 0;
-      mask: repeating-conic-gradient(from -136deg, #000 0 2deg, transparent 2deg 13.5deg), radial-gradient(circle closest-side, transparent 0 74%, #000 75% 100%, transparent 0), conic-gradient(from -136deg, #000 0 272deg, transparent 0);
-      mask-composite: intersect; }
-    .ui-knob .kn-ticks { background: color-mix(in srgb, var(--text) 28%, transparent); }
-    .ui-knob .kn-arc { background: conic-gradient(from -136deg, var(--brown), var(--live) calc(var(--pct, 0%) * .75), transparent 0); filter: drop-shadow(0 0 3px var(--live)); }
-    .ui-knob .kn-cap { inset: 9px;
-      background: radial-gradient(90% 60% at 50% 110%, color-mix(in srgb, var(--live) 45%, transparent), transparent 70%), linear-gradient(180deg, #2b2b30, #0e0e10);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 4px 10px rgba(0, 0, 0, .55); }
-    .ui-knob .kn-cap b { position: absolute; left: calc(50% - 1px); top: 3px; width: 2px; height: 8px; border-radius: 1px; background: #fff; box-shadow: 0 0 6px #fff;
-      transform-origin: 50% 11px; transform: rotate(var(--ang, -135deg)); } /* 11px — от верха метки до центра ручки (28/2 − 3) */
-    .ui-knob:hover .kn-cap, .ui-knob:focus-visible .kn-cap { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 0 0 2px color-mix(in srgb, var(--live) 60%, transparent), 0 4px 10px rgba(0, 0, 0, .55); }
-    html.ui-ctl .fade-box output { margin-left: auto; }
-    /* Карточка темы в настройках: свечение снизу, акцент — градиентная «таблетка» */
-    .ui-th-pv[data-deco=aura] { background: radial-gradient(70% 60% at 50% 115%, color-mix(in srgb, var(--e) 55%, transparent), transparent 70%), var(--a); }
-    .ui-th-pv[data-deco=aura] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: linear-gradient(135deg, var(--e), var(--f)); box-shadow: 0 0 8px var(--e); }
+  </style>
+  <style data-deco-css="amber" media="not all">
     /* ----- Тема «Янтарь» (deco: 'amber'): серая, акцент жёлтый; элементы — по фото «шкала 25 lbs», «Workflow plan»,
        «20 Seconds», «20% processing». Крутилки — та же разметка, что у aura (tools.js: makeKnob) ----- */
     html[data-ui-deco=amber], html[data-ui-deco=amber] body {
@@ -2627,8 +2748,8 @@
     html[data-ui-deco=amber] .ui-knob .kn-cap { inset: 13px; background: linear-gradient(180deg, #3d3e44, #17181b); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 2px 6px rgba(0, 0, 0, .6); }
     html[data-ui-deco=amber] .ui-knob .kn-cap b { top: 2px; width: 3px; height: 3px; left: calc(50% - 1.5px); border-radius: 50%; corner-shape: round; background: var(--live); box-shadow: 0 0 4px var(--live); transform-origin: 50% 8px; }
     html[data-ui-deco=amber] .ui-knob:is(:hover, :focus-visible) .kn-cap { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 0 0 2px color-mix(in srgb, var(--live) 55%, transparent); }
-    .ui-th-pv[data-deco=amber] i:nth-child(3) { border-radius: 999px; corner-shape: round; box-shadow: 0 0 8px var(--e); }
-    .ui-th-pv[data-deco=amber] i:nth-child(2) { background: repeating-linear-gradient(90deg, var(--d) 0 1px, transparent 1px 4px); height: 6px; box-shadow: none; }
+  </style>
+  <style data-deco-css="sunset" media="not all">
     /* ----- Тема «Закат» (deco: 'sunset'): по фото «Apply Filters» — сиренево-серое стекло, тёплое свечение снизу,
        полосы — тёмный утопленный жёлоб и светящаяся белая «таблетка» с розово-оранжевым ореолом ----- */
     html[data-ui-deco=sunset], html[data-ui-deco=sunset] body {
@@ -2678,8 +2799,8 @@
     html[data-ui-deco=sunset] .ui-knob .kn-arc { background: conic-gradient(from -136deg, #ff9a7a, #fffaf4 calc(var(--pct, 0%) * .75), transparent 0); filter: drop-shadow(0 0 3px rgba(255, 140, 110, .9)); }
     html[data-ui-deco=sunset] .ui-knob .kn-cap { background: radial-gradient(90% 60% at 50% 110%, rgba(255, 160, 120, .55), transparent 70%), linear-gradient(180deg, #8f91b0, #4a4c69);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 4px 10px rgba(30, 30, 60, .5); }
-    .ui-th-pv[data-deco=sunset] { background: radial-gradient(70% 50% at 50% 120%, rgba(255, 160, 120, .7), transparent 70%), var(--a); }
-    .ui-th-pv[data-deco=sunset] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: #fffaf4; box-shadow: 0 0 4px #fff, 0 0 10px #ff9a7a; }
+  </style>
+  <style data-deco-css="azure" media="not all">
     /* ----- Тема «Лазурь» (deco: 'azure'): тёмная версия макета «multiplayerSHOW UI kit» — тёмно-синие карточки
        с мягкой тенью, яркий синий акцент, белый текст на синем, выбранное — синяя подложка с полоской слева ----- */
     html[data-ui-deco=azure] { --live-ink: #fff !important; --az-sh: inset 0 1px 0 rgba(255, 255, 255, .04), 0 10px 28px -12px rgba(0, 0, 0, .7);
@@ -2757,9 +2878,8 @@
     html[data-ui-deco=azure] .ui-knob .kn-arc { background: conic-gradient(from -136deg, var(--live), var(--brown) calc(var(--pct, 0%) * .75), transparent 0); filter: drop-shadow(0 0 3px color-mix(in srgb, var(--live) 80%, transparent)); }
     html[data-ui-deco=azure] .ui-knob .kn-cap { background: linear-gradient(180deg, color-mix(in srgb, var(--field) 80%, #fff 10%), var(--panel)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 4px 10px rgba(0, 0, 0, .55); }
     html[data-ui-deco=azure] ::-webkit-scrollbar-thumb { border-radius: 999px; corner-shape: round; }
-    .ui-th-pv[data-deco=azure] { background: radial-gradient(70% 70% at 0% 0%, color-mix(in srgb, var(--e) 30%, transparent), transparent 70%), var(--a); }
-    .ui-th-pv[data-deco=azure] i:nth-child(1) { border-radius: 4px; box-shadow: inset 2px 0 0 var(--e); }
-    .ui-th-pv[data-deco=azure] i:nth-child(3) { border-radius: 4px; box-shadow: 0 2px 6px -1px var(--e); }
+  </style>
+  <style data-deco-css="spectral" media="not all">
     /* ----- Тема «Спектр» (deco: 'spectral'): по подборке «Analytics / Figma gradient / Superpower / Spectral Gradient / lyrics» —
        почти чёрный фон с зернистыми размытыми пятнами спектра (оранжевый, фиолетовый, бирюзовый), матовое стекло со светлой
        кромкой, тонкие заглавные подписи с разрядкой, мелкие подписи — «печатной машинкой», ползунок — тонкая белая линия
@@ -2892,10 +3012,8 @@
     html[data-ui-deco=spectral] .ui-knob .kn-arc { background: conic-gradient(from -136deg, var(--brown), var(--live) calc(var(--pct, 0%) * .5), #ffd27a calc(var(--pct, 0%) * .75), transparent 0); filter: drop-shadow(0 0 3px var(--live)); }
     html[data-ui-deco=spectral] .ui-knob .kn-cap { background: linear-gradient(160deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .04)), #1a1a1f; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 4px 12px rgba(0, 0, 0, .6); }
     html[data-ui-deco=spectral] ::-webkit-scrollbar-thumb { border-radius: 999px; corner-shape: round; background-color: rgba(255, 255, 255, .18); }
-    .ui-th-pv[data-deco=spectral] { background: radial-gradient(60% 70% at 0% 110%, color-mix(in srgb, var(--e) 75%, transparent), transparent 70%),
-      radial-gradient(50% 60% at 0% 0%, color-mix(in srgb, var(--f) 60%, transparent), transparent 70%), radial-gradient(45% 60% at 100% 0%, rgba(38, 140, 120, .5), transparent 70%), var(--a); }
-    .ui-th-pv[data-deco=spectral] i:nth-child(1) { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .25); }
-    .ui-th-pv[data-deco=spectral] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: linear-gradient(135deg, #ffb070, var(--e)); box-shadow: 0 0 10px var(--e); }
+  </style>
+  <style data-deco-css="coral" media="not all">
     /* ----- Тема «Коралл» (deco: 'coral'): по макету «Themes» владельца (04.12.2026) — графитовое стекло, неоновая подсветка
        цветом акцента (по умолчанию коралл; цвет меняют кружки «Цвет подсветки»), светящиеся «таблетки», ползунки и ролики,
        на фоне — лёгкая дымка с параллаксом (#uiHaze, tools.js uiHaze). Всё через var(--live): другой цвет подсветки — та же тема ----- */
@@ -2907,18 +3025,6 @@
       background: radial-gradient(70% 45% at 50% -8%, color-mix(in srgb, var(--ink) 55%, #b8c4d8 22%), transparent 70%),
         linear-gradient(180deg, color-mix(in srgb, var(--ink) 82%, #fff 10%), var(--ink) 45%, color-mix(in srgb, var(--ink) 80%, #000)) fixed; }
     html[data-ui-deco=coral] body { background: transparent; }
-    /* Дымка с параллаксом (04.12.2026, переделана ради скорости — на хорошем ПК тема подвисала). Клубы нарисованы ОДИН раз
-       на двух маленьких холстах (tools.js hazePaint, ~1/4 экрана) и растянуты на весь экран — размытым клубам это не вредит.
-       НЕ делать их CSS-градиентами: Chromium заново рисовал градиентные слои (по 4 Мп) при каждом сдвиге — видеокарта 30–40 %;
-       готовый холст видеокарта только двигает. Двигаются только от мыши (hazeMove пишет transform каждому холсту по data-d),
-       постоянной анимации нет. Лёгкий вид и «меньше движения» — без сдвига. */
-    #uiHaze { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; contain: strict; }
-    /* Сдвиг — СТУПЕНЬКАМИ (22 шага за 0,9 с, ~24 кадра/с, с замедлением как ease-out): между шагами картинка не меняется и видеокарта
-       не собирает кадр. Плавный переход (60 кадров/с) на большом окне стоил видеокарте +20 %, ступеньки — почти 0 (замер 17.12.2026). */
-    #uiHaze .hz { position: absolute; left: -4%; top: -4%; width: 108%; height: 108%; will-change: transform; transition: transform .9s;
-      transition-timing-function: linear(0 0%, 0 4.5%, 0.13 4.5%, 0.13 9.1%, 0.249 9.1%, 0.249 13.6%, 0.356 13.6%, 0.356 18.2%, 0.452 18.2%, 0.452 22.7%, 0.539 22.7%, 0.539 27.3%, 0.615 27.3%, 0.615 31.8%, 0.683 31.8%, 0.683 36.4%, 0.742 36.4%, 0.742 40.9%, 0.794 40.9%, 0.794 45.5%, 0.838 45.5%, 0.838 50.0%, 0.875 50.0%, 0.875 54.5%, 0.906 54.5%, 0.906 59.1%, 0.932 59.1%, 0.932 63.6%, 0.952 63.6%, 0.952 68.2%, 0.968 68.2%, 0.968 72.7%, 0.98 72.7%, 0.98 77.3%, 0.988 77.3%, 0.988 81.8%, 0.994 81.8%, 0.994 86.4%, 0.997 86.4%, 0.997 90.9%, 0.999 90.9%, 0.999 95.5%, 1 95.5%, 1 100%); }
-    html.perf-lite #uiHaze .hz { transition: none; transform: none !important; will-change: auto; }
-    @media (prefers-reduced-motion: reduce) { #uiHaze .hz { transition: none; transform: none !important; } }
     /* Стекло: панели и окна — графит со светлым верхним краем и глубокой тенью */
     html[data-ui-deco=coral] :is(aside, .tabs, .svc-side, .ly-box, .bm-box, .mu-pane, #bookNav, .te-side, .te-insp, .mc-side, .mc-props, .ae-side, .sc-side, #viewBar) {
       border-color: rgba(255, 255, 255, .08); background-image: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, 0) 40%); }
@@ -3006,9 +3112,8 @@
     html[data-ui-deco=coral] .ui-knob .kn-arc { background: conic-gradient(from -136deg, color-mix(in srgb, var(--live) 60%, transparent), var(--live) calc(var(--pct, 0%) * .75), transparent 0); filter: none; }
     html[data-ui-deco=coral] .ui-knob .kn-cap { background: linear-gradient(180deg, #4a515c, #23272e); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 4px 10px rgba(0, 0, 0, .55); }
     html[data-ui-deco=coral] ::-webkit-scrollbar-thumb { border-radius: 999px; corner-shape: round; background-color: rgba(255, 255, 255, .16); }
-    .ui-th-pv[data-deco=coral] { background: radial-gradient(60% 60% at 15% 100%, color-mix(in srgb, var(--e) 35%, transparent), transparent 70%), linear-gradient(180deg, #3b4350, var(--a)); }
-    .ui-th-pv[data-deco=coral] i:nth-child(1) { border-radius: 4px; background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--e) 50%, transparent); }
-    .ui-th-pv[data-deco=coral] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: var(--e); box-shadow: 0 0 10px var(--e); }
+  </style>
+  <style data-deco-css="flare" media="not all">
     /* ----- Тема «Flare» (deco: 'flare'): по макету владельца 17.12.2026 — тёмный графит, оранжево-малиновый градиент,
        панели БЕЗ контура: их край задаёт светящийся фон под ними (пятна #uiHaze — холсты, tools.js HAZE.flare, параллакс от мыши).
        Минимализм: кнопки и поля — мягкие плашки без рамок; свечение и градиент — только у главного (кнопка, показ, выбранное).
@@ -3094,10 +3199,8 @@
     html[data-ui-deco=flare] .ui-knob .kn-arc { background: conic-gradient(from -136deg, var(--live), var(--brown) calc(var(--pct, 0%) * .75), transparent 0); filter: none; }
     html[data-ui-deco=flare] .ui-knob .kn-cap { background: linear-gradient(180deg, #34363d, #1d1e23); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 4px 10px rgba(0, 0, 0, .55); }
     html[data-ui-deco=flare] ::-webkit-scrollbar-thumb { border-radius: 999px; corner-shape: round; background-color: rgba(255, 255, 255, .12); }
-    .ui-th-pv[data-deco=flare] { background: radial-gradient(45% 60% at 20% 100%, color-mix(in srgb, var(--e) 45%, transparent), transparent 70%),
-      radial-gradient(40% 55% at 90% 10%, rgba(138, 61, 255, .45), transparent 70%), var(--a); }
-    .ui-th-pv[data-deco=flare] i:nth-child(1) { border-radius: 5px; background: rgba(255, 255, 255, .07); }
-    .ui-th-pv[data-deco=flare] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: linear-gradient(90deg, var(--e), #e5367f); box-shadow: 0 0 10px var(--e); }
+  </style>
+  <style>
     /* «Цвет подсветки» (Настройки → Оформление, tools.js renderUiAccents): светящиеся кружки, выбранный — с кольцом и подписью */
     .ui-accents { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px 11px; align-items: flex-start; padding: 4px 2px 16px; }
     .ui-accents .ua { position: relative; display: block; padding: 0; width: 26px; height: 26px; min-width: 0; background: none !important; background-image: none !important; border: 0 !important; box-shadow: none !important; }
@@ -3500,7 +3603,7 @@
     <!-- Название открытого плейлиста или библиотеки — по центру строки -->
     <div class="view-title" id="viewTitle"><span id="svcKind"></span><b id="svcName"></b></div>
     <div class="tabs-side end">
-      <!-- Режим работы (airmode.js): виден, если включён в «Настройки → Показ и звук → Показ» -->
+      <!-- Режим работы (airmode.js): виден, если включён в «Настройки → Общие» -->
       <span class="view-toggle" id="modeSeg" role="group" aria-label="Режим работы" hidden>
         <button id="modePrep" aria-pressed="true" title="Подготовка: доступны все редакторы и правка">Подготовка</button>
         <button id="modeAir" aria-pressed="false" title="Эфир: кнопки правки спрятаны, случайно удалить или передвинуть ничего нельзя">Эфир</button>
@@ -3513,8 +3616,6 @@
     <button id="addMenu" class="tab-btn add-menu" data-icon="add" title="Добавить: песню, импорт, источник, файл, библиотеку…" aria-haspopup="menu">＋</button>
     <button id="svcTheme" class="tab-btn icon-only" data-icon="theme" title="Тема: для выделенных пунктов «Содержания» (Ctrl/Shift+щелчок, Ctrl+A), а если ничего не выделено — для того, что на экране"></button>
     <button id="poolToggle" class="tab-btn" data-icon="pool" title="Медиапул: файлы из закреплённых папок (F8)">Медиапул</button>
-    <button id="voiceOpen" class="tab-btn icon-only" data-icon="bvoice" title="Библия по голосу: программа слушает проповедника и предлагает место, которое он назвал или читает"></button>
-    <button id="ltOpenBtn" class="tab-btn icon-only" data-icon="lowerthird" title="Плашки и бегущая строка: имя проповедника, объявления, бегущая строка и презентации, отправленные в слой «Плашки»"></button>
     <button id="teamOpen" class="tab-btn" data-icon="team" title="Группа: приложение для телефонов музыкантов и певцов — адрес, сертификат, доступ">Группа</button>
     <button id="openSettings" class="tab-btn" data-icon="settings" title="Настройки: монитор и вывод, показ, звук, горячие клавиши">Настройки</button>
     </div>
@@ -4086,11 +4187,22 @@
         </div>
         <!-- Тянуть вверх/вниз — высота поля предпросмотра; экран внутри — в своей пропорции, по центру (renderer.js: prevGrip) -->
         <div id="prevGrip" title="Потяните вверх или вниз — высота предпросмотра. Двойной щелчок — ровно под картинку, без полос"></div>
-        <!-- Под предпросмотром: что в нём показывать — программу или любой экран/сцену (renderer.js: prevScreen).
+        <!-- Что показывать в предпросмотре — значок #prevPick в ряду ниже (renderer.js: prevScreenMenu).
              Куда идёт картинка (монитор, разрешение) — карточка при наведении на «Зал» и «Сцена» (renderer.js: outInfoShow) -->
-        <div class="prev-foot"><button id="prevPick" class="prev-pick" title="Какой экран показывать в окне предпросмотра">Программа ▾</button></div>
       </div>
-      <!-- Блоки под предпросмотром (as-blk): порядок меняется перетаскиванием за ⠿ или правой кнопкой по шапке (renderer.js: asideOrder) -->
+      <!-- Рабочая область под предпросмотром (aside.js): ряд значков и сами разделы. Щелчок по значку — открыть или убрать раздел;
+           порядок — перетаскиванием за ⠿ или правой кнопкой по шапке или значку (asideOrder) -->
+      <div id="asBar" role="toolbar" aria-label="Разделы под предпросмотром">
+        <button data-as="layers" class="icon-only" data-icon="layers" aria-pressed="true" aria-label="Слои" title="Слои: что сейчас на экранах и очистка"></button>
+        <button data-as="music" class="icon-only" data-icon="music" aria-pressed="true" aria-label="Проигрыватель" title="Проигрыватель: музыка и видео"></button>
+        <button data-as="macros" class="icon-only" data-icon="macro" aria-pressed="true" aria-label="Макросы" title="Макросы: запуск одной кнопкой"></button>
+        <button data-as="timers" class="icon-only" data-icon="timer" aria-pressed="true" aria-label="Таймеры" title="Таймеры: обратный отсчёт, секундомер, до времени"></button>
+        <button data-as="lower" id="ltOpenBtn" class="icon-only" data-icon="lowerthird" aria-pressed="false" aria-label="Плашки и бегущая строка" title="Плашки и бегущая строка: имя проповедника, объявления, бегущая строка и презентации, отправленные в слой «Плашки»"></button>
+        <button data-as="voice" id="voiceOpen" class="icon-only" data-icon="bvoice" aria-pressed="false" aria-label="Библия по голосу" title="Библия по голосу: программа слушает проповедника и предлагает место, которое он назвал или читает"></button>
+        <span class="as-gap"></span>
+        <button id="prevPick" class="icon-only" data-icon="screens" aria-haspopup="menu" aria-label="Какой экран показывать в окне предпросмотра" title="Какой экран показывать в окне предпросмотра"></button>
+      </div>
+      <div id="asBlks">
         <!-- Слои вывода (Media Layers, layers.js): сверху — верхний слой -->
         <div id="layersBox" class="ly-box as-blk" data-blk="layers">
           <div class="ly-head">
@@ -4165,7 +4277,17 @@
         <div id="tmRows"></div>
       </div>
       <!-- Библия по голосу, перенесённая из плавающего окна (voice.js: settings.vcDock, рисует vcPaint в #vcDockIn) -->
+      <!-- Плашки и бегущая строка (aside.js: ltbPaint): показать и убрать; правка — в окне ltOpen (service.js) -->
+      <div id="ltBox" class="ly-box as-blk" data-blk="lower" hidden>
+        <div class="ly-head">
+          <span class="ly-title" data-icon="lowerthird">Плашки</span>
+          <button id="ltbAdd" title="Новая плашка или бегущая строка — по шаблону">＋ Плашка</button>
+          <button id="ltbEdit" title="Открыть окно «Плашки и бегущая строка»: текст, вид, цвета">Изменить…</button>
+        </div>
+        <div id="ltbRows"></div>
+      </div>
       <div id="vcBox" class="ly-box as-blk" data-blk="voice" hidden><div id="vcDockIn" class="vc-ui"></div></div>
+      </div>
     </aside>
   </div>
 
@@ -4243,159 +4365,101 @@
     </div>
     <div class="set-wrap">
       <nav class="set-nav" aria-label="Разделы настроек">
-        <button data-sec="output" data-icon="show" aria-current="true">Показ и звук</button>
+        <button data-sec="output" data-icon="settings" aria-current="true">Общие</button>
         <button data-sec="keys" data-icon="keys">Горячие клавиши</button>
         <button data-sec="look" data-icon="theme">Оформление</button>
-        <button data-sec="profiles" data-icon="profile">Профили</button>
+        <button class="set-gap" data-sec="profiles" data-icon="profile">Профили</button>
         <button data-sec="data" data-icon="cloud">Данные и облако</button>
-        <button data-sec="wp" data-icon="screen">Удалённое управление</button>
+        <button class="set-gap" data-sec="wp" data-icon="screen">Удалённое управление</button>
         <button data-sec="dev" data-icon="deck">Внешние устройства</button>
-        <button data-sec="perf" data-icon="perf">Скорость работы</button>
+        <button class="set-gap" data-sec="perf" data-icon="perf">Скорость работы</button>
         <button data-sec="update" data-icon="update">Обновление</button>
         <button data-sec="help" data-icon="help">Знакомство</button>
       </nav>
       <div class="set-body">
+        <!-- «Общие» (data-sec="output"): строка — название, «?» с пояснением и сама настройка; длинных текстов на экране нет -->
         <section class="set-sec sec-out" data-sec="output">
-          <div class="set-group">
-            <h2>Проверка перед служением</h2>
-            <div class="field"><button id="svcCheckBtn" type="button" class="primary" data-icon="check">Проверить сейчас</button></div>
-            <p class="hint">Видео, картинки и музыка на месте, мониторы подключены, шрифты есть, Библия загружена.</p>
+          <div class="set-group set-rows">
+            <h2 data-icon="settings">Программа</h2>
+            <div class="field"><span>Язык <span class="info-i" title="Меняется сразу, без перезапуска. Тексты слайдов, песни и Библия не переводятся.">?</span></span><select id="uiLang" data-noi18n></select></div>
+            <div class="field"><span>При запуске <span class="info-i" title="«Последняя работа» — программа откроется там, где её закрыли: раздел, плейлист, презентация, глава Библии и окна.&#10;&#10;«Пустое рабочее поле» — ничего не выбрано. Вернуть последнюю работу можно клавишами Ctrl+Shift+T.">?</span></span><select id="startMode"><option value="last">Открывать последнюю работу</option><option value="clean">Пустое рабочее поле</option></select></div>
+            <label class="field"><span>Переключатель «Подготовка / Эфир» <span class="info-i" title="Появится вверху окна. В «Эфире» спрятаны редакторы, добавление и правка, а Delete и перетаскивание не действуют. Показ, Библия, музыка и поиск работают как обычно.">?</span></span><input type="checkbox" class="sw" id="airModeOn"></label>
+            <div class="field"><span>Проверка перед служением <span class="info-i" title="Видео, картинки и музыка на месте, мониторы подключены, шрифты есть, Библия загружена.">?</span></span><button id="svcCheckBtn" type="button" data-icon="check">Проверить</button></div>
           </div>
-          <p class="hint" style="margin-bottom:10px">Мониторы, разрешение, экраны и сцены — во вкладке «Редактор → Редактор сцен» (Ctrl+6). Включить вывод — галочки «Зал» и «Сцена» над «Предпросмотром».</p>
-          <p style="margin:0 0 12px"><button type="button" id="setWizBtn" data-icon="screen">Настроить экраны…</button></p>
-          <h2 class="set-part" data-icon="show">Показ</h2>
-          <div class="out-top">
-          <div class="set-group">
-            <h2>Плейлист</h2>
-            <div class="field"><label class="check"><input type="checkbox" id="plFeed"> Все файлы плейлиста одной лентой</label></div>
-            <p class="hint">Включено — все песни и файлы плейлиста идут подряд в одной ленте, их видно, прокручивая вниз. Выключено — щелчок по пункту плейлиста слева открывает только этот пункт.</p>
+          <!-- Рабочая область справа (aside.js: asForm) -->
+          <div class="set-group set-rows" id="asSet"><h2 data-icon="layers">Правая колонка</h2></div>
+          <div class="set-group set-rows">
+            <h2 data-icon="show">Показ</h2>
+            <div class="field"><span>Мониторы и экраны <span class="info-i" title="Какой монитор — зал, какой — сцена или эфир. Подробная настройка — «Редактор → Редактор сцен» (Ctrl+6). Включить вывод — кнопки «Зал» и «Сцена» над «Предпросмотром».">?</span></span><button type="button" id="setWizBtn" data-icon="screen">Настроить…</button></div>
+            <label class="field"><span>«Дальше»: сначала шаги анимации <span class="info-i" title="Пробел, стрелки, пульт и телефон сначала показывают шаги анимации слайда, потом листают. Выключено — сразу следующий слайд.&#10;&#10;Shift+→ — всегда сразу следующий слайд.">?</span></span><input type="checkbox" class="sw" id="nextSteps"></label>
+            <label class="field"><span>Плейлист одной лентой <span class="info-i" title="Включено — все песни и файлы плейлиста идут подряд, их видно, прокручивая вниз. Выключено — виден только пункт, выбранный слева.">?</span></span><input type="checkbox" class="sw" id="plFeed"></label>
+            <label class="field"><span>Не пускать курсор на экраны показа <span class="info-i" title="Пока включён «Зал» или «Сцена», мышь не заходит на их мониторы. Монитор с окном программы не закрывается никогда.">?</span></span><input type="checkbox" class="sw" id="guardCursor"></label>
           </div>
-          <div class="set-group">
-            <h2>Подготовка и эфир</h2>
-            <div class="field"><label class="check"><input type="checkbox" id="airModeOn"> Показывать переключатель «Подготовка / Эфир»</label></div>
-            <p class="hint">Переключатель появится вверху окна. В «Эфире» спрятаны редакторы, добавление и правка, а Delete и перетаскивание не действуют. Показ, Библия, музыка, поиск и «Быстрая правка» работают как обычно.</p>
+          <div class="set-group set-rows">
+            <h2 data-icon="image">Картинки и видео</h2>
+            <div class="field"><span>Размер картинки <span class="info-i" title="Для слайдов PowerPoint и файлов, у которых не выбран свой размер.">?</span></span><select id="fit"><option value="contain">Вписать целиком</option><option value="cover">Заполнить экран</option><option value="fill">Растянуть на весь экран</option><option value="none">Реальный размер</option></select></div>
+            <div class="field"><span>Файлы из медиапула <span class="info-i" title="Как показывать фото и видео, которые выводите или добавляете из медиапула. «Растянуть» может исказить пропорции.">?</span></span><select id="poolFit"><option value="contain">Вписать целиком (с полями)</option><option value="cover">Заполнить экран (края обрежутся)</option><option value="fill">Растянуть на весь экран</option><option value="none">Реальный размер (пиксель в пиксель)</option><option value="">Как в «Размер картинки»</option></select></div>
+            <label class="field"><span>Повтор видео</span><input type="checkbox" class="sw" id="videoLoop"></label>
           </div>
-          <div class="set-group">
-            <h2>Кнопка «Дальше»</h2>
-            <div class="field"><label class="check"><input type="checkbox" id="nextSteps"> Сначала шаги анимации, потом следующий слайд</label></div>
-            <p class="hint">Действует на пробел, стрелки, пульт и телефон. Выключено — сразу листаются слайды. Shift+→ — перейти к следующему слайду мимо шагов.</p>
+          <div class="set-group set-rows">
+            <h2 data-icon="audio">Звук</h2>
+            <label class="field"><span>Звук видео</span><input type="checkbox" class="sw" id="videoSound"></label>
+            <div class="field"><span>Куда выводить звук видео <span class="info-i" title="Звук видео из медиапула и плейлистов идёт из окна вывода в это устройство. Громкость — в проигрывателе под «Слоями».">?</span></span><select id="videoSink"></select></div>
+            <div class="field"><span>Куда выводить музыку <span class="info-i" title="Например, звуковая карта или выход на пульт. Список обновляется, когда подключаете новое устройство.">?</span></span><select id="audioSink"></select></div>
           </div>
-          <div class="set-group">
-            <h2>Запуск программы</h2>
-            <div class="field"><span>При запуске</span>
-              <select id="startMode">
-                <option value="last">Открывать последнюю работу</option>
-                <option value="clean">Пустое рабочее поле</option>
-              </select>
-            </div>
-            <p class="hint">«Последняя работа» — программа открывается там, где её закрыли: тот же раздел, плейлист или библиотека, презентация в ленте, глава Библии и открытые окна (закладки, медиапул, «Библия по голосу», сценический экран).</p>
-            <p class="hint">«Пустое рабочее поле» — ничего не выбрано и окна закрыты. Ctrl+Shift+T вернёт последнюю работу целиком.</p>
-          </div>
-          <div class="set-group">
-            <h2>Картинка и видео</h2>
-            <div class="field"><span>Размер картинки</span>
-              <select id="fit">
-                <option value="contain">Вписать целиком</option>
-                <option value="cover">Заполнить экран</option>
-                <option value="fill">Растянуть на весь экран</option>
-                <option value="none">Реальный размер</option>
-              </select>
-            </div>
-            <div class="field"><label class="check"><input type="checkbox" id="videoSound"> Звук видео</label>
-              <label class="check"><input type="checkbox" id="videoLoop"> Повтор видео</label></div>
-            <p class="hint">Слайды PowerPoint импортируются в самом высоком качестве и подгоняются под экран.</p>
-          </div>
-          <div class="set-group">
-            <h2>Файлы из медиапула</h2>
-            <div class="field"><span>Как показывать на экране</span>
-              <select id="poolFit">
-                <option value="contain">Вписать целиком (с полями)</option>
-                <option value="cover">Заполнить экран (края обрежутся)</option>
-                <option value="fill">Растянуть на весь экран</option>
-                <option value="none">Реальный размер (пиксель в пиксель)</option>
-                <option value="">Как в «Размер картинки»</option>
-              </select>
-            </div>
-            <p class="hint">Действует на фото и видео, которые выводите или добавляете из медиапула: двойным щелчком, кнопкой «＋» или перетаскиванием. «Растянуть» может исказить пропорции.</p>
-          </div>
-          <div class="set-group">
-            <h2>Заставка (защита OLED)</h2>
-            <div class="field"><label class="check"><input type="checkbox" id="ssOn"> Включать заставку на мониторе программы</label></div>
-            <div class="field"><span>Через, минут без мыши и клавиатуры</span><input type="number" id="ssMin" min="1" max="240" step="1" style="width:70px"></div>
-            <div class="field"><span>Вид</span>
-              <select id="ssKind">
-                <option value="clock">Тусклые часы, переходят по экрану</option>
-                <option value="black">Полностью чёрный экран</option>
-              </select>
-            </div>
-            <div class="btns-row"><button id="ssTest">Проверить</button></div>
-            <p class="hint">Заставка закрывает только монитор, где открыто окно программы, — чтобы OLED не выгорал от неподвижной картинки. Экраны показа (зал, сцена, NDI) она не трогает и ничего не перекрывает; если вывод открыт на том же мониторе — заставки нет. Пошевелили мышью или нажали клавишу — заставка исчезает.</p>
-          </div>
-          <div class="set-group">
-            <h2>Защита показа</h2>
-            <div class="field"><label class="check"><input type="checkbox" id="guardCursor"> Не пускать курсор на экраны показа</label></div>
-            <p class="hint">Пока включён «Зал» или «Сцена», курсор не заходит на их мониторы, а если был там — возвращается в центр монитора программы. Выключили показ — курсор снова ходит везде. Монитор с окном программы не закрывается никогда.</p>
-            <p class="hint">Win+D и «Свернуть всё» сворачивают только программу — экраны показа остаются на месте (всегда, без настройки).</p>
-          </div>
-          </div>
-          <h2 class="set-part" data-icon="audio">Звук</h2>
-          <div class="out-top">
-          <div class="set-group">
-            <h2>Куда выводить музыку</h2>
-            <div class="field"><span>Устройство</span><select id="audioSink"></select></div>
-            <p class="hint">Например, звуковая карта или выход на пульт. Список обновляется, когда подключаете новое устройство.</p>
-          </div>
-          <div class="set-group">
-            <h2>Куда выводить звук видео</h2>
-            <div class="field"><span>Устройство</span><select id="videoSink"></select></div>
-            <p class="hint">Звук видео из медиапула и плейлистов идёт из окна вывода в это устройство. Громкость и Mute — в проигрывателе под «Слоями».</p>
-          </div>
+          <div class="set-group set-rows">
+            <h2 data-icon="screen">Заставка монитора</h2>
+            <label class="field"><span>Включать заставку <span class="info-i" title="Бережёт OLED-монитор с окном программы от выгорания. Экраны показа она не трогает; если вывод открыт на том же мониторе — заставки нет. Пошевелили мышью — исчезает.">?</span></span><input type="checkbox" class="sw" id="ssOn"></label>
+            <div class="field" data-need="ssOn"><span>Через сколько минут <span class="info-i" title="Минут без мыши и клавиатуры.">?</span></span><input type="number" id="ssMin" min="1" max="240" step="1" style="width:80px"></div>
+            <div class="field" data-need="ssOn"><span>Вид</span><span class="set-ctl"><select id="ssKind"><option value="clock">Тусклые часы, переходят по экрану</option><option value="black">Полностью чёрный экран</option></select><button id="ssTest">Показать</button></span></div>
           </div>
         </section>
         <section class="set-sec" data-sec="look" hidden>
+          <!-- Всё одной страницей, без вкладок (решение владельца 24.12.2026): темы, под ними цвета и эффекты, внизу — пресеты -->
           <div class="set-group">
-            <h2>Язык программы</h2>
-            <div class="field"><span>Язык</span><select id="uiLang" data-noi18n></select></div>
-            <p class="hint">Русский, English или Eesti. Меняется сразу, без перезапуска. Тексты слайдов, песни и Библия не переводятся.</p>
+            <h2>Мои темы <span class="info-i" title="Ваши темы и пресеты с оформлением. «Новая тема» запоминает то, как программа выглядит сейчас.&#10;&#10;Правый щелчок по карточке — переименовать, сохранить в неё текущий вид, удалить.">?</span></h2>
+            <div id="uiThemesMine" class="ui-themes"></div>
           </div>
           <div class="set-group">
-            <h2>Тема программы</h2>
+            <h2>Готовые темы <span class="info-i" title="Как выглядит сама программа, а не экран в зале — для экрана есть темы слайдов.&#10;&#10;Правый щелчок по карточке — вернуть исходную или убрать из списка.">?</span></h2>
             <div id="uiThemes" class="ui-themes"></div>
             <div class="btns-row">
-              <button id="uiThemeSave" title="Вписать в выбранную тему текущие цвета и эффекты (ниже) — она будет такой всегда">Сохранить в тему</button>
-              <button id="uiThemeNew" title="Сохранить текущий вид отдельной своей темой">Сохранить как новую…</button>
               <button id="uiThemeDel" title="Убрать выбранную тему из списка (её можно вернуть)">Удалить тему</button>
               <button id="uiThemeRestore" hidden>Вернуть удалённые</button>
             </div>
-            <p class="hint">Как выглядит сама программа (окна оператора и редактора), а не экран в зале — для экрана есть темы слайдов. Выбранная тема запоминается и остаётся после перезапуска и любого импорта.<br>Изменить тему: выберите её, поменяйте цвета и эффекты ниже и нажмите «Сохранить в тему». Правый щелчок по карточке — переименовать свою, вернуть исходную, удалить.</p>
           </div>
           <div class="set-group">
-            <h2>Свои цвета поверх темы</h2>
+            <h2>Цвета <span class="info-i" title="Свои цвета поверх выбранной темы. Чтобы они остались в теме насовсем — «Сохранить» внизу.">?</span></h2>
             <div class="field"><span>Цвет подсветки</span><div id="uiAccents" class="ui-accents" role="group" aria-label="Цвет подсветки"></div></div>
             <div id="uiColors"></div>
             <div class="btns-row"><button id="uiReset">Вернуть цвета темы</button></div>
           </div>
-          <div class="set-group">
-            <h2>Эффекты</h2>
-            <div class="field"><span>Свечение акцента</span><span class="btns-row" style="margin:0;align-items:center"><code id="uiGlowVal"></code><input type="range" id="uiGlow" min="0" max="100" step="5" value="0" data-def="0"></span></div>
-            <div class="field"><span>Скругление углов</span><span class="btns-row" style="margin:0;align-items:center"><code id="uiRadiusVal"></code><input type="range" id="uiRadius" min="0" max="16" step="1" value="6" data-def="6"></span></div>
-            <div class="field"><span>Форма углов</span><select id="uiCorner"><option value="smooth">Плавные</option><option value="round">Обычные</option></select></div>
-            <div class="field"><span>Панели</span><select id="uiGlass"><option value="">Обычные</option><option value="glass">Стекло</option><option value="liquid">Liquid glass</option></select></div>
-            <div class="field"><span>Прозрачность панелей</span><span class="btns-row" style="margin:0;align-items:center"><code id="uiAlphaVal"></code><input type="range" id="uiAlpha" min="0" max="60" step="2" value="16" data-def="16"></span></div>
-            <div class="field"><span>Размытие под панелями</span><span class="btns-row" style="margin:0;align-items:center"><code id="uiBlurVal"></code><input type="range" id="uiBlur" min="0" max="40" step="1" value="18" data-def="18"></span></div>
+          <div class="set-group set-rows">
+            <h2>Панели</h2>
+            <div class="field"><span>Вид панелей <span class="info-i" title="Стекло — полупрозрачные панели на мягком градиенте. Liquid glass — ещё и объёмные блики на кнопках и краях.">?</span></span><select id="uiGlass"><option value="">Обычные</option><option value="glass">Стекло</option><option value="liquid">Liquid glass</option></select></div>
+            <div class="field"><span>Прозрачность панелей <span class="info-i" title="Действует, когда выбрано «Стекло» или «Liquid glass».">?</span></span><span class="set-ctl"><code id="uiAlphaVal"></code><input type="range" id="uiAlpha" min="0" max="60" step="2" value="16" data-def="16"></span></div>
+            <div class="field"><span>Размытие под панелями <span class="info-i" title="Насколько расплывается то, что видно сквозь окна, меню и панели. Действует, когда выбрано «Стекло» или «Liquid glass».">?</span></span><span class="set-ctl"><code id="uiBlurVal"></code><input type="range" id="uiBlur" min="0" max="40" step="1" value="18" data-def="18"></span></div>
+            <div class="field"><span>Свечение акцента <span class="info-i" title="Неоновый ореол у выбранных кнопок, вкладок и слайдов в эфире.">?</span></span><span class="set-ctl"><code id="uiGlowVal"></code><input type="range" id="uiGlow" min="0" max="100" step="5" value="0" data-def="0"></span></div>
+            <div class="field"><span>Скругление углов</span><span class="set-ctl"><code id="uiRadiusVal"></code><input type="range" id="uiRadius" min="0" max="16" step="1" value="6" data-def="6"></span></div>
+            <div class="field"><span>Форма углов <span class="info-i" title="Плавные — скругление начинается мягче и без излома переходит в прямую сторону. Слайды не меняются.">?</span></span><select id="uiCorner"><option value="smooth">Плавные</option><option value="round">Обычные</option></select></div>
+          </div>
+          <div class="set-group set-rows">
+            <h2>Текст</h2>
             <div class="field"><span>Шрифт программы</span><select id="uiFont"></select></div>
-            <div class="field"><label class="check"><input type="checkbox" id="uiCaps"> Заголовки и вкладки заглавными буквами</label></div>
-            <p class="hint">Свечение — неоновый ореол у выбранных кнопок, вкладок и слайдов в эфире (0 — выключено). Стекло — полупрозрачные панели на мягком градиенте; размытие — насколько расплывается то, что видно сквозь окна, меню и панели (0 — чёткое); Liquid glass — ещё и объёмные блики на кнопках и краях панелей. Технический шрифт делает мелкие подписи моноширинными. Плавные углы — кривая суперэллипса: скругление начинается мягче и без излома переходит в прямую сторону; круглые кнопки и «таблетки» остаются круглыми, слайды не меняются. Эффекты сохраняются в пресет вместе с цветами.</p>
+            <label class="field"><span>Заголовки и вкладки заглавными буквами</span><input type="checkbox" class="sw" id="uiCaps"></label>
+          </div>
+          <div class="btns-row set-save">
+            <button id="uiThemeSave" class="primary" title="Вписать в выбранную тему текущие цвета и эффекты — она будет такой всегда">Сохранить в тему</button>
+            <button id="uiThemeNew" title="Сохранить текущий вид отдельной своей темой">Сохранить как новую…</button>
           </div>
           <div class="set-group">
-            <h2>Пресеты настроек</h2>
-            <p class="hint" style="margin-bottom:10px">Пресет запоминает все настройки: экран, показ, текст, цвета программы, горячие клавиши. Его можно включить одной кнопкой или перенести на другой компьютер файлом.</p>
+            <h2>Пресеты настроек <span class="info-i" title="Пресет запоминает все настройки: экран, показ, текст, цвета программы, горячие клавиши. Его можно включить одной кнопкой или перенести на другой компьютер файлом.">?</span></h2>
+            <div id="presetRows"></div>
+            <label class="check" style="margin:10px 0"><input type="checkbox" id="presetWithThemes" checked> Вместе с темами слайдов (🎨)</label>
             <div class="btns-row">
               <button id="presetSave" class="primary">Сохранить текущие как пресет…</button>
               <button id="presetImport">Загрузить из файла…</button>
             </div>
-            <label class="check" style="margin:10px 0"><input type="checkbox" id="presetWithThemes" checked> Вместе с темами слайдов (🎨)</label>
-            <div id="presetRows"></div>
           </div>
         </section>
         <section class="set-sec" data-sec="data" hidden>
@@ -4403,7 +4467,7 @@
             <p class="hint repo-state" id="dataBoth"></p>
           </div>
           <div class="set-group">
-            <h2>Облако <span class="info-i" title="Одни и те же песни, плейлисты, темы и файлы на нескольких компьютерах — например, дома и в церкви.&#10;&#10;На каждом компьютере войдите в один и тот же аккаунт — правка на одном сама попадёт на другие.&#10;&#10;Поправили одно и то же на двух компьютерах сразу — останется последняя правка, другая ляжет в «Папку конфликтов».">i</span></h2>
+            <h2>Облако <span class="info-i" title="Одни и те же песни, плейлисты, темы и файлы на нескольких компьютерах — например, дома и в церкви.&#10;&#10;На каждом компьютере войдите в один и тот же аккаунт — правка на одном сама попадёт на другие.&#10;&#10;Поправили одно и то же на двух компьютерах сразу — останется последняя правка, другая ляжет в «Папку конфликтов».">?</span></h2>
             <p class="hint repo-state" id="clState"></p>
             <div class="field"><span>Где хранить</span>
               <select id="clPlace">
@@ -4438,7 +4502,7 @@
             </div>
           </div>
           <div class="set-group">
-            <h2>Резервная копия <span class="info-i" title="Копия всех ваших данных в папке — на флешке, втором диске или в облачной папке. Страховка, если с компьютером что-то случится.&#10;&#10;Программа сама обновляет её через несколько секунд после каждой правки.&#10;&#10;«Сделать снимок» — отдельная папка с датой: её уже ничто не меняет. Вернуться к ней — «Восстановить» ниже.">i</span></h2>
+            <h2>Резервная копия <span class="info-i" title="Копия всех ваших данных в папке — на флешке, втором диске или в облачной папке. Страховка, если с компьютером что-то случится.&#10;&#10;Программа сама обновляет её через несколько секунд после каждой правки.&#10;&#10;«Сделать снимок» — отдельная папка с датой: её уже ничто не меняет. Вернуться к ней — «Восстановить» ниже.">?</span></h2>
             <p class="hint repo-state" id="repoState"></p>
             <div class="btns-row">
               <button id="repoPick" class="primary" data-icon="library">Выбрать папку…</button>
@@ -4450,15 +4514,15 @@
             <div class="field"><label class="check" title="В папке всегда то же, что в программе: удалённое убирается и оттуда. Данные с других компьютеров, которых здесь нет, не удаляются"><input type="checkbox" id="repoAuto"> Сохранять автоматически</label></div>
           </div>
           <div class="set-group">
-            <h2>Что сохранять <span class="info-i" title="Галочки — что отправлять в облако и что класть в резервную копию.&#10;&#10;Экраны, расположение панелей, папки медиапула и «Настройки программы» по умолчанию в облако не идут: у каждого компьютера свои мониторы, звук и папки.&#10;&#10;Файлы больше 500 МБ в облако не отправляются. Снятое в копии больше не обновляется, но уже сохранённое остаётся.">i</span></h2>
+            <h2>Что сохранять <span class="info-i" title="Галочки — что отправлять в облако и что класть в резервную копию.&#10;&#10;Экраны, расположение панелей, папки медиапула и «Настройки программы» по умолчанию в облако не идут.&#10;&#10;«Мониторы этого компьютера» — какой экран на какой монитор выводится. Работаете с одним профилем на двух компьютерах — не отмечайте их в облаке: у каждого останутся свои.&#10;&#10;Файлы больше 500 МБ в облако не отправляются. Снятое в копии больше не обновляется, но уже сохранённое остаётся.">?</span></h2>
             <div id="dataParts" class="data-parts"></div>
             <div class="btns-row">
-              <button id="partsDefault" title="Облако — без экранов, панелей, папок медиапула и настроек программы; резервная копия — всё">Как по умолчанию</button>
-              <button id="partsAll">Отметить всё</button>
+              <button id="partsDefault" title="Облако — без экранов, мониторов, панелей, папок медиапула и настроек программы; резервная копия — всё">Как по умолчанию</button>
+              <button id="partsAll" title="Всё, кроме мониторов в облаке: они у каждого компьютера свои — их галочку ставят отдельно">Отметить всё</button>
             </div>
           </div>
           <div class="set-group">
-            <h2>Восстановить <span class="info-i" title="Вернуть данные из резервной копии, снимка или старой резервной копии программы.&#10;&#10;«Добавить» — к вашему добавится то, что в папке; ничего не удаляется.&#10;&#10;«Заменить» — у отмеченного останется только то, что в папке. Прежнее программа не стирает, а откладывает в папку «прежние данные &lt;дата&gt;».">i</span></h2>
+            <h2>Восстановить <span class="info-i" title="Вернуть данные из резервной копии, снимка или старой резервной копии программы.&#10;&#10;«Добавить» — к вашему добавится то, что в папке; ничего не удаляется.&#10;&#10;«Заменить» — у отмеченного останется только то, что в папке. Прежнее программа не стирает, а откладывает в папку «прежние данные &lt;дата&gt;».">?</span></h2>
             <div class="btns-row"><button id="restorePick">Выбрать папку…</button></div>
             <div id="restoreBox" hidden>
               <p class="hint" id="restoreInfo"></p>
@@ -4470,7 +4534,7 @@
             </div>
           </div>
           <div class="set-group">
-            <h2>Папка программы <span class="info-i" title="Здесь программа держит всё ваше: переводы, песни, плейлисты, темы, настройки. При обновлении программы ничего не пропадает.">i</span></h2>
+            <h2>Папка программы <span class="info-i" title="Здесь программа держит всё ваше: переводы, песни, плейлисты, темы, настройки. При обновлении программы ничего не пропадает.">?</span></h2>
             <p class="hint" id="dataPath" style="margin:0 0 6px;word-break:break-all"></p>
             <div class="btns-row"><button id="dataOpen">Открыть папку</button><button id="dataWipe" class="danger-btn" title="Стереть с этого компьютера все данные программы: песни, презентации, профили, переводы Библии, настройки, кэш и логи. Программа закроется">Удалить все данные программы…</button></div>
           </div>
@@ -4525,11 +4589,11 @@
         </section>
         <section class="set-sec" data-sec="wp" hidden>
           <div class="set-group">
-            <h2>Этот компьютер <span class="info-i" title="Так этот компьютер видят другие: в удалённом управлении, в поиске по сети и в облаке.&#10;&#10;Пусто — имя компьютера из Windows.">i</span></h2>
+            <h2>Этот компьютер <span class="info-i" title="Так этот компьютер видят другие: в удалённом управлении, в поиске по сети и в облаке.&#10;&#10;Пусто — имя компьютера из Windows.">?</span></h2>
             <div class="field"><span>Имя для других</span><input id="wpNameIn" type="text" maxlength="40" spellcheck="false" autocomplete="off"></div>
           </div>
           <div class="set-group">
-            <h2>Подключение <span class="info-i" title="Каждый пузырёк — компьютер с программой в этой сети. Ваш — цветной.&#10;&#10;Перетащите свой пузырёк на другой: они слипнутся, и это окно станет окном программы того компьютера — его экраны, библиотека и настройки. Свои данные вернутся после «Отключиться». «Смотреть» — только видеть его экран в отдельном окне.&#10;&#10;Код нужен только в первый раз: дальше тот компьютер помнит этот и пускает без кода. Связь прервалась — программа переподключится сама (ждёт до 3 минут), экраны там не гаснут.&#10;&#10;Тот компьютер при этом не блокируется: работать можно с обоих сразу — например, там листают, а здесь правят тему. Если одно и то же изменили на обоих — остаётся то, что сохранили раньше. Там вверху видно, кто подключён, и «×» — забрать управление.&#10;&#10;Чтобы управляли этим компьютером — «Разрешить управление этим компьютером»: на вашем пузырьке появится код.&#10;&#10;Оба компьютера — в одной сети (Wi-Fi или кабель). Недоступно при управлении: смена профиля, облако.">i</span></h2>
+            <h2>Подключение <span class="info-i" title="Каждый пузырёк — компьютер с программой в этой сети. Ваш — цветной.&#10;&#10;Перетащите свой пузырёк на другой: они слипнутся, и это окно станет окном программы того компьютера — его экраны, библиотека и настройки. Свои данные вернутся после «Отключиться». «Смотреть» — только видеть его экран в отдельном окне.&#10;&#10;Код нужен только в первый раз: дальше тот компьютер помнит этот и пускает без кода. Связь прервалась — программа переподключится сама (ждёт до 3 минут), экраны там не гаснут.&#10;&#10;Тот компьютер при этом не блокируется: работать можно с обоих сразу — например, там листают, а здесь правят тему. Если одно и то же изменили на обоих — остаётся то, что сохранили раньше. Там вверху видно, кто подключён, и «×» — забрать управление.&#10;&#10;Чтобы управляли этим компьютером — «Разрешить управление этим компьютером»: на вашем пузырьке появится код.&#10;&#10;Оба компьютера — в одной сети (Wi-Fi или кабель). Недоступно при управлении: смена профиля, облако.">?</span></h2>
             <div id="wpEco" class="wp-eco">
               <svg class="wp-eco-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><filter id="wpGoo" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="9" result="b"/><feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9"/></filter></defs></svg>
               <div class="wp-eco-goo" id="wpEcoGoo" aria-hidden="true"></div>
@@ -4568,106 +4632,114 @@
                 <div class="wp-tab-qr" id="wpTabQr" aria-hidden="true"></div>
                 <div class="wp-tab-txt">
                   <div class="field"><span>Планшет</span><b id="wpTabUrl" class="wp-sel" data-noi18n>—</b></div>
-                  <p class="hint">iPad или Android: наведите камеру планшета на QR-код или откройте адрес в браузере, введите код выше и добавьте на экран «Домой» — будет отдельное приложение «MP Планшет» с этой же программой: тот же вид, темы и все возможности, масштаб — кнопкой с планшетом вверху.</p>
+                  <p class="hint">Наведите камеру планшета на QR-код и введите код выше <span class="info-i" title="iPad или Android. Добавьте страницу на экран «Домой» — будет отдельное приложение «MP Планшет» с этой же программой: тот же вид, темы и все возможности. Масштаб — кнопкой с планшетом вверху.">?</span></p>
                 </div>
               </div>
               <div class="row" id="wpTakeRow" hidden><button id="wpTake" data-icon="stop" title="Отключить тот компьютер: управлять будет только это окно">Забрать управление</button></div>
               <p class="hint" id="wpWatchers" hidden></p>
               <div id="wpTrustBox" hidden>
-                <div class="field"><span>Запомненные компьютеры</span></div>
+                <div class="field"><span>Запомненные компьютеры <span class="info-i" title="Эти компьютеры входят без кода и сами переподключаются, если связь прервалась. «Забыть» — в следующий раз им снова понадобится код.">?</span></span></div>
                 <div id="wpTrust" class="wp-list"></div>
-                <p class="hint">Эти компьютеры входят без кода и сами переподключаются, если связь прервалась. «Забыть» — в следующий раз им снова понадобится код.</p>
               </div>
             </div>
           </div>
         </section>
         <!-- Внешние устройства (ctlapi.js, сервер — ctlsrv.js): Stream Deck через Companion, пульты, свои программы -->
         <section class="set-sec" data-sec="dev" hidden>
-          <div class="set-group">
-            <h2>Управление с устройств <span class="info-i" title="Программой можно управлять кнопками Stream Deck (через бесплатную программу Bitfocus Companion), MIDI-пультами и педалями через Companion, своими скриптами и веб-страницами.&#10;&#10;Каждая команда — адрес вида /ctl/next; без ключа устройство ничего не сделает.">i</span></h2>
-            <div class="field"><label class="check"><input type="checkbox" id="ctlOn"> Разрешить управление с внешних устройств</label></div>
-            <div class="field"><label class="check"><input type="checkbox" id="ctlLan"> С других устройств в сети (Companion на другом компьютере, Raspberry Pi, планшет)</label></div>
+          <div class="set-group set-rows">
+            <h2 data-icon="deck">Управление с устройств</h2>
+            <label class="field"><span>Разрешить управление <span class="info-i" title="Кнопочные пульты, планшет и другие программы смогут листать слайды, включать стоп-кадр, макросы и всё остальное. Без ключа устройство ничего не сделает.&#10;&#10;Когда подключаете устройство кнопкой ниже, включается само.">?</span></span><input type="checkbox" class="sw" id="ctlOn"></label>
+            <p class="hint" id="ctlStat"></p>
             <p class="hint wp-err" id="ctlErr"></p>
-            <div id="ctlBox" hidden>
-              <div class="field ctl-line"><span>Адрес</span><b id="ctlAddr" class="ctl-sel" data-noi18n>—</b><button id="ctlAddrCopy" data-icon="copy" title="Копировать адрес" aria-label="Копировать адрес"></button></div>
-              <div class="field ctl-line"><span>Ключ</span><b id="ctlKey" class="ctl-sel ctl-key" data-noi18n>—</b><button id="ctlKeyNew" title="Старый ключ перестанет работать">Новый ключ</button><button id="ctlKeyCopy" data-icon="copy" title="Копировать ключ" aria-label="Копировать ключ"></button></div>
-              <p class="hint" id="ctlStat"></p>
-              <div id="ctlFw" class="rm-fw" hidden><span>Брандмауэр Windows не пускает устройства из сети к программе. Нажмите кнопку и подтвердите в окне Windows.</span> <button id="ctlFwFix" class="primary">Разрешить в брандмауэре</button></div>
-            </div>
+            <div id="ctlFw" class="rm-fw" hidden><span>Брандмауэр Windows не пускает устройства из сети к программе. Нажмите кнопку и подтвердите в окне Windows.</span> <button id="ctlFwFix" class="primary">Разрешить в брандмауэре</button></div>
           </div>
           <div class="set-group">
-            <h2>Пульт кнопок: планшет или телефон <span class="info-i" title="Свой пульт с кнопками прямо в браузере планшета или телефона: другие программы не нужны. На кнопку можно поставить любую функцию программы, макрос или несколько команд подряд; кнопки загораются и показывают слайд, таймер, песню. Раскладка хранится на этом компьютере — на всех планшетах она одна.">i</span></h2>
-            <div id="dkOff"><p class="hint">Планшет подключается по Wi-Fi. Кнопка включит управление с других устройств в сети — войти можно только с ключом из QR-кода.</p>
-              <div class="field ctl-btns"><button id="dkOn" class="primary" data-icon="phone">Подключить планшет</button></div></div>
+            <h2>Что подключить?</h2>
+            <div class="dev-tiles" id="devTiles" role="group" aria-label="Что подключить?">
+              <button type="button" data-dev="deck" data-icon="tablet" aria-pressed="false"><span class="dt-n">Планшет или телефон</span><small>пульт в браузере</small><small class="dt-s" id="dvSt-deck"></small></button>
+              <button type="button" data-dev="sd" data-icon="deck" aria-pressed="false"><span class="dt-n">Stream Deck</span><small>Elgato</small><small class="dt-s" id="dvSt-sd"></small></button>
+              <button type="button" data-dev="dock" data-icon="deck" aria-pressed="false"><span class="dt-n">Stream Dock</span><small>Fifine, Mirabox и похожие</small><small class="dt-s" id="dvSt-dock"></small></button>
+              <button type="button" data-dev="tp" data-icon="phone" aria-pressed="false"><span class="dt-n">Touch Portal</span><small>телефон как пульт</small><small class="dt-s" id="dvSt-tp"></small></button>
+              <button type="button" data-dev="comp" data-icon="deck" aria-pressed="false"><span class="dt-n">Companion</span><small>Stream Deck по сети, MIDI, педали</small><small class="dt-s" id="dvSt-comp"></small></button>
+              <button type="button" data-dev="http" data-icon="web" aria-pressed="false"><span class="dt-n">Другая программа</span><small>Macro Deck, скрипты</small><small class="dt-s" id="dvSt-http"></small></button>
+            </div>
+          </div>
+          <div class="set-group dev-pane" data-dev="deck" hidden>
+            <h2>Планшет или телефон <span class="info-i" title="Свой пульт с кнопками прямо в браузере: другие программы не нужны. На кнопку можно поставить любую функцию, макрос или несколько команд подряд. Раскладка хранится на этом компьютере — на всех планшетах она одна.">?</span></h2>
+            <div id="dkOff"><p class="hint">Устройство должно быть в той же сети Wi-Fi, что и этот компьютер.</p></div>
             <div id="dkBox" class="dk-row" hidden>
               <div id="dkQr" class="dk-qr" data-noi18n></div>
-              <ol class="ctl-steps">
-                <li>Планшет — в той же сети Wi-Fi. Наведите камеру на QR-код и откройте ссылку.</li>
-                <li>Добавьте страницу на экран «Домой» — пульт будет открываться как приложение.</li>
-                <li>Карандаш вверху справа — правка: коснитесь места и выберите функцию, перетащите кнопку, добавьте страницу.</li>
-                <li>Не показывайте код посторонним: по нему можно управлять программой. «Новый ключ» выше отключает все устройства.</li>
+              <ol class="dev-steps">
+              <li><span class="ds-t">Наведите камеру на QR-код и откройте ссылку <span class="info-i" title="Устройство — в той же сети Wi-Fi. Не показывайте код посторонним: по нему можно управлять программой.">?</span></span></li>
+              <li><span class="ds-t">Добавьте страницу на экран «Домой» <span class="info-i" title="Пульт будет открываться как приложение.">?</span></span></li>
+              <li><span class="ds-t">Кнопки меняются карандашом вверху справа <span class="info-i" title="Коснитесь места и выберите функцию, перетащите кнопку, добавьте страницу.">?</span></span></li>
               </ol>
             </div>
-            <div class="field ctl-btns"><button id="dkHere" data-icon="deck">Открыть пульт здесь</button><button id="dkCopy" data-icon="copy">Копировать ссылку</button></div>
+            <div class="btns-row"><button id="dkOn" class="primary" data-icon="phone">Подключить</button><button id="dkHere" data-icon="deck">Открыть пульт здесь</button><button id="dkCopy" data-icon="copy">Копировать ссылку</button></div>
           </div>
-          <div class="set-group">
-            <h2>Stream Deck напрямую <span class="info-i" title="Плагин для программы Elgato Stream Deck: Companion не нужен. Клавиши показывают, что сейчас на экране, загораются при стоп-кадре, идущем таймере, играющей музыке; есть клавиша с живой картинкой зала.">i</span></h2>
-            <ol class="ctl-steps">
-              <li>Нужна программа Elgato Stream Deck 7.1 или новее (elgato.com/downloads).</li>
-              <li>Нажмите «Установить плагин» и подтвердите в окне Stream Deck. Управление с устройств включится само.</li>
-              <li>В Stream Deck справа появится раздел multiplayerSHOW — перетащите действия на клавиши: «Slide», «Freeze / outputs», «Clear screen», «Macro», «Timer», «Hall preview» и другие. Что делает клавиша — выберите внизу, в её настройках.</li>
-              <li>На этом компьютере плагин находит программу сам. Если Stream Deck подключён к другому компьютеру — включите «С других устройств в сети» и в настройках клавиши («Связь с multiplayerSHOW») укажите адрес, порт и ключ отсюда.</li>
+          <div class="set-group dev-pane" data-dev="sd" hidden>
+            <h2>Stream Deck <span class="info-i" title="Клавиши показывают, что сейчас на экране, загораются при стоп-кадре, идущем таймере и музыке; есть клавиша с живой картинкой зала.&#10;&#10;Stream Deck подключён к другому компьютеру? Включите ниже «Доступ из сети» и в настройках клавиши («Связь с multiplayerSHOW») укажите адрес, порт и ключ.">?</span></h2>
+            <ol class="dev-steps">
+              <li id="dvApp-sd"><span class="ds-t">Программа Elgato Stream Deck 7.1 или новее</span><button data-site="sd">Скачать</button></li>
+              <li id="dvPl-sd"><span class="ds-t">Плагин multiplayerSHOW <span class="info-i" title="Установку подтвердите в окне Stream Deck.">?</span></span><button id="ctlSdInstall" class="primary">Установить</button></li>
+              <li><span class="ds-t">В Stream Deck перетащите действия multiplayerSHOW на клавиши <span class="info-i" title="Раздел multiplayerSHOW — в списке справа: Slide, Freeze, Clear screen, Macro, Timer, Hall preview и другие. Что делает клавиша — выбирается внизу, в её настройках.">?</span></span></li>
             </ol>
-            <div class="field ctl-btns"><button id="ctlSdInstall" class="primary" data-icon="deck">Установить плагин</button><button id="ctlSdDir" data-icon="pool">Папка плагина</button></div>
+            <div class="btns-row"><button id="ctlSdDir" class="set-quiet" data-icon="pool">Папка плагина</button></div>
           </div>
-          <div class="set-group">
-            <h2>Fifine, Mirabox и другие Stream Dock <span class="info-i" title="Fifine AmpliGame D6, Mirabox и похожие клавиатуры с экранами работают через программу Control Deck (Stream Dock). Плагин тот же, что для Stream Deck: те же действия и подсветка.">i</span></h2>
-            <ol class="ctl-steps">
-              <li>Установите программу своей клавиатуры: Fifine Control Deck или Stream Dock, версия 3.10 или новее.</li>
-              <li>Закройте её, нажмите «Установить плагин» и запустите снова. В списке действий появится раздел multiplayerSHOW.</li>
+          <div class="set-group dev-pane" data-dev="dock" hidden>
+            <h2>Stream Dock <span class="info-i" title="Fifine AmpliGame D6, Mirabox и похожие клавиатуры с экранами. Действия и подсветка — те же, что у Stream Deck.">?</span></h2>
+            <ol class="dev-steps">
+              <li id="dvApp-dock"><span class="ds-t">Программа клавиатуры: Fifine Control Deck или Stream Dock 3.10 или новее <span class="info-i" title="Берите её на сайте производителя клавиатуры.">?</span></span></li>
+              <li id="dvPl-dock"><span class="ds-t">Плагин multiplayerSHOW <span class="info-i" title="Сначала закройте программу клавиатуры, после установки запустите её снова.">?</span></span><button id="ctlDockInstall" class="primary">Установить</button></li>
+              <li><span class="ds-t">Перетащите действия multiplayerSHOW на клавиши</span></li>
             </ol>
-            <div class="field ctl-btns"><button id="ctlDockInstall" class="primary" data-icon="deck">Установить плагин</button><button id="ctlDockDir" data-icon="pool">Папка плагина</button></div>
+            <div class="btns-row"><button id="ctlDockDir" class="set-quiet" data-icon="pool">Папка плагина</button></div>
           </div>
-          <div class="set-group">
-            <h2>Touch Portal <span class="info-i" title="Touch Portal превращает телефон или планшет в панель кнопок для компьютера (touch-portal.com). Программа подключается к Touch Portal на этом компьютере сама — как его плагин: кнопки переключают слайды, включают стоп-кадр, макросы, таймеры, музыку, а состояния (что на экране, номер слайда, время таймера) можно выводить на кнопки.">i</span></h2>
-            <div class="field"><label class="check"><input type="checkbox" id="ctlTp"> Подключаться к Touch Portal на этом компьютере</label></div>
+          <div class="set-group dev-pane" data-dev="tp" hidden>
+            <h2>Touch Portal <span class="info-i" title="Превращает телефон или планшет в панель кнопок. Кнопки могут показывать, что на экране, номер слайда и время таймера — в Touch Portal это «Dynamic text».">?</span></h2>
+            <ol class="dev-steps">
+              <li id="dvApp-tp"><span class="ds-t">Touch Portal на этом компьютере и его приложение на телефоне</span><button data-site="tp">Скачать</button></li>
+              <li id="dvPl-tp"><span class="ds-t">Плагин multiplayerSHOW <span class="info-i" title="Импорт подтвердите в окне Touch Portal.">?</span></span><button id="ctlTpInstall" class="primary">Установить</button></li>
+              <li><span class="ds-t">В Touch Portal на кнопку: «Add action» → multiplayerSHOW</span></li>
+            </ol>
+            <label class="field"><span>Подключаться к Touch Portal</span><input type="checkbox" class="sw" id="ctlTp"></label>
             <p class="hint" id="ctlTpStat"></p>
-            <ol class="ctl-steps">
-              <li>Установите Touch Portal (touch-portal.com) на этот компьютер и приложение Touch Portal — на телефон или планшет.</li>
-              <li>Нажмите «Установить плагин» — Touch Portal спросит, импортировать ли плагин. Галочка выше включится сама.</li>
-              <li>В Touch Portal на кнопку: «Add action» → раздел multiplayerSHOW. Состояния (что на экране, номер слайда, стоп-кадр, таймеры) — в «Dynamic text» и событиях кнопки.</li>
-            </ol>
-            <div class="field ctl-btns"><button id="ctlTpInstall" class="primary" data-icon="deck">Установить плагин</button><button id="ctlTpDir" data-icon="pool">Папка плагина</button></div>
+            <div class="btns-row"><button id="ctlTpDir" class="set-quiet" data-icon="pool">Папка плагина</button></div>
           </div>
-          <div class="set-group">
-            <h2>Stream Deck через Companion</h2>
-            <ol class="ctl-steps">
-              <li>Установите бесплатную программу Bitfocus Companion (bitfocus.io/companion) и подключите к ней Stream Deck.</li>
-              <li>Добавьте модуль multiplayerSHOW (кнопка «Папка модуля» ниже): в Companion на странице Modules — «Import module package» и файл multiplayershow-1.0.0.tgz. В старых версиях Companion — шестерёнка в окне запуска → Developer modules path → папка модуля.</li>
-              <li>В Connections добавьте «multiplayerSHOW» и вставьте адрес и ключ отсюда.</li>
-              <li>Перетащите на кнопки готовые кнопки (Presets): «Дальше», «Назад», «Очистить всё», «Стоп-кадр», макросы, таймеры. Кнопки сами показывают, что на экране, и загораются.</li>
+          <div class="set-group dev-pane" data-dev="comp" hidden>
+            <h2>Bitfocus Companion <span class="info-i" title="Бесплатная программа для Stream Deck, MIDI-пультов и педалей; может стоять на другом компьютере или Raspberry Pi — тогда включите ниже «Доступ из сети».">?</span></h2>
+            <ol class="dev-steps">
+              <li id="dvApp-comp"><span class="ds-t">Программа Bitfocus Companion</span><button data-site="comp">Скачать</button></li>
+              <li><span class="ds-t">Модуль multiplayerSHOW <span class="info-i" title="В Companion на странице Modules — «Import module package» и файл multiplayershow-1.0.0.tgz.&#10;&#10;В старых версиях — шестерёнка в окне запуска → Developer modules path → папка модуля.">?</span></span><button id="ctlModDir" class="primary">Папка модуля</button></li>
+              <li><span class="ds-t">В Connections добавьте multiplayerSHOW, вставьте адрес и ключ</span></li>
+              <li><span class="ds-t">Перетащите готовые кнопки (Presets) на клавиши</span></li>
             </ol>
-            <p class="hint">Без модуля: в Companion добавьте модуль «Generic: HTTP Requests», а на кнопку — действие GET с адресом команды из списка ниже (кнопка копирования рядом с командой).</p>
-            <div class="field"><button id="ctlModDir" data-icon="pool">Папка модуля</button></div>
+            <div class="btns-row"><button id="dvAddr">Копировать адрес</button><button id="dvKey">Копировать ключ</button></div>
           </div>
-          <div class="set-group">
-            <h2>Macro Deck и любые другие программы <span class="info-i" title="Любая программа или прибор, которые умеют отправлять веб-запрос (HTTP), могут управлять всеми функциями. Выберите функцию — получите готовый адрес.">i</span></h2>
-            <p class="hint">Macro Deck: на кнопку — действие «Send HTTP Request» из раздела HTTP, способ GET, вставьте адрес. Так же — Companion, скрипты, умный дом и всё, что умеет открывать адреса.</p>
+          <div class="set-group dev-pane" data-dev="http" hidden>
+            <h2>Другая программа <span class="info-i" title="Всё, что умеет открывать адреса (HTTP, способ GET): Macro Deck — действие «Send HTTP Request», Companion — «Generic: HTTP Requests», скрипты, умный дом.">?</span></h2>
+            <p class="hint">Выберите функцию и вставьте готовый адрес в свою программу.</p>
             <label class="field"><span>Функция</span><select id="cuFn" data-noi18n></select></label>
             <div id="cuParams" data-noi18n></div>
             <p class="hint" id="cuHelp" data-noi18n></p>
             <code id="cuUrl" class="cu-url" data-noi18n></code>
-            <div class="field ctl-btns"><button id="cuCopy" class="primary" data-icon="copy">Копировать адрес</button><button id="cuTry" data-icon="show">Попробовать</button></div>
+            <div class="btns-row"><button id="cuCopy" class="primary" data-icon="copy">Копировать адрес</button><button id="cuTry" data-icon="show">Попробовать</button></div>
+            <details>
+              <summary>Команды для разработчиков</summary>
+              <p class="hint">Адрес команды — GET или POST; ключ — параметр key, заголовок X-MP-Key или Authorization: Bearer. Состояние приходит само по WebSocket /ctl/ws. Подробно — в файле GUIDE-DEVICES.md.</p>
+              <div id="ctlCmds" class="ctl-cmds"></div>
+            </details>
           </div>
-          <div class="set-group">
-            <h2>Команды</h2>
-            <p class="hint">Адрес команды — GET или POST; ключ — параметр key, заголовок X-MP-Key или Authorization: Bearer. Состояние приходит само по WebSocket /ctl/ws. Подробно — в файле GUIDE-DEVICES.md.</p>
-            <div id="ctlCmds" class="ctl-cmds"></div>
+          <div class="set-group set-rows" id="ctlBox" hidden>
+            <h2>Связь</h2>
+            <label class="field"><span>Доступ из сети <span class="info-i" title="Нужен, если устройство или его программа — не на этом компьютере: планшет, Raspberry Pi, второй ПК. Выключено — управлять можно только с этого компьютера.">?</span></span><input type="checkbox" class="sw" id="ctlLan"></label>
+            <div class="field ctl-line"><span>Адрес</span><b id="ctlAddr" class="ctl-sel" data-noi18n>—</b><button id="ctlAddrCopy" data-icon="copy" title="Копировать адрес" aria-label="Копировать адрес"></button></div>
+            <div class="field ctl-line"><span>Ключ</span><b id="ctlKey" class="ctl-sel ctl-key" data-noi18n>—</b><button id="ctlKeyNew" title="Старый ключ перестанет работать, все устройства отключатся">Новый ключ</button><button id="ctlKeyCopy" data-icon="copy" title="Копировать ключ" aria-label="Копировать ключ"></button></div>
           </div>
         </section>
         <section class="set-sec" data-sec="perf" hidden>
           <div class="set-group">
-            <h2>Режим <span class="info-i" title="Авто — программа сама смотрит на компьютер: мало памяти (меньше 8 ГБ) или видеокарта не работает — включает лёгкий вид: без размытия под стеклом, панели плотнее. Иначе — всё как в выбранной теме.&#10;&#10;Качество — всегда полный вид.&#10;&#10;Экономно — всегда лёгкий вид; на ноутбуке с двумя видеокартами — встроенная (бережёт батарею).&#10;&#10;Во всех режимах, кроме «Экономно», программа рисует на мощной видеокарте (NVIDIA, AMD), если их две.">i</span></h2>
+            <h2>Режим <span class="info-i" title="Авто — программа сама смотрит на компьютер: мало памяти (меньше 8 ГБ) или видеокарта не работает — включает лёгкий вид: без размытия под стеклом, панели плотнее. Иначе — всё как в выбранной теме.&#10;&#10;Качество — всегда полный вид.&#10;&#10;Экономно — всегда лёгкий вид; на ноутбуке с двумя видеокартами — встроенная (бережёт батарею).&#10;&#10;Во всех режимах, кроме «Экономно», программа рисует на мощной видеокарте (NVIDIA, AMD), если их две.">?</span></h2>
             <div class="field"><span>Как работать</span>
               <select id="pfMode">
                 <option value="auto">Авто — по компьютеру</option>
@@ -4685,7 +4757,12 @@
             <div class="pf-warn" id="pfWarn"></div>
           </div>
           <div class="set-group">
-            <h2>Что сколько берёт <span class="info-i" title="Каждая часть программы — отдельный процесс Windows: окно программы, окна экранов, видеокарта (всё, что рисуется), служебные (сеть, звук).&#10;&#10;Процессор — % одного ядра за последние секунды. Окно, которое долго держит больше 50 %, когда ничего не происходит, — повод написать разработчику: скопируйте этот раздел кнопкой «Копировать».">i</span></h2>
+            <h2>Нагрузка <span class="info-i" title="Последние 10 минут — и пока это окно было закрыто. Наведите мышь на график — точные числа.&#10;&#10;Процессор — доля всего компьютера: цветная линия — программа, серая — весь компьютер вместе с другими программами.&#10;&#10;Память — сколько оперативной памяти занимает программа.">?</span></h2>
+            <div class="pf-ch" id="pfCpu"></div>
+            <div class="pf-ch" id="pfMem"></div>
+          </div>
+          <div class="set-group">
+            <h2>Что сколько берёт <span class="info-i" title="Каждая часть программы — отдельный процесс Windows: окно программы, окна экранов, видеокарта (всё, что рисуется), служебные (сеть, звук).&#10;&#10;Процессор — доля всего компьютера за последние секунды. Цветом отмечено то, что занимает больше половины ядра. Если так долго, хотя ничего не происходит, — напишите разработчику: скопируйте этот раздел кнопкой «Копировать».">?</span></h2>
             <div class="pf-rows" id="pfRows"></div>
             <div class="field" style="margin-top: 8px"><span class="hint" id="pfTotal"></span><button id="pfCopy">Копировать</button></div>
           </div>
@@ -4700,9 +4777,7 @@
               <button id="updInstall" class="primary" data-icon="update" hidden>Перезапустить и обновить</button>
               <button id="updNotes" hidden>Что нового</button>
             </div>
-            <div class="field"><label class="check"><input type="checkbox" id="updAuto"> Обновлять автоматически</label></div>
-            <p class="hint">Включено — программа проверяет новые версии при запуске и раз в 6 часов, скачивает их в фоне и ставит, когда вы закроете программу (или сразу — «Перезапустить и обновить»). Выключено — программа сама ничего не проверяет и не скачивает; проверить — кнопкой «Проверить обновления», поставить — только после вашего «Скачать и установить».</p>
-            <p class="hint">Обновление меняет только саму программу. Ваши данные (библиотеки, темы, переводы, настройки) лежат в отдельной папке и в репозитории — они не пропадут.</p>
+            <label class="field"><span>Обновлять автоматически <span class="info-i" title="Программа проверяет новые версии при запуске и раз в 6 часов, скачивает их в фоне и ставит, когда вы её закроете. Выключено — сама ничего не проверяет и не скачивает.&#10;&#10;Ваши данные (библиотеки, темы, переводы, настройки) при обновлении не пропадают.">?</span></span><input type="checkbox" class="sw" id="updAuto"></label>
           </div>
         </section>
         <section class="set-sec" data-sec="help" hidden>
@@ -4716,11 +4791,14 @@
         </section>
         <section class="set-sec" data-sec="keys" hidden>
           <div class="set-group">
-            <h2>Горячие клавиши</h2>
-            <p class="hint">Нажмите на клавишу в таблице, затем нажмите новое сочетание. Delete — убрать, Esc — отмена. У каждого действия до трёх сочетаний.</p>
-            <div id="keyRows"></div>
-            <button id="keysReset">Вернуть всё как было</button>
+            <h2>Горячие клавиши <span class="info-i" title="Нажмите на сочетание — и потом новое. «+» — ещё одно (до трёх на действие), «×» — удалить, стрелка — вернуть как было. Esc — передумать.&#10;&#10;Одно сочетание — одно действие: назначите занятое — у прежнего действия оно уберётся.">?</span></h2>
+            <div class="key-bar">
+              <input type="text" id="keyFind" placeholder="Найти действие или клавишу: стоп-кадр, F9…" autocomplete="off" spellcheck="false" aria-label="Найти действие или клавишу">
+              <button id="keyUndo" data-icon="undo" title="Отменить последнее изменение клавиш" disabled>Отменить</button>
+              <button id="keysReset">Сбросить все</button>
+            </div>
           </div>
+          <div id="keyRows"></div>
         </section>
       </div>
     </div>
@@ -5360,6 +5438,7 @@
   <script src="slides.js"></script>
   <script src="themes.js"></script>
   <script src="renderer.js"></script>
+  <script src="aside.js"></script>
   <script src="libmerge.js"></script>
   <script src="trpeek.js"></script>
   <script src="playlist.js"></script>

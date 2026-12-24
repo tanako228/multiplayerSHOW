@@ -4,6 +4,7 @@
      lib/<ключ>/<id>         — элемент списка с id (плейлисты, библиотеки, темы, макросы, экраны…)
      lib/<ключ>#order        — порядок такого списка (массив id)
      lib/<ключ>              — остальное целиком
+     mon/screens|scenes/<id> — выходы этого экрана или сцены и включён ли он: часть 'monitors' (pcpart.js), а не 'screens'
      set/<ключ>              — настройка окна (cp.settings)
      ls/<ключ>               — запись localStorage «cp.*» (закладки, рисунки, списки…)
      bible/index, bible/<id>.json — список переводов и сами переводы
@@ -28,6 +29,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { pathToFileURL, fileURLToPath } = require('url');
 const { sha1 } = require('./core.js');
+const { PC_FIELDS, stripPc, pickPc, keepPc } = require('./pcpart.js');
 
 const DICT = new Set(['items', 'themesLive', 'fileMacros']); // объекты «id → запись»
 const LIB_SKIP = new Set(['view', 'lastPl']);                 // что открыто сейчас — у каждого компьютера своё
@@ -69,6 +71,7 @@ function createAppSource(d) {
   const partOf = (key) => {
     const m = /^(lib|set|ls)\/([^/#]+)/.exec(key);
     if (m) return d.owner(m[1], m[1] === 'ls' ? dec(m[2]) : m[2]);
+    if (key.startsWith('mon/')) return 'monitors';
     if (key.startsWith('file/')) return 'files';
     if (key.startsWith('bible/')) return 'bibles';
     return null;
@@ -172,7 +175,13 @@ function createAppSource(d) {
     for (const [k, v] of Object.entries(lib)) {
       if (LIB_SKIP.has(k) || /[/#]/.test(k)) continue;
       if (DICT.has(k) && v && typeof v === 'object' && !Array.isArray(v)) for (const [id, x] of Object.entries(v)) put(`lib/${k}/${enc(id)}`, x);
-      else if (idArray(v)) { for (const x of v) put(`lib/${k}/${enc(String(x.id))}`, x); put(`lib/${k}#order`, v.map((x) => String(x.id))); }
+      else if (idArray(v)) {
+        for (const x of v) {
+          put(`lib/${k}/${enc(String(x.id))}`, stripPc(k, x));
+          if (PC_FIELDS[k]) put(`mon/${k}/${enc(String(x.id))}`, pickPc(k, x));
+        }
+        put(`lib/${k}#order`, v.map((x) => String(x.id)));
+      }
       else put(`lib/${k}`, v);
     }
     const ls = d.ls || {};
@@ -251,7 +260,7 @@ function createAppSource(d) {
 
   // Применить накопленное и запомнить состояние
   function finish() {
-    const libOps = ops.filter((o) => o.key.startsWith('lib/'));
+    const libOps = ops.filter((o) => /^(lib|mon)\//.test(o.key));
     if (libOps.length) {
       const cur = d.libView() || {};
       const orders = {};
@@ -269,7 +278,11 @@ function createAppSource(d) {
           } else {
             if (!Array.isArray(cur[k])) cur[k] = [];
             const i = cur[k].findIndex((x) => x && String(x.id) === id);
-            if (v === undefined) { if (i >= 0) cur[k].splice(i, 1); } else if (i >= 0) cur[k][i] = v; else cur[k].push(v);
+            if (v === undefined) { if (i >= 0) cur[k].splice(i, 1); } else {
+              // Выходы экранов и сцен — здешние; «Вернуть как было» возвращает и их, если они в отложенном есть (версии до 0.1.46)
+              const x = PC_FIELDS[k] ? { ...keepPc(k, v, i >= 0 ? cur[k][i] : null), ...(d.exactOrder ? pickPc(k, v) : {}) } : v;
+              if (i >= 0) cur[k][i] = x; else cur[k].push(x);
+            }
             touched.add(k);
           }
           continue;
@@ -282,6 +295,13 @@ function createAppSource(d) {
         const pos = new Map(orders[k].map((id, i) => [id, i]));
         if (d.exactOrder) cur[k] = cur[k].filter((x) => pos.has(String(x.id))); // «Вернуть как было»: лишнего, чего тогда не было, нет
         cur[k] = cur[k].map((x, i) => [x, pos.has(String(x.id)) ? pos.get(String(x.id)) : 1e9 + i]).sort((a, b) => a[1] - b[1]).map(([x]) => x);
+      }
+      // Мониторы — после всего: экран мог прийти этим же разом
+      for (const { key, val } of libOps) {
+        const m = /^mon\/(screens|scenes)\/(.+)$/.exec(key);
+        if (!m || !val || !Array.isArray(cur[m[1]])) continue;
+        const x = cur[m[1]].find((y) => y && String(y.id) === dec(m[2]));
+        if (x) Object.assign(x, pickPc(m[1], localize(val)));
       }
       d.saveLib(cur);
       out.lib = libOps.length;

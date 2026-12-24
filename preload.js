@@ -257,6 +257,8 @@ contextBridge.exposeInMainWorld('api', {
   ctlDone: (r) => ipcRenderer.invoke('ctl:done', r),
   ctlModDir: () => ipcRenderer.invoke('ctl:modDir'),
   ctlPlugin: (kind, open) => ipcRenderer.invoke('ctl:plugin', kind, !!open),
+  ctlDevs: () => ipcRenderer.invoke('ctl:devs'), // что установлено: { sd: { app, plugin }, dock, tp, comp }
+  ctlSite: (k) => ipcRenderer.invoke('ctl:site', k), // «Скачать»: 'sd' | 'tp' | 'comp'
   onCtlCall: (cb) => on('ctl:call', cb),
   onCtlWant: (cb) => on('ctl:want', cb), // true — подключено хоть одно устройство по WebSocket: слать состояние
   onCtlInfo: (cb) => on('ctl:info', cb),

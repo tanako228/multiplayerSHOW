@@ -203,7 +203,7 @@ function setup(ipcMain, d) {
     // Своё текущее перед возвратом тоже откладывается (новая папка) — «Вернуть» можно отменить так же
     const src = createAppSource({
       ud: d.ud(), libView: d.libView, saveLib: d.saveLib, ls: ls || {}, readIndex: d.readIndex, writeIndex: d.writeIndex,
-      bibleDir: d.bibleDir(), owner: d.owner, parts: new Set(['library', 'files', 'themes', 'macros', 'screens', 'bibles', 'bibleSet', 'bookmarks', 'settings', 'layout', 'look', 'keys', 'presets', 'ink', 'lists', 'pool']),
+      bibleDir: d.bibleDir(), owner: d.owner, parts: new Set(['library', 'files', 'themes', 'macros', 'screens', 'monitors', 'bibles', 'bibleSet', 'bookmarks', 'settings', 'layout', 'look', 'keys', 'presets', 'ink', 'lists', 'pool']),
       stateFile: path.join(dir, 'source.json'), conflictDir: keptRoot(), exactOrder: true,
     });
     running = (async () => {

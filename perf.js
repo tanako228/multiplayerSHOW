@@ -108,18 +108,55 @@ function decide(g) {
   return { lite, reasons };
 }
 
+/* Нагрузка за последние 10 минут — для графиков: раз в 5 с (замер стоит доли миллисекунды), чаще — пока раздел открыт (perf:info).
+   { t, cpu — программа, all — весь компьютер (оба — % всего процессора), mb — память программы } */
+const KEEP_MS = 10 * 60 * 1000;
+const hist = [];
+let cpuWas = null;
+function allCpu() {
+  let idle = 0, total = 0;
+  for (const c of os.cpus()) { idle += c.times.idle; total += c.times.user + c.times.nice + c.times.sys + c.times.irq + c.times.idle; }
+  const was = cpuWas;
+  cpuWas = { idle, total };
+  if (!was || total <= was.total) return null;
+  return 100 * (1 - (idle - was.idle) / (total - was.total));
+}
+// Один замер на всех: Electron считает «% с прошлого вызова», и два вызова подряд дали бы случайные числа
+let mLast = null, mAt = 0;
+function metricsOf(app) {
+  if (!mLast || Date.now() - mAt > 900) { mLast = app.getAppMetrics(); mAt = Date.now(); note(mLast); }
+  return mLast;
+}
+const mbOf = (m) => ((m.memory && (m.memory.privateBytes || m.memory.workingSetSize)) || 0) / 1024;
+function note(metrics) {
+  const all = allCpu();
+  if (all == null) return; // первый замер — сравнивать не с чем
+  const t = Date.now();
+  const r = (v) => Math.round(v * 10) / 10;
+  hist.push({ t, cpu: r(Math.min(100, metrics.reduce((s, m) => s + ((m.cpu && m.cpu.percentCPUUsage) || 0), 0))), all: r(Math.max(0, Math.min(100, all))), mb: Math.round(metrics.reduce((s, m) => s + mbOf(m), 0)) });
+  while (hist.length && t - hist[0].t > KEEP_MS) hist.shift();
+}
+let watchT = null;
+function watch(app) {
+  if (watchT) return;
+  const go = () => { try { metricsOf(app); } catch { /* закрывается */ } };
+  go();
+  watchT = setInterval(go, 5000);
+  if (watchT.unref) watchT.unref();
+}
+
 // Части программы: сколько памяти и процессора берёт каждая (app.getAppMetrics), окна — по названию
-function parts(app, BrowserWindow) {
+function parts(metrics, BrowserWindow) {
   const names = new Map();
   for (const w of BrowserWindow.getAllWindows()) {
     try { const pid = w.webContents.getOSProcessId(); if (pid) names.set(pid, (names.get(pid) ? names.get(pid) + ', ' : '') + (w.getTitle() || 'окно')); } catch { /* окно закрывается */ }
   }
-  return app.getAppMetrics().map((m) => ({
+  return metrics.map((m) => ({
     pid: m.pid,
     type: m.type, // Browser — главный процесс, Tab — окно, GPU — видеокарта, Utility — сеть/звук
     sub: m.serviceName || '',
     name: names.get(m.pid) || '',
-    mb: Math.round(((m.memory && (m.memory.privateBytes || m.memory.workingSetSize)) || 0) / 1024),
+    mb: Math.round(mbOf(m)),
     cpu: Math.round(((m.cpu && m.cpu.percentCPUUsage) || 0) * 10) / 10,
   })).sort((a, b) => b.mb - a.mb);
 }
@@ -128,12 +165,14 @@ async function info(app, BrowserWindow) {
   const g = await gpu(app);
   const d = decide(g);
   const cpus = os.cpus();
+  const metrics = metricsOf(app);
   return {
     mode: cfg.mode, startedMode: started.mode, lite: d.lite, reasons: d.reasons,
     ram: os.totalmem(), ramFree: os.freemem(),
     cpu: { name: (cpus[0] && cpus[0].model || '').trim(), cores: cpus.length },
     gpu: { ...g, pref: await gpuPref() },
-    parts: parts(app, BrowserWindow),
+    parts: parts(metrics, BrowserWindow),
+    load: hist,
   };
 }
 
@@ -144,4 +183,4 @@ function setMode(mode) {
   return cfg.mode;
 }
 
-module.exports = { early, info, setMode, decide, gpu, isDiscrete, gpuPref, setGpuPref, MODES };
+module.exports = { early, info, watch, note, hist, setMode, decide, gpu, isDiscrete, gpuPref, setGpuPref, MODES };

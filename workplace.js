@@ -47,7 +47,7 @@ const isLocal = (ch) => LOCAL.has(ch) || ch.startsWith('update:') || ch.startsWi
 // окна Проводника на A (их никто не видит), выбор папки репозитория
 const BLOCK = new Set(['profile:do', 'cloud:sync', 'cloud:signin', 'cloud:signout', 'cloud:client', 'cloud:pickDir',
   'repo:restore', 'backup:restore', 'repo:pick', 'repo:open', 'data:open', 'data:wipe', 'file:reveal', 'repo:reveal',
-  'ctl:config', 'ctl:modDir', 'ctl:plugin', 'ctl:deckOpen']); // внешние устройства настраиваются на самом компьютере A
+  'ctl:config', 'ctl:modDir', 'ctl:plugin', 'ctl:deckOpen', 'ctl:devs', 'ctl:site']); // внешние устройства настраиваются на самом компьютере A
 const BLOCK_MSG = 'Недоступно при управлении другим компьютером';
 // ipcMain.on, которые B передаёт на A (остальные — свои: копия настроек, язык, перетаскивание, фокус)
 const FWD_ON = new Set(['ndi:close', 'ndi:ack']);

@@ -138,6 +138,9 @@ function findMiracast() {
 let busy = false;
 async function watch() {
   if (busy) return;
+  // Mac: список окон — уже «запись экрана», macOS спрашивает разрешение. Спрашиваем список, только когда телефон
+  // подключился по AirPlay (Miracast на Mac нет) — иначе запрос выскакивал при каждом запуске. Не убирать
+  if (process.platform === 'darwin' && !air.on) return;
   busy = true;
   try {
     const list = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });

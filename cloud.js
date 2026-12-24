@@ -6,7 +6,7 @@
    Автоматически (галочка, работает после первой отправки или скачивания): при запуске — полная синхронизация (пришло новое → окно обновляется, как при восстановлении),
    во время работы раз в 5 минут и при закрытии / смене профиля — «только отправить» (окно не трогается).
    Пришедшие библиотеки и файлы пишет главный процесс; настройки и записи localStorage — это окно, потом перезагрузка.
-   Части — те же, что у репозитория (REPO_NAMES, tools.js); по умолчанию без экранов, раскладки, папок медиапула и
+   Части — те же, что у репозитория (REPO_NAMES, tools.js); по умолчанию без экранов, мониторов, раскладки, папок медиапула и
    «Настроек программы»: у каждого компьютера свои мониторы, звук и папки. */
 
 const CLOUD_DEF_PARTS = ['library', 'files', 'themes', 'macros', 'bibles', 'bibleSet', 'bookmarks', 'keys', 'presets', 'ink', 'lists'];
@@ -272,7 +272,7 @@ $('clUndo').addEventListener('click', async () => {
 });
 $('clAuto').addEventListener('change', () => { cloud().auto = $('clAuto').checked; saveSettings(); });
 $('clConflicts').addEventListener('click', () => window.api.cloudConflicts());
-$('partsAll').addEventListener('click', () => { cloud().parts = REPO_ALL.slice(); repo().parts = REPO_ALL.slice(); saveSettings(); dataPartsPaint(); });
+$('partsAll').addEventListener('click', () => { cloud().parts = REPO_ALL.filter((x) => x !== 'monitors' || cloud().parts.includes(x)); repo().parts = REPO_ALL.slice(); saveSettings(); dataPartsPaint(); });
 $('partsDefault').addEventListener('click', () => { cloud().parts = CLOUD_DEF_PARTS.slice(); repo().parts = REPO_ALL.slice(); saveSettings(); dataPartsPaint(); });
 $('clDevSave').addEventListener('click', async () => {
   const r = await window.api.cloudClient({ cfg: cloud(), clientId: $('clDevId').value, clientSecret: $('clDevSecret').value });

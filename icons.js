@@ -181,9 +181,12 @@ const Icons = (() => {
     };
     // по часовой: верх-право, низ-право, низ-лево, верх-лево
     const p = [...arc(w - R, R, 1, -1, true), ...arc(w - R, h - R, 1, 1, false), ...arc(R, h - R, -1, 1, true), ...arc(R, R, -1, -1, false)];
-    return 'M' + p.join('L') + 'Z';
+    // верхняя часть (блик): тот же контур до высоты 9.2, снизу — дуга. Готовым путём, а не обрезкой (clipPath):
+    // обрезка у каждого из полусотни значков стоила видеокарте отдельной маски
+    const top = [...arc(R, R, -1, -1, false), ...arc(w - R, R, 1, -1, true)].filter((q) => +q.split(' ')[1] <= 9.2);
+    return { d: 'M' + p.join('L') + 'Z', top: 'M0 9.2L' + top.join('L') + 'L24 9.2C18 11 6 11 0 9.2Z' };
   }
-  const SQ = sqPath(24, 24, 9.6);
+  const { d: SQ, top: SQ_TOP } = sqPath(24, 24, 9.6);
   let seq = 0;
   // Готовая разметка SVG; у каждого экземпляра свой id градиента (иначе скрытая кнопка «гасит» остальные)
   function svg(name) {
@@ -195,12 +198,13 @@ const Icons = (() => {
     const id = 'mpi' + ++seq;
     // Две плитки: обычная (rx) и плавная (суперэллипс); какая видна — решает класс ui-sq у <html> (index.html).
     // Без этих стилей (другие окна, планшет) видна обычная: у плавной display="none"
-    return `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`
-      + `<clipPath id="${id}c"><path d="${SQ}"/></clipPath></defs>`
+    return `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>`
+      // тень под плиткой — нарисованная подложка (видна в index.html), а не filter: drop-shadow на каждом значке
+      + '<rect class="mpi-sh" display="none" x=".2" y="1.5" width="23.6" height="23.6" rx="7" fill="#000" opacity=".28"/>'
       + `<g class="mpi-r"><rect width="24" height="24" rx="6" fill="url(#${id})"/><path d="M6 0h12a6 6 0 0 1 6 6v3.2C18 11 6 11 0 9.2V6a6 6 0 0 1 6-6z" fill="#fff" opacity=".16"/>`
       + `<rect x=".5" y=".5" width="23" height="23" rx="5.5" fill="none" stroke="#000" stroke-opacity=".18"/></g>`
-      + `<g class="mpi-s" display="none" clip-path="url(#${id}c)"><path d="${SQ}" fill="url(#${id})"/><path d="M0 0h24v9.2C18 11 6 11 0 9.2z" fill="#fff" opacity=".16"/>`
-      + `<path d="${SQ}" fill="none" stroke="#000" stroke-opacity=".18" stroke-width="2"/></g>`
+      + `<g class="mpi-s" display="none"><path d="${SQ}" fill="url(#${id})"/><path d="${SQ_TOP}" fill="#fff" opacity=".16"/>`
+      + `<path d="${SQ}" transform="translate(.5 .5) scale(.9583)" fill="none" stroke="#000" stroke-opacity=".18"/></g>`
       + glyph.replace(/\{d\}/g, b) + '</svg>';
   }
   function el(name) {

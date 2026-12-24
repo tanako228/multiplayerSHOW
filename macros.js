@@ -2299,7 +2299,7 @@ function mcItemPicker(key, pr, value, onChange) {
   grp('Плейлисты', lib.playlists, 'pl');
   if (st.from && !findView(keyView(st.from))) st.from = '';
   from.value = st.from;
-  const q = Object.assign(document.createElement('input'), { type: 'search', value: st.q, placeholder: 'Поиск: название или слова из текста…' });
+  const q = Object.assign(document.createElement('input'), { type: 'text', value: st.q, placeholder: 'Поиск: название или слова из текста…' });
   const list = Object.assign(document.createElement('select'), { size: 8, className: 'mc-ilist' });
   const info = Object.assign(document.createElement('small'), { className: 'mc-iinfo' });
   const fill = () => {
@@ -2588,6 +2588,7 @@ function mcRenderQuick() {
   }));
   if (!list.length) box.append(Object.assign(document.createElement('div'), { className: 'mcq-empty', textContent: lib.macros && lib.macros.length ? 'Все макросы убраны из быстрых — включите галочку «В быстрых макросах» в свойствах макроса.' : 'Макросов пока нет — создайте во вкладке «Макросы» (Ctrl+5).' }));
   mcPaintStatus();
+  asMcFit(); // не выше заданного числа рядов (aside.js)
 }
 function mcQuickView(v) { settings.mcQuickView = v; saveSettings(); mcRenderQuick(); }
 $('mcqGrid').addEventListener('click', () => mcQuickView('grid'));

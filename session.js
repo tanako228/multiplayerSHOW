@@ -1,4 +1,4 @@
-/* Память о работе (settings.startMode, раздел «Показ и звук → Запуск программы»).
+/* Память о работе (settings.startMode, раздел «Общие → При запуске»).
    'last' (по умолчанию) — программа открывается там, где закрыли: раздел, плейлист/библиотека слева, что в ленте,
    глава Библии, окна (закладки, медиапул, «Библия по голосу», сценический экран).
    'clean' — пустое рабочее поле: ничего не выбрано, окна закрыты; Ctrl+Shift+T возвращает последнюю работу.
@@ -48,7 +48,7 @@ function sessWindows(w) {
   w = w || {};
   if (!!settings.bmOpen !== !!w.bm && (bible || !w.bm)) setDockOpen(!!w.bm);
   if (!!settings.poolOpen !== !!w.pool && typeof togglePool === 'function') togglePool();
-  if (typeof vcShown === 'function') { const on = vcShown(); if (w.vc && !on) vcOpen(); else if (!w.vc && on) vcClose(); }
+  if (typeof vcShown === 'function' && !vcDocked()) { const on = vcShown(); if (w.vc && !on) vcOpen(); else if (!w.vc && on) vcClose(); }
   if (typeof stPop !== 'undefined') { if (w.stage && !stPop) stPanelOpen(); else if (!w.stage && stPop) stPanelClose(); }
 }
 

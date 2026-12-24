@@ -21,6 +21,7 @@ const zlib = require('zlib');
 const { execFile } = require('child_process');
 const http = require('http');
 const os = require('os');
+const { PC_FIELDS, PC_SET, stripPc, pickPc, keepPc } = require('./sync/pcpart.js');
 const { pathToFileURL, fileURLToPath } = require('url');
 
 const EXT = {
@@ -1115,7 +1116,7 @@ function saverTick() {
    (там вывода не бывает никогда — п. 3).
    1) Win+D / «Свернуть всё» сворачивает программу, но не показ: окна вывода без кнопки «свернуть» и поверх всех окон;
       если Windows всё же свернула — тут же возвращаем, не забирая фокус у окна программы. Всегда, без настройки.
-   2) Курсор не уходит на экраны показа (Настройки → Показ и звук, guardCursor): ClipCursor — рамка вокруг остальных
+   2) Курсор не уходит на экраны показа (Настройки → Общие, guardCursor): ClipCursor — рамка вокруг остальных
       мониторов. Windows сама иногда снимает рамку (Alt+Tab, UAC) — ставим заново раз в 250 мс. Курсор оказался на экране
       показа (включили «Зал», когда он был там) — переносим в центр монитора программы. Мониторы стоят так, что рамка
       задела бы экран показа, — рамки нет, курсор проверяется 60 раз в секунду и возвращается назад.
@@ -1589,7 +1590,7 @@ app.whenReady().then(() => {
   ipcMain.handle('saver:set', (_e, cfg) => saverSet(cfg));
   ipcMain.handle('saver:test', () => saverShow(true));
   // «Настроить…» у заставки Windows — её собственное окно настроек (текст, папка с фото и т. п.)
-  // Защита экранов показа (Настройки → Показ и звук): не пускать курсор на мониторы вывода
+  // Защита экранов показа (Настройки → Общие): не пускать курсор на мониторы вывода
   ipcMain.handle('guard:set', (_e, cfg) => { guardCfg = { cursor: !(cfg && cfg.cursor === false) }; guardSync(); });
   app.on('will-quit', guardFree);
 
@@ -1800,6 +1801,7 @@ app.whenReady().then(() => {
   app.on('will-quit', sysvol.stop);
   // Производительность: железо, какая видеокарта рисует, память и процессор по частям программы; режим
   ipcMain.handle('perf:info', () => perf.info(app, BrowserWindow));
+  perf.watch(app); // графики нагрузки за последние 10 минут
   ipcMain.handle('perf:mode', (_e, m) => perf.setMode(m));
   ipcMain.handle('perf:restart', () => { app.relaunch(); app.quit(); });
   ipcMain.handle('perf:gpuHigh', () => perf.setGpuPref()); // «Исправить» в уведомлении о видеокарте
@@ -1961,11 +1963,12 @@ app.whenReady().then(() => {
     { id: 'themes', lib: ['themes', 'themesLive', 'themeFor', 'tplFor', 'extThemes'] },
     { id: 'macros', lib: ['macros', 'fileMacros'] },
     { id: 'screens', lib: ['screens', 'scenes', 'scenePresets', 'scenesLive', 'timers', 'scBlocks', 'stMics', 'stEnd'], ls: ['cp.sceneEditor'] },
+    { id: 'monitors', lib: ['pcOut'], set: PC_SET }, // выходы экранов и монитор зала — свои у каждого компьютера (sync/pcpart.js)
     { id: 'bibles' },
     { id: 'bibleSet', lib: ['verseSplits'], set: ['bibleId', 'bSlots', 'vSplit', 'vMinFont', 'vMaxChars', 'vMaxParts', 'trShort', 'showTr', 'refShort', 'textFont', 'textScale', 'textColor', 'textBg'] },
     { id: 'bookmarks', ls: ['cp.bookmarks'] },
     { id: 'settings' },
-    { id: 'layout', set: ['sizes', 'asideOrder', 'prevH', 'prevScreen', 'bmOpen', 'bmDock', 'bmSizeV', 'bmSizeH', 'lyFold', 'tmFold', 'sideFold', 'contentFold', 'airSide', 'airCont', 'poolOpen', 'poolH', 'poolSrc', 'scaleBible', 'scaleScreen'], ls: ['cp.themeEditor', 'cp.zoomPts', 'cp.animPts', 'cp.session'] },
+    { id: 'layout', set: ['sizes', 'asideOrder', 'asideMode', 'asideOne', 'asideHide', 'asidePin', 'mcRowsG', 'mcRowsL', 'mcQuickView', 'vcDock', 'prevH', 'prevScreen', 'bmOpen', 'bmDock', 'bmSizeV', 'bmSizeH', 'lyFold', 'tmFold', 'sideFold', 'contentFold', 'airSide', 'airCont', 'poolOpen', 'poolH', 'poolSrc', 'scaleBible', 'scaleScreen'], ls: ['cp.themeEditor', 'cp.zoomPts', 'cp.animPts', 'cp.session'] },
     { id: 'look', set: ['uiTheme', 'uiColors', 'uiGlow', 'uiGlass', 'uiRadius', 'uiAlpha', 'uiFont', 'uiCaps', 'uiCorner'], ls: ['cp.look'] },
     { id: 'keys', set: ['keys'] },
     { id: 'presets', ls: ['cp.presets'] },
@@ -1975,6 +1978,8 @@ app.whenReady().then(() => {
   ];
   const REPO_NO_SET = ['repo', 'backupParts']; // настройка самого репозитория — в него не пишется
   const repoFile = (dir) => path.join(dir, 'repo.json');
+  // Что есть в копии. До 0.1.46 мониторы лежали внутри экранов и настроек — отдельной строкой показываем и их
+  const repoParts = (m) => { const p = m.parts || []; return p.includes('monitors') || !(p.includes('screens') || p.includes('settings')) ? p : [...p, 'monitors']; };
   const ud = () => app.getPath('userData');
 
   // Чья это часть: ключ library.json ('lib'), настройки ('set') или записи localStorage ('ls')
@@ -1987,7 +1992,12 @@ app.whenReady().then(() => {
   // Разложить данные по частям
   function repoSplit(libAll, ls) {
     const out = Object.fromEntries(REPO_PARTS.map((p) => [p.id, { lib: {}, set: {}, ls: {} }]));
-    for (const [k, v] of Object.entries(libAll || {})) out[repoOwner('lib', k)].lib[k] = v;
+    for (const [k, v] of Object.entries(libAll || {})) {
+      if (!PC_FIELDS[k] || !Array.isArray(v)) { out[repoOwner('lib', k)].lib[k] = v; continue; }
+      out.screens.lib[k] = v.map((x) => stripPc(k, x));
+      const po = out.monitors.lib.pcOut = out.monitors.lib.pcOut || {};
+      for (const x of v) if (x && x.id != null) po[k + '/' + x.id] = pickPc(k, x);
+    }
     for (const [k, v] of Object.entries(setsOf(ls))) if (!REPO_NO_SET.includes(k)) out[repoOwner('set', k)].set[k] = v;
     for (const [k, v] of Object.entries(ls)) if (k !== 'cp.settings') out[repoOwner('ls', k)].ls[k] = lsParse(v);
     return out;
@@ -2108,7 +2118,7 @@ app.whenReady().then(() => {
       }
     }
 
-    const man = { app: 'church-presenter', kind: 'repo', version: 1, name: APP_NAME, date: old.date || Date.now(), parts, files: [...files.values()] };
+    const man = { app: 'church-presenter', kind: 'repo', version: 1, name: APP_NAME, pc: os.hostname(), date: old.date || Date.now(), parts, files: [...files.values()] };
     const same = JSON.stringify({ ...man, date: 0 }) === JSON.stringify({ ...old, date: 0 });
     if (changed || !same) {
       man.date = Date.now();
@@ -2137,13 +2147,13 @@ app.whenReady().then(() => {
     if (res.canceled || !res.filePaths[0]) return null;
     let dir = res.filePaths[0];
     const m = readJson(repoFile(dir), null);
-    if (m && m.kind === 'repo') return { dir, existing: { date: m.date, parts: m.parts || [] } };
+    if (m && m.kind === 'repo') return { dir, existing: { date: m.date, parts: repoParts(m), samePc: m.pc === os.hostname() } };
     let empty = true;
     try { empty = !fs.readdirSync(dir).length; } catch { /* нет доступа — пусть пишет туда */ }
     if (!empty) {
       dir = path.join(dir, `${APP_NAME} — репозиторий`);
       const m2 = readJson(repoFile(dir), null);
-      if (m2 && m2.kind === 'repo') return { dir, existing: { date: m2.date, parts: m2.parts || [] } };
+      if (m2 && m2.kind === 'repo') return { dir, existing: { date: m2.date, parts: repoParts(m2), samePc: m2.pc === os.hostname() } };
       fs.mkdirSync(dir, { recursive: true });
     }
     return { dir };
@@ -2175,7 +2185,7 @@ app.whenReady().then(() => {
     if (res.canceled || !res.filePaths[0]) return null;
     for (const dir of [res.filePaths[0], path.join(res.filePaths[0], `${APP_NAME} — репозиторий`)]) {
       const m = readJson(repoFile(dir), null);
-      if (m && /^(church-presenter|mp-show)$/.test(m.app) && m.kind === 'repo') return { ok: true, kind: 'repo', dir, date: m.date, parts: m.parts || [] };
+      if (m && /^(church-presenter|mp-show)$/.test(m.app) && m.kind === 'repo') return { ok: true, kind: 'repo', dir, date: m.date, parts: repoParts(m), samePc: m.pc === os.hostname() };
     }
     const dir = res.filePaths[0];
     const b = readJson(path.join(dir, 'manifest.json'), null);
@@ -2201,7 +2211,7 @@ app.whenReady().then(() => {
   ipcMain.handle('repo:restore', async (_e, { dir, parts, mode, ls: curLs }) => {
     const m = readJson(repoFile(dir), null);
     if (!m || m.kind !== 'repo') return { ok: false };
-    const has = (p) => parts.includes(p) && (m.parts || []).includes(p);
+    const has = (p) => parts.includes(p) && repoParts(m).includes(p);
     const replace = mode === 'replace';
     curLs = curLs || {};
     let aside = '';
@@ -2249,22 +2259,42 @@ app.whenReady().then(() => {
     const dropSet = [];
     const dropLs = [];
     for (const id of parts) {
-      if (!has(id)) continue;
+      if (!has(id) || id === 'monitors') continue; // мониторы — ниже, после экранов
       const d = rewrite(readJson(path.join(dir, 'data', id + '.json'), null), map);
       if (!d) continue;
       const dl = d.lib || {};
-      const ds = d.set || {};
+      // Монитор зала в копиях до 0.1.46 лежит среди «Настроек программы» — оттуда не берём
+      const ds = Object.fromEntries(Object.entries(d.set || {}).filter(([k]) => repoOwner('set', k) !== 'monitors'));
       const dls = d.ls || {};
       if (replace) {
         for (const k of Object.keys(cur)) if (repoOwner('lib', k) === id && !(k in dl)) delete cur[k];
         for (const k of Object.keys(curSet)) if (repoOwner('set', k) === id && !(k in ds) && !REPO_NO_SET.includes(k)) dropSet.push(k);
         for (const k of Object.keys(curLs)) if (k !== 'cp.settings' && k !== 'cp.repoLast' && repoOwner('ls', k) === id && !(k in dls)) dropLs.push(k);
       }
-      for (const [k, v] of Object.entries(dl)) cur[k] = replace ? v : mergeVal(cur[k], v);
+      for (const [k, v] of Object.entries(dl)) {
+        // Выходы экранов и сцен остаются здешние: из копии — только их вид
+        const was = PC_FIELDS[k] && Array.isArray(v) ? new Map((Array.isArray(cur[k]) ? cur[k] : []).map((x) => [x.id, x])) : null;
+        const nv = was ? v.map((x) => keepPc(k, x, was.get(x.id))) : v;
+        cur[k] = replace ? nv : mergeVal(cur[k], nv);
+      }
       // Темы из репозитория — сразу применённые, если в репозитории нет их черновика
       if (id === 'themes' && cur.themesLive) for (const t of dl.themes || []) if (!(dl.themesLive || {})[t.id]) delete cur.themesLive[t.id];
       for (const [k, v] of Object.entries(ds)) set[k] = replace ? v : mergeVal(curSet[k], v);
       for (const [k, v] of Object.entries(dls)) ls[k] = lsText(replace || !(k in curLs) ? v : mergeVal(lsParse(curLs[k]), v));
+    }
+    // «Мониторы этого компьютера»: свой файл, а в копиях до 0.1.46 — внутри экранов и настроек
+    if (has('monitors')) {
+      const part = (id) => readJson(path.join(dir, 'data', id + '.json'), null) || {};
+      let po = (part('monitors').lib || {}).pcOut;
+      let ds = part('monitors').set;
+      if (!(m.parts || []).includes('monitors')) {
+        const old = part('screens').lib || {};
+        po = {};
+        for (const k of Object.keys(PC_FIELDS)) for (const x of Array.isArray(old[k]) ? old[k] : []) po[k + '/' + x.id] = pickPc(k, x);
+        ds = part('settings').set;
+      }
+      for (const k of Object.keys(PC_FIELDS)) for (const x of Array.isArray(cur[k]) ? cur[k] : []) Object.assign(x, pickPc(k, (po || {})[k + '/' + x.id]));
+      for (const k of PC_SET) if (ds && k in ds) set[k] = ds[k];
     }
     profiles.save(cur); // общее — в общее хранилище, своё — в файл профиля
 
@@ -4104,6 +4134,27 @@ ipcMain.handle('ctl:plugin', async (_e, kind, open) => {
   const err = await shell.openPath(full); // нет программы Stream Deck / Touch Portal — Windows не знает, чем открыть
   return err ? { err } : { ok: true };
 });
+// Что из программ устройств и наших плагинов уже стоит на этом компьютере — галочки в «Внешних устройствах» (ctlapi.js: devPaint)
+ipcMain.handle('ctl:devs', () => {
+  const has = (...p) => { try { return fs.existsSync(path.join(...p)); } catch { return false; } };
+  const roam = app.getPath('appData'), home = app.getPath('home'), mac = process.platform === 'darwin';
+  const pf = process.env.ProgramFiles || 'C:\\Program Files', local = process.env.LOCALAPPDATA || roam;
+  const SD = 'com.multiplayershow.streamdeck.sdPlugin';
+  return mac ? {
+    sd: { app: has('/Applications/Elgato Stream Deck.app') || has('/Applications/Stream Deck.app'), plugin: has(roam, 'com.elgato.StreamDeck', 'Plugins', SD) },
+    dock: { app: has(DOCK_DIR()), plugin: has(DOCK_DIR(), 'plugins', SD) },
+    tp: { app: has('/Applications/TouchPortal.app'), plugin: has(home, 'Documents', 'TouchPortal', 'plugins', 'multiplayershow') },
+    comp: { app: has('/Applications/Companion.app') },
+  } : {
+    sd: { app: has(pf, 'Elgato', 'StreamDeck', 'StreamDeck.exe'), plugin: has(roam, 'Elgato', 'StreamDeck', 'Plugins', SD) },
+    dock: { app: has(DOCK_DIR()), plugin: has(DOCK_DIR(), 'plugins', SD) },
+    tp: { app: has(roam, 'TouchPortal'), plugin: has(roam, 'TouchPortal', 'plugins', 'multiplayershow') },
+    comp: { app: has(pf, 'Companion', 'Companion.exe') || has(local, 'Programs', 'companion', 'Companion.exe') || has(roam, 'companion') },
+  };
+});
+// Кнопка «Скачать»: только эти адреса
+const CTL_SITES = { sd: 'https://www.elgato.com/downloads', tp: 'https://www.touch-portal.com', comp: 'https://bitfocus.io/companion' };
+ipcMain.handle('ctl:site', (_e, k) => { if (Object.hasOwn(CTL_SITES, k)) shell.openExternal(CTL_SITES[k]); });
 // Брандмауэр Windows: без правила телефон не достучится (особенно в «общественной» сети Wi-Fi).
 // Правило по портам пульта (8090–8110) и порту HTTPS группы (teamsrv.js, обычно 443), для любых сетей;
 // ставит его сам владелец кнопкой — Windows спрашивает разрешение (UAC). team — в правиле есть порт группы

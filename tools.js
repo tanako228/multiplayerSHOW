@@ -1715,7 +1715,7 @@ function poolSelSet(paths) {
 const poolSelPaths = () => poolTiles().map((t) => t.dataset.path).filter((p) => poolSel.has(p));
 const poolSelFiles = () => { const ps = new Set(poolSelPaths()); return poolData.files.filter((f) => ps.has(f.path)); };
 
-// Как показывать файлы из медиапула (Настройки → Показ и звук); пусто — как общий «Размер картинки»
+// Как показывать файлы из медиапула (Настройки → Общие); пусто — как общий «Размер картинки»
 const poolFitValue = () => settings.poolFit || settings.fit;
 
 // Если среди добавленных файлов есть тот, что перетащили из медиапула, — запомнить ему способ вписывания
@@ -2511,8 +2511,10 @@ function applyUiFx(p) {
   const root = html.style;
   const r = Number.isFinite(+settings.uiRadius) ? +settings.uiRadius : 6;
   const sq = uiSmooth();
-  html.classList.toggle('ui-sq', sq); // index.html: @scope (html.ui-sq) — corner-shape: superellipse; icons.js — плитки значков
-  root.setProperty('--rk', String((r / 6) * (sq ? SQ_K : 1))); // все углы в index.html — calc(Npx * var(--rk))
+  html.classList.toggle('ui-sq', sq); // index.html: :where(html.ui-sq) — corner-shape у крупных поверхностей; icons.js — плитки значков
+  root.setProperty('--rk', String(r / 6)); // все углы в index.html — calc(Npx * var(--rk))
+  root.setProperty('--rk0', String(r / 6)); // обычный радиус — для содержимого крупных поверхностей
+  root.setProperty('--rk-sq', String((r / 6) * SQ_K)); // и увеличенный — для них самих
   const k = Math.max(0, Math.min(100, +settings.uiGlow || 0)) / 100;
   html.classList.toggle('ui-glow', k > 0);
   root.setProperty('--glow', k > 0 ? `0 0 ${Math.round(4 + 16 * k)}px color-mix(in srgb, var(--live) ${Math.round(35 + 50 * k)}%, transparent)` : '0 0 0 transparent');
@@ -2532,6 +2534,8 @@ function applyUiFx(p) {
   root.setProperty('--blur', (lite ? 0 : uiBlurPx()) + 'px');
   html.dataset.uiFont = UI_FONTS.some(([id]) => id === settings.uiFont) ? settings.uiFont : '';
   html.dataset.uiDeco = uiTheme().deco || ''; // особое оформление темы (свечение, «таблетки»)
+  // Таблицы стилей тем (index.html, <style data-deco-css>): действует только таблица выбранной
+  for (const el of document.querySelectorAll('style[data-deco-css]')) { const m = el.dataset.decoCss === html.dataset.uiDeco ? 'all' : 'not all'; if (el.media !== m) el.media = m; }
   html.classList.toggle('ui-caps', !!settings.uiCaps);
   const ctl = ['aura', 'amber', 'sunset', 'azure', 'spectral', 'coral', 'flare'].includes(html.dataset.uiDeco); // темы со своими ползунками, переключателями и крутилками
   html.classList.toggle('ui-ctl', ctl);
@@ -2763,19 +2767,22 @@ function applyLookPreset(p) {
 }
 
 function renderUiColors() {
-  // Готовые темы и пресеты с оформлением — карточками с маленьким образцом окна
-  const cards = $('uiThemes');
+  // Карточки с маленьким образцом окна: готовые темы (#uiThemes) и свои — темы и пресеты с оформлением (#uiThemesMine)
   const cur = uiLookCur();
   const hide = new Set(uiUser.hide);
   const all = uiThemesAll();
   const tip = ' · правый щелчок — изменить, удалить';
-  cards.replaceChildren(
-    ...all.filter((t) => !hide.has(t.id)).map((t) => {
-      const b = uiThemeCard(t.name, t.c, t.deco, !cur.preset && t.id === cur.theme.id, () => setUiTheme(t.id),
-        `Тема программы «${t.name}»${tip}`, t.mine ? 'своя' : t.edited ? 'изменена' : '');
-      b.addEventListener('contextmenu', (e) => { e.preventDefault(); uiThemeMenu(e, t, null); });
-      return b;
-    }),
+  const card = (t) => {
+    const b = uiThemeCard(t.name, t.c, t.deco, !cur.preset && t.id === cur.theme.id, () => setUiTheme(t.id),
+      `Тема программы «${t.name}»${tip}`, t.edited ? 'изменена' : '');
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); uiThemeMenu(e, t, null); });
+    return b;
+  };
+  const shown = all.filter((t) => !hide.has(t.id));
+  $('uiThemes').replaceChildren(...shown.filter((t) => !t.mine).map(card));
+  const add = Object.assign(document.createElement('button'), { type: 'button', className: 'ui-theme ui-th-new', textContent: '＋ Новая тема', title: 'Сохранить текущий вид отдельной своей темой' });
+  add.addEventListener('click', uiThemeAdd);
+  $('uiThemesMine').replaceChildren(...shown.filter((t) => t.mine).map(card),
     ...lookPresets().filter((p) => !hide.has('p:' + p.id)).map((p) => {
       const t = all.find((x) => x.id === p.settings.uiTheme) || all[0];
       const c = UI_COLORS.map(([v], i) => (p.settings.uiColors || {})[v] || t.c[i]);
@@ -2783,10 +2790,10 @@ function renderUiColors() {
         `Пресет «${p.name}»: включить только его оформление (остальные настройки не меняются)${tip}`, 'пресет');
       b.addEventListener('contextmenu', (e) => { e.preventDefault(); uiThemeMenu(e, t, p); });
       return b;
-    }),
-  );
+    }), add);
   const n = uiUser.hide.length;
   $('uiThemeSave').textContent = `Сохранить в «${cur.preset ? cur.preset.name : cur.theme.name}»`;
+  $('uiThemeDel').textContent = `Удалить «${cur.preset ? cur.preset.name : cur.theme.name}»`;
   $('uiThemeRestore').hidden = !n;
   $('uiThemeRestore').textContent = `Вернуть удалённые (${n})`;
   renderUiAccents();
@@ -2929,7 +2936,7 @@ function uiThemeMenu(e, t, p) {
   showMenu(e, items);
 }
 $('uiThemeSave').addEventListener('click', () => { const cur = uiLookCur(); uiThemeSaveTo(cur.theme, cur.preset); });
-$('uiThemeNew').addEventListener('click', async () => {
+async function uiThemeAdd() {
   const cur = uiLookCur();
   const name = await askName('Название новой темы', (cur.preset ? cur.preset.name : cur.theme.name) + ' — моя');
   if (!name) return;
@@ -2938,7 +2945,8 @@ $('uiThemeNew').addEventListener('click', async () => {
   saveUiUser();
   uiUseLook(t, null);
   flashStatus(`Новая тема «${name}» сохранена`);
-});
+}
+$('uiThemeNew').addEventListener('click', uiThemeAdd);
 $('uiThemeDel').addEventListener('click', () => { const cur = uiLookCur(); uiThemeDelete(cur.theme, cur.preset); });
 $('uiThemeRestore').addEventListener('click', () => {
   const n = uiUser.hide.length;
@@ -2964,7 +2972,7 @@ if (!settings.uiTheme) {
 /* ===== Пресеты настроек: сохранить, включить, перенести файлом ===== */
 
 // Эти настройки привязаны к компьютеру — в пресет не попадают
-const PRESET_SKIP = ['audioSink', 'poolCur', 'bibleId', 'repo', 'backupParts'];
+const PRESET_SKIP = ['audioSink', 'poolCur', 'bibleId', 'repo', 'backupParts', 'cloud', 'outDisplay', 'outDisplayKey', 'outAutoOn', 'res', 'resW', 'resH', 'outFit'];
 
 let presets = [];
 try { presets = JSON.parse(localStorage.getItem('cp.presets') || '[]'); } catch { presets = []; }
@@ -3070,11 +3078,12 @@ const REPO_NAMES = [
   ['files', 'Медиафайлы и шрифты', 'фото, видео, музыка, слайды PowerPoint — может быть много'],
   ['themes', 'Темы слайдов', 'темы и шаблоны для песен, Библии, картинок'],
   ['macros', 'Макросы', ''],
-  ['screens', 'Экраны, сцены, таймеры', 'выходы, макеты, пресеты сцен'],
+  ['screens', 'Экраны, сцены, таймеры', 'вид экранов и сцен, макеты, пресеты сцен'],
+  ['monitors', 'Мониторы этого компьютера', 'какой экран и сцена на какой монитор, окно или NDI идёт, монитор зала и его разрешение; у каждого компьютера свои'],
   ['bibles', 'Переводы Библии', ''],
   ['bibleSet', 'Настройки Библии', 'переводы на экране, деление стихов'],
   ['bookmarks', 'Закладки Библии', ''],
-  ['settings', 'Настройки программы', 'экран и вывод, показ, звук, музыка'],
+  ['settings', 'Настройки программы', 'показ, звук, музыка'],
   ['layout', 'Расположение панелей', 'ширины, порядок блоков, свёрнутое'],
   ['look', 'Оформление программы', 'тема и цвета'],
   ['keys', 'Горячие клавиши', ''],
@@ -3095,6 +3104,11 @@ const REPO_ALL = REPO_NAMES.map(([id]) => id);
 // settings.repo = { dir, parts, auto, hold } — hold: в выбранной папке уже есть данные, пишем только после решения владельца
 if (!settings.repo || typeof settings.repo !== 'object') settings.repo = { dir: '', parts: REPO_ALL.slice(), auto: true, hold: false };
 if (!Array.isArray(settings.repo.parts)) settings.repo.parts = REPO_ALL.slice();
+// «Мониторы» раньше лежали внутри «Экранов» — в резервную копию они идут и дальше (в облако — только по галочке)
+if (!settings.repo.mon) {
+  settings.repo.mon = 1;
+  if (settings.repo.parts.includes('screens')) settings.repo.parts = REPO_ALL.filter((x) => x === 'monitors' || settings.repo.parts.includes(x));
+}
 const repo = () => settings.repo;
 let repoLast = null; // { date, files } — последнее сохранение (не в настройках, чтобы не зацикливать запись)
 try { repoLast = JSON.parse(localStorage.getItem('cp.repoLast') || 'null'); } catch { repoLast = null; }
@@ -3220,7 +3234,7 @@ $('repoPick').addEventListener('click', async () => {
   r.hold = !!res.existing;
   saveSettings();
   renderRepoState();
-  if (res.existing) { openRestore({ ok: true, kind: 'repo', dir: res.dir, date: res.existing.date, parts: res.existing.parts }); return; }
+  if (res.existing) { openRestore({ ok: true, kind: 'repo', dir: res.dir, date: res.existing.date, parts: res.existing.parts, samePc: res.existing.samePc }); return; }
   const done = await repoSyncNow(true);
   if (done && done.ok) flashStatus('Резервная копия подключена — данные сохранены в папку');
 });
@@ -3282,7 +3296,8 @@ function openRestore(res) {
   restoreSrc = { kind: res.kind, dir: res.dir };
   const table = res.kind === 'repo' ? REPO_NAMES : OLD_PARTS;
   $('restoreInfo').textContent = (res.kind === 'repo' ? 'Резервная копия' : 'Старая резервная копия') + ` от ${new Date(res.date).toLocaleString(I18n.loc)} (${res.dir}). Что в ней есть:`;
-  partBoxes($('restoreParts'), table, res.parts, res.parts);
+  // Мониторы — сразу отмечены, только если копию писал этот же компьютер
+  partBoxes($('restoreParts'), table, res.parts, res.kind === 'repo' && !res.samePc ? res.parts.filter((x) => x !== 'monitors') : res.parts);
   $('restoreReplace').hidden = res.kind !== 'repo'; // старые копии — только как раньше
   $('restoreGo').textContent = res.kind === 'repo' ? 'Добавить в программу' : 'Восстановить выбранное';
   $('restoreBox').hidden = false;

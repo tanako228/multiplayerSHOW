@@ -33,6 +33,8 @@ const DEFAULTS = {
   prevScreen: '', // какой экран в окне предпросмотра ('' — программа)
   prevH: 0, // высота поля «Предпросмотра», px (0 — по пропорции экрана); картинка в поле — целиком, по центру
   asideOrder: null, // порядок блоков под предпросмотром: ['layers', 'music', 'macros', 'timers']
+  // Рабочая область под предпросмотром (aside.js): несколько разделов или один, что убрано в значок (null — ещё не решено), предпросмотр на месте, рядов макросов
+  asideMode: 'all', asideOne: 'layers', asideHide: null, asidePin: true, mcRowsG: 3, mcRowsL: 6,
   tmFold: false, // блок «Таймеры» свёрнут
   startMode: 'last', // при запуске: 'last' — последняя работа, 'clean' — пустое рабочее поле, Ctrl+Shift+T вернёт (session.js)
   outAutoOn: false, // при запуске: вывод на монитор и экраны/сцены — как были (выключено — всё выключено)
@@ -414,10 +416,14 @@ function layoutPreview() {
   const S = prevShownSize();
   // Поле своей высоты (потянули за полоску снизу) — экран в настоящей пропорции вписан и стоит по центру.
   // Без своей высоты поле — в пропорции того, что показано (выбранная сцена может быть не 16:9), без зазоров
-  const free = settings.prevH > 0;
+  // Предпросмотр закреплён (aside.js) — не выше, чем позволяют разделы под ним
+  const cap = typeof asPrevCap === 'function' ? asPrevCap() : Infinity;
+  const capped = (settings.prevH > 0 ? settings.prevH : prevWrap.clientWidth * S.H / S.W) > cap;
+  const free = settings.prevH > 0 || capped;
+  prevWrap._ar = `${S.W} / ${S.H}`;
   prevWrap.classList.toggle('free', free);
   prevWrap.style.aspectRatio = free ? '' : `${S.W} / ${S.H}`;
-  prevWrap.style.height = free ? settings.prevH + 'px' : '';
+  prevWrap.style.height = free ? (capped ? cap : settings.prevH) + 'px' : '';
   const cw = prevWrap.clientWidth;
   const ch = free ? prevWrap.clientHeight : cw * S.H / S.W;
   const k = Math.min(cw / W, ch / H) || 0;
@@ -444,7 +450,7 @@ $('prevGrip').addEventListener('pointerdown', (e) => {
   const y0 = e.clientY;
   const h0 = prevWrap.clientHeight;
   const move = (ev) => {
-    settings.prevH = Math.round(Math.max(80, Math.min(window.innerHeight - 160, h0 + ev.clientY - y0)));
+    settings.prevH = Math.round(Math.max(80, Math.min(window.innerHeight - 160, asPrevCap(), h0 + ev.clientY - y0)));
     layoutPreview();
   };
   const up = () => {
@@ -486,7 +492,6 @@ function prevScreenSync() {
   }
   const b = $('prevPick');
   if (b) {
-    b.textContent = (t ? (t.scene ? 'Сцена: ' : '') + t.name : 'Основной') + ' ▾';
     b.classList.toggle('on', !!t && t.id !== 'main');
     b.title = t ? `В предпросмотре — ${t.scene ? 'сцена' : 'экран'} «${t.name}». Щелчок — выбрать другое, правая кнопка по картинке — отдельное окно` : 'В предпросмотре — программа (что в слоях). Щелчок — показать здесь экран или сцену';
   }
@@ -503,7 +508,7 @@ function prevScreenSync() {
   }
   // Сменилась пропорция показанного — поле по ней (scSend зовёт нас часто: полная перестройка только при смене)
   const S = prevShownSize(), ar = `${S.W} / ${S.H}`;
-  if (settings.prevH <= 0 && prevWrap.style.aspectRatio.replace(/\s/g, '') !== ar.replace(/\s/g, '')) layoutPreview();
+  if (settings.prevH <= 0 && prevWrap._ar !== ar) layoutPreview();
   else prevScreenFit();
 }
 // Экран своего размера — целиком в окне предпросмотра (по центру, с полями)
@@ -549,89 +554,6 @@ function prevScreenMenu(at) {
 }
 $('prevPick').addEventListener('click', () => prevScreenMenu());
 prevWrap.addEventListener('contextmenu', (e) => { if (e.target.closest('#peek')) return; e.preventDefault(); prevScreenMenu(e); });
-
-/* ---------- Блоки под «Предпросмотром» (aside > .as-blk): свой порядок — settings.asideOrder ----------
-   Тянуть за ⠿ слева от блока выше/ниже или правой кнопкой по ⠿ / шапке блока → «Выше», «Ниже». Порядок — CSS order. */
-const BLK_NAMES = { layers: 'Слои', music: 'Проигрыватель', macros: 'Макросы', timers: 'Таймеры', voice: 'Библия по голосу' };
-const asideBlocks = () => [...document.querySelectorAll('aside > .as-blk')];
-function blkOrder() {
-  const all = asideBlocks().map((b) => b.dataset.blk);
-  const saved = Array.isArray(settings.asideOrder) ? settings.asideOrder.filter((k) => all.includes(k)) : [];
-  return [...saved, ...all.filter((k) => !saved.includes(k))];
-}
-function blkApply() {
-  const order = blkOrder();
-  asideBlocks().forEach((b) => { b.style.order = String(order.indexOf(b.dataset.blk) + 1); });
-}
-function blkMove(key, to) {
-  const order = blkOrder().filter((k) => k !== key);
-  order.splice(Math.max(0, Math.min(order.length, to)), 0, key);
-  settings.asideOrder = order;
-  saveSettings();
-  blkApply();
-}
-function blkMenu(e, key) {
-  const order = blkOrder();
-  const i = order.indexOf(key);
-  const last = order.length - 1;
-  showMenu(e, [
-    { label: `Блок «${BLK_NAMES[key] || key}»`, disabled: true, fn() {} },
-    { label: 'Выше', disabled: i <= 0, fn: () => blkMove(key, i - 1) },
-    { label: 'Ниже', disabled: i >= last, fn: () => blkMove(key, i + 1) },
-    { label: 'В самый верх', disabled: i <= 0, fn: () => blkMove(key, 0) },
-    { label: 'В самый низ', disabled: i >= last, fn: () => blkMove(key, last) },
-    '-',
-    { label: 'Порядок как было', disabled: !settings.asideOrder, fn: () => { settings.asideOrder = null; saveSettings(); blkApply(); } },
-  ]);
-}
-let blkDrag = '';
-const blkMarks = () => asideBlocks().forEach((b) => b.classList.remove('blk-before', 'blk-after', 'blk-drag'));
-asideBlocks().forEach((b) => {
-  const key = b.dataset.blk;
-  const g = Object.assign(document.createElement('button'), { className: 'blk-grip', textContent: '⠿', draggable: true, title: `Потяните, чтобы переставить блок «${BLK_NAMES[key] || key}» выше или ниже. Правая кнопка — меню` });
-  g.setAttribute('aria-label', `Переставить блок «${BLK_NAMES[key] || key}»`);
-  g.addEventListener('dragstart', (e) => {
-    blkDrag = key;
-    e.dataTransfer.setData('application/x-cp-blk', key);
-    e.dataTransfer.effectAllowed = 'move';
-    try { e.dataTransfer.setDragImage(b, 10, 10); } catch { /* не страшно */ }
-    requestAnimationFrame(() => b.classList.add('blk-drag'));
-  });
-  g.addEventListener('dragend', () => { blkDrag = ''; blkMarks(); });
-  g.addEventListener('contextmenu', (e) => { e.preventDefault(); blkMenu(e, key); });
-  g.addEventListener('keydown', (e) => {
-    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    blkMove(key, blkOrder().indexOf(key) + (e.key === 'ArrowUp' ? -1 : 1));
-    g.focus();
-  });
-  b.prepend(g);
-  const head = b.querySelector(':scope > .ly-head');
-  if (head) head.addEventListener('contextmenu', (e) => { if (e.defaultPrevented) return; e.preventDefault(); blkMenu(e, key); });
-  b.addEventListener('dragover', (e) => {
-    if (!blkDrag || !e.dataTransfer.types.includes('application/x-cp-blk')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    blkMarks();
-    if (blkDrag === key) return;
-    const r = b.getBoundingClientRect();
-    b.classList.add(e.clientY > r.top + r.height / 2 ? 'blk-after' : 'blk-before');
-  });
-  b.addEventListener('drop', (e) => {
-    if (!blkDrag || !e.dataTransfer.types.includes('application/x-cp-blk')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const after = b.classList.contains('blk-after');
-    const from = blkDrag;
-    blkDrag = '';
-    blkMarks();
-    if (from === key) return;
-    const order = blkOrder().filter((k) => k !== from);
-    blkMove(from, order.indexOf(key) + (after ? 1 : 0));
-  });
-});
-blkApply();
 
 /* ---------- Разделители: ширина панелей мышью (запоминается в settings.sizes) ---------- */
 // <div class="splitter" data-split="ключ" data-t="prev|next|parent">: какую панель тянем (по умолчанию — ту, что слева);
@@ -1517,11 +1439,15 @@ const ED_KINDS = [
   ['macros', 'Редактор макросов', 'macro', 'Ctrl+5', () => openMacroTab()],
   ['audio', 'Аудиоредактор', 'wave', 'Ctrl+7', () => openAudioTab()],
 ];
+let sideDrawn = false; // списки слева уже нарисованы (setTab)
+let sideTops = null;   // прокрутка списков слева: [плейлисты и библиотеки, «Содержание», чьё] — скрытие и переезд её обнуляют
 function setTab(name) {
   if (name === 'screen') name = 'service'; // «Отдельных файлов» больше нет — всё в плейлистах и библиотеках
   if (name === 'screens') name = 'scenes'; // «Экраны» — теперь «Редактор → Редактор сцен»
   if (tab === 'themes' && name !== 'themes' && typeof teSlideTidy === 'function') teSlideTidy(); // нетронутый вид слайда — снова «как в теме»
   const prevTab = tab;
+  const lists = (t) => t === 'service' || t === 'screen' || t === 'bible'; // вкладки, где слева плейлисты и «Содержание»
+  if (lists(prevTab) && sideDrawn) sideTops = [$('sideBox').scrollTop, $('contentBox').scrollTop, $('contentBox').dataset.view];
   tab = name;
   const onScreen = name === 'screen' || name === 'service';
   if (onScreen) screenPart = name;
@@ -1553,10 +1479,15 @@ function setTab(name) {
   document.querySelector('main').classList.add('bible-mode');
   // Колонка «Плейлисты и библиотеки» + «Содержание» одна на «Экран» и «Библию» — переезжает в открытую вкладку
   const col = document.querySelector('.svc-col');
-  if (name === 'bible') $('bibleSideSlot').append(col);
-  else if (onScreen) $('screenView').prepend(col);
+  if (name === 'bible') { if (col.parentNode !== $('bibleSideSlot')) $('bibleSideSlot').append(col); }
+  else if (onScreen) { if (col.parentNode !== $('screenView')) $('screenView').prepend(col); }
   if (name === 'music' && typeof renderMusic === 'function') renderMusic();
-  if ((onScreen || name === 'bible') && typeof renderSide === 'function' && lib) renderSide();
+  if (lists(name) && typeof renderSide === 'function' && lib) {
+    // Из «Экрана» в «Библию» и обратно списки те же — только поставить колонку на место (playlist.js placeSide)
+    if (sideDrawn && prevTab !== name && lists(prevTab)) placeSide(sideTops[0]);
+    else { renderSide(); sideDrawn = true; if (sideTops) keepSideScroll(sideTops[0]); }
+    if (sideTops && prevTab !== name && !$('contentBox').hidden && $('contentBox').dataset.view === sideTops[2]) $('contentBox').scrollTop = sideTops[1];
+  }
   else document.body.classList.remove('side-folded'); // в «Музыке» колонки нет — предпросмотр обычной ширины
   // Заходим в Библию — все книги свёрнуты
   if (name === 'bible' && typeof bible !== 'undefined' && bible) { navOpen = -1; renderNav(); }
@@ -1601,7 +1532,9 @@ function scaleCols(part) {
 }
 
 function applyScale() {
-  for (const [key, cssVar] of Object.values(SCALE)) document.documentElement.style.setProperty(cssVar, settings[key] + 'px');
+  // Переменная на <html> — пересчёт стилей всего окна: пишем, только когда размер правда другой
+  const rs = document.documentElement.style;
+  for (const [key, cssVar] of Object.values(SCALE)) if (rs.getPropertyValue(cssVar) !== settings[key] + 'px') rs.setProperty(cssVar, settings[key] + 'px');
   const part = scalePart();
   syncViewBar(part || (tab === 'themes' || tab === 'macros' || tab === 'scenes' || tab === 'audio' ? tab : 'music')); // в «Музыке» слайдов нет — там только переход, в «Темах» и «Макросах» строки нет
   if (!part) return;
@@ -3420,6 +3353,10 @@ function stepSlide(d) {
 /* ---------- Горячие клавиши (настраиваются в «Настройки → Горячие клавиши») ---------- */
 
 // Сочетание записывается по физической клавише (e.code), поэтому работает в любой раскладке
+// Часть действий — те же команды, что у внешних пультов (ctlapi.js: ctlDo); не вышло — причина в строке сообщений
+const ctlRun = (a, x) => ctlDo(a, x || {}).then((r) => { if (r && r.err) flashStatus(r.err, true); });
+const ctlToggle = (a) => () => ctlRun(a, { on: 'toggle' });
+const timerFirst = (op) => { const t = lib && (lib.timers || [])[0]; if (t) ctlRun('timer', { id: t.id, op }); else flashStatus('Таймеров пока нет: «Сценический экран → Таймеры»'); };
 const ACTIONS = [
   ['Показ', [
     ['next', 'Следующий слайд или стих', ['ArrowRight', 'PageDown', 'Space'], () => step(1)],
@@ -3440,6 +3377,12 @@ const ACTIONS = [
     ['voiceShow', 'Библия по голосу: показать последнее найденное место', [], () => vcShowTop()],
     ['voiceWords', 'Библия по голосу: поиск места по словам — включить или выключить', [], () => vsToggle()],
     ['output', 'Включить или выключить вывод в зал', ['F9'], () => $('outToggle').click()],
+    ['stageOut', 'Показ на сцену: включить или выключить', [], ctlToggle('stage')],
+    ['freeze', 'Стоп-кадр в зале: включить или выключить', [], ctlToggle('freeze')],
+    ['slideFirst', 'Первый слайд презентации на экране', [], () => ctlRun('goto', { n: 1 })],
+    ['slideLast', 'Последний слайд презентации на экране', [], () => { const L = ctlLiveEntry(); ctlRun('goto', { n: L ? L.e.item.slides.length : 1 }); }],
+    ['transMenu', 'Переход между слайдами', [], () => { if (tab !== 'service' && tab !== 'bible') setTab('service'); vbTransMenu(); }],
+    ['airMode', '«Подготовка / Эфир»: переключить', [], () => { if (settings.airModeOn) AirMode.set(!settings.airMode); else flashStatus('Сначала включите переключатель: Настройки → Общие'); }],
     ['draw', 'Быстрая анимация: крупный план и рисование поверх слайда', ['Ctrl+KeyE'], () => openInk()],
     ['inkClear', 'Стереть рисунок с экрана', ['Ctrl+Shift+KeyE'], () => inkWipeLive()],
     ['animNext', 'Анимация слайда: следующий шаг', [], () => animNext()],
@@ -3470,12 +3413,15 @@ const ACTIONS = [
     ['tabScreens', 'Редактор сцен: экраны, сцены, пресеты сцен', ['Ctrl+Digit6'], () => openScreensTab()],
     ['tabAudio', 'Аудиоредактор', ['Ctrl+Digit7'], () => openAudioTab()],
     ['tabMaps', 'Вкладка «Карты»', ['Ctrl+Digit8'], () => setTab('maps')],
-    ['mcDock', 'Панель макросов на «Экране»', [], () => mcToggleDock()],
-    ['stagePanel', 'Сценический экран: макеты, сообщение, таймеры', [], () => stPanelToggle()],
-    ['stageMsgClear', 'Сценический экран: убрать сообщение', [], () => stSetMsg('')],
-    ['stageOnlyClear', 'Сценический экран: убрать «только для сцены»', [], () => stShowOnly(null)],
     ['addFiles', 'Добавить файлы', ['Ctrl+KeyO'], () => pickFiles()],
     ['settings', 'Открыть настройки', ['Ctrl+Comma'], () => openSettings()],
+    ['addMenu', 'Меню «＋»: библиотека, плейлист, импорт, источник', [], () => $('addMenu').click()],
+    ['sources', 'Источники: камеры, экраны, NDI', [], () => { if (!settings.poolOpen) togglePool(); setSrcMode(true); }],
+    ['voicePanel', 'Окно «Библия по голосу»', [], () => $('voiceOpen').click()],
+    ['teamWin', 'Группа: телефоны музыкантов и певцов', [], () => $('teamOpen').click()],
+    ['screensWiz', 'Настроить экраны: где зал, где эфир', [], () => ScreensWizard.open()],
+    ['foldSide', 'Списки слева: свернуть или развернуть', [], () => toggleFold('sideFold')],
+    ['foldContent', '«Содержание»: свернуть или развернуть', [], () => toggleFold('contentFold')],
     ['restoreWork', 'Вернуть последнюю работу (рабочее поле, Библия, окна)', ['Ctrl+Shift+KeyT'], () => sessRestore()],
   ]],
   ['Библия', [
@@ -3489,6 +3435,7 @@ const ACTIONS = [
   ]],
   ['Плейлист', [
     ['newSong', 'Новая песня', ['Ctrl+KeyN'], () => { setTab('service'); openSongDialog(null); }],
+    ['newPres', 'Новая презентация', [], () => { setTab('service'); svcNewPres(); }],
     ['nextItem', 'Следующий пункт плейлиста', ['Ctrl+ArrowDown'], () => { if (tab === 'service') plJumpItem(1); }],
     ['prevItem', 'Предыдущий пункт плейлиста', ['Ctrl+ArrowUp'], () => { if (tab === 'service') plJumpItem(-1); }],
   ]],
@@ -3497,6 +3444,28 @@ const ACTIONS = [
     ['stopMusic', 'Остановить музыку', [], () => $('stop').click()],
     ['musicNext', 'Следующая песня', ['Ctrl+Shift+ArrowRight'], () => musicStep(1)],
     ['musicPrev', 'Предыдущая песня', ['Ctrl+Shift+ArrowLeft'], () => musicStep(-1)],
+    ['musicUp', 'Музыка: громче', [], () => ctlRun('music.vol', { d: 10 })],
+    ['musicDown', 'Музыка: тише', [], () => ctlRun('music.vol', { d: -10 })],
+    ['musicMute', 'Музыка: без звука', [], ctlToggle('music.mute')],
+  ]],
+  ['Видео', [
+    ['videoPlay', 'Видео: играть / пауза', [], () => ctlRun('video.play')],
+    ['videoStop', 'Видео: стоп и в начало', [], () => ctlRun('video.stop')],
+    ['videoUp', 'Видео: громче', [], () => ctlRun('video.vol', { d: 10 })],
+    ['videoDown', 'Видео: тише', [], () => ctlRun('video.vol', { d: -10 })],
+    ['videoMuteKey', 'Видео: без звука', [], ctlToggle('video.mute')],
+  ]],
+  ['Сцена и таймеры', [
+    ['stagePanel', 'Сценический экран: макеты, сообщение, таймеры', [], () => stPanelToggle()],
+    ['stageMsgClear', 'Сценический экран: убрать сообщение', [], () => stSetMsg('')],
+    ['stageOnlyClear', 'Сценический экран: убрать «только для сцены»', [], () => stShowOnly(null)],
+    ['timerNew', 'Новый таймер', [], () => stNewTimer({ dur: 300 })],
+    ['timerToggle', 'Первый таймер: пуск или пауза', [], () => timerFirst('toggle')],
+    ['timerReset', 'Первый таймер: сбросить', [], () => timerFirst('reset')],
+  ]],
+  ['Макросы', [
+    ['mcDock', 'Панель макросов на «Экране»', [], () => mcToggleDock()],
+    ['macroStop', 'Остановить все макросы', [], () => ctlRun('macro.stop')],
   ]],
 ];
 const ACTION_LIST = ACTIONS.flatMap(([, list]) => list);
@@ -3577,6 +3546,44 @@ window.addEventListener('keydown', (e) => {
   action[3]();
 });
 
+// Строки раздела: действия программы (до трёх сочетаний) и свои макросы (одно, хранится в самом макросе)
+const macroKeys = () => (typeof lib !== 'undefined' && lib && lib.macros ? lib.macros.filter((m) => m && m.name) : []);
+function keyRowsData() {
+  const map = keymap();
+  const groups = ACTIONS.map(([name, list]) => ({ name, rows: list.map(([id, label, def]) => ({ id, label, def, keys: map[id], max: KEY_SLOTS })) }));
+  const mine = macroKeys();
+  if (mine.length) groups.push({ name: 'Мои макросы', rows: mine.map((m) => ({ id: 'macro:' + m.id, label: m.name, own: true, def: [], keys: m.key ? [m.key] : [], max: 1 })) });
+  return groups;
+}
+const keyLog = [];    // что было до каждой правки — кнопка «Отменить»
+let keyNote = null;   // { id, text, warn } — пояснение под строкой
+const keyState = () => ({ keys: clone(settings.keys || {}), macros: macroKeys().map((m) => [m.id, m.key || '']) });
+const macroKey = (m, k) => { if (k) m.key = k; else delete m.key; };
+function keyRestore(st) {
+  settings.keys = st.keys;
+  saveSettings();
+  let any = false;
+  for (const m of macroKeys()) { const w = st.macros.find(([id]) => id === m.id); if (w && w[1] !== (m.key || '')) { macroKey(m, w[1]); any = true; } }
+  if (any) { saveLib(); mcRenderAll(); }
+}
+// Новые сочетания строки: занятое другим действием или макросом у него убирается. Возвращает, у кого убрали
+function keySet(id, list) {
+  keyLog.push(keyState());
+  if (keyLog.length > 50) keyLog.shift();
+  const lost = [];
+  const keys = { ...keymap() };
+  for (const [k, label] of ACTION_LIST) if (k !== id && keys[k].some((c) => list.includes(c))) { keys[k] = keys[k].filter((c) => !list.includes(c)); lost.push(I18n.t(label)); }
+  if (id in keys) keys[id] = list.slice(0, KEY_SLOTS);
+  settings.keys = keys;
+  saveSettings();
+  let any = false;
+  for (const m of macroKeys()) {
+    if ('macro:' + m.id === id) { macroKey(m, list[0]); any = true; } else if (m.key && list.includes(m.key)) { macroKey(m, ''); any = true; lost.push(m.name); }
+  }
+  if (any) { saveLib(); mcRenderAll(); }
+  return lost;
+}
+
 function captureKey(e) {
   e.preventDefault();
   e.stopPropagation();
@@ -3584,65 +3591,131 @@ function captureKey(e) {
   if (e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) { keyWait = null; renderKeys(); return; }
   const combo = comboOf(e);
   if (!combo) return; // нажали только Ctrl/Shift — ждём основную клавишу
-  const map = keymap();
-  const keys = { ...map };
-  if (e.code === 'Delete' || e.code === 'Backspace') {
-    keys[id] = map[id].filter((_, i) => i !== slot);
-  } else {
-    // Одно сочетание — одно действие: убираем его у других
-    for (const k of Object.keys(keys)) keys[k] = keys[k].filter((c) => c !== combo);
-    const list = keys[id].slice();
-    if (slot < list.length) list[slot] = combo; else list.push(combo);
-    keys[id] = list.slice(0, KEY_SLOTS);
-  }
-  settings.keys = keys;
-  saveSettings();
+  const row = keyRowsData().flatMap((g) => g.rows).find((r) => r.id === id);
   keyWait = null;
+  if (!row) { renderKeys(); return; }
+  const list = row.keys.slice();
+  if (combo === 'Delete' || combo === 'Backspace') { if (slot < list.length) keyDrop(id, slot); else renderKeys(); return; }
+  if (list.includes(combo)) { // уже есть у этого же действия
+    keyNote = list[slot] === combo ? null : { id, text: I18n.t(`Сочетание ${prettyCombo(combo)} здесь уже есть`) };
+    renderKeys();
+    return;
+  }
+  if (slot < list.length) list[slot] = combo; else list.push(combo);
+  const lost = keySet(id, list);
+  keyNote = lost.length ? { id, warn: true, text: I18n.t('Сочетание было занято, убрано у:') + ' ' + lost.join(', ') } : null;
+  renderKeys();
+}
+function keyDrop(id, slot) {
+  const row = keyRowsData().flatMap((g) => g.rows).find((r) => r.id === id);
+  if (!row) return;
+  keyWait = null;
+  keyNote = null;
+  keySet(id, row.keys.filter((_, i) => i !== slot));
   renderKeys();
 }
 
 function renderKeys() {
   const box = $('keyRows');
-  box.replaceChildren();
-  const map = keymap();
-  for (const [group, list] of ACTIONS) {
-    const head = Object.assign(document.createElement('div'), { className: 'key-row' });
-    head.append(Object.assign(document.createElement('span'), { className: 'grp', textContent: group }));
-    box.append(head);
-    for (const [id, label] of list) {
-      const row = Object.assign(document.createElement('div'), { className: 'key-row' });
-      row.append(Object.assign(document.createElement('span'), { className: 'act', textContent: label }));
-      for (let s = 0; s < KEY_SLOTS; s++) {
-        const combo = map[id][s];
-        const waiting = keyWait && keyWait.id === id && keyWait.slot === s;
-        const b = Object.assign(document.createElement('button'), {
-          className: 'key' + (waiting ? ' wait' : combo ? '' : ' empty-key'),
-          textContent: waiting ? 'Нажмите…' : combo ? prettyCombo(combo) : '—',
-          title: combo ? 'Нажмите, чтобы изменить' : 'Нажмите, чтобы добавить сочетание',
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', ...(text != null ? { textContent: text } : {}) });
+  const low = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s*\+\s*/g, '+').trim();
+  const words = low($('keyFind').value).split(/\s+/).filter(Boolean);
+  const hit = (r, g) => { const t = [r.label, ...I18n.all(r.label), ...I18n.all(g), ...r.keys.map(prettyCombo)].map(low).join(' '); return words.every((w) => t.includes(w)); };
+  const same = (a, b) => a.length === b.length && a.every((c, i) => c === b[i]);
+  const out = [];
+  for (const g of keyRowsData()) {
+    const rows = g.rows.filter((r) => hit(r, g.name));
+    if (!rows.length) continue;
+    const card = el('div', 'set-group');
+    card.append(el('h2', '', g.name));
+    for (const r of rows) {
+      const row = el('div', 'key-row');
+      row.dataset.act = r.id;
+      const name = el('span', 'act', r.label);
+      if (r.own) name.dataset.noi18n = '';
+      const set = el('span', 'key-set');
+      const waitAt = keyWait && keyWait.id === r.id ? keyWait.slot : -1;
+      const chip = (s) => {
+        const combo = r.keys[s];
+        const wait = waitAt === s;
+        const c = el('span', 'key-chip' + (wait ? ' wait' : ''));
+        const b = el('button', '', wait ? 'Нажмите клавиши…' : prettyCombo(combo));
+        b.title = wait ? '' : 'Нажмите, чтобы изменить';
+        b.addEventListener('click', () => { keyNote = null; keyWait = { id: r.id, slot: s }; renderKeys(); });
+        const x = el('button', 'key-x', '×');
+        x.title = wait ? 'Не менять (Esc)' : 'Удалить сочетание';
+        x.setAttribute('aria-label', x.title);
+        x.addEventListener('click', () => { if (wait) { keyWait = null; renderKeys(); } else keyDrop(r.id, s); });
+        c.append(b, x);
+        return c;
+      };
+      if (!r.own && !same(r.keys, r.def)) {
+        const back = el('button', '', '↺');
+        back.title = 'Вернуть как было';
+        back.setAttribute('aria-label', back.title);
+        back.addEventListener('click', () => {
+          const lost = keySet(r.id, r.def.slice());
+          keyNote = lost.length ? { id: r.id, warn: true, text: I18n.t('Сочетание было занято, убрано у:') + ' ' + lost.join(', ') } : null;
+          renderKeys();
         });
-        b.addEventListener('click', () => { keyWait = { id, slot: Math.min(s, map[id].length) }; renderKeys(); });
-        row.append(b);
+        set.append(back);
       }
-      box.append(row);
+      for (let s = 0; s < r.keys.length; s++) set.append(chip(s));
+      if (waitAt >= r.keys.length) set.append(chip(waitAt));
+      else if (r.keys.length < r.max) {
+        const add = el('button', '', '+');
+        add.title = 'Добавить сочетание';
+        add.setAttribute('aria-label', add.title);
+        add.addEventListener('click', () => { keyNote = null; keyWait = { id: r.id, slot: r.keys.length }; renderKeys(); });
+        set.append(add);
+      }
+      row.append(name, set);
+      if (keyNote && keyNote.id === r.id) { const n = el('p', 'key-note' + (keyNote.warn ? ' warn' : ''), keyNote.text); n.dataset.noi18n = ''; row.append(n); }
+      card.append(row);
     }
+    out.push(card);
   }
+  if (!out.length) out.push(el('p', 'hint', 'Ничего не найдено.'));
+  box.replaceChildren(...out);
+  $('keyUndo').disabled = !keyLog.length;
 }
 
-$('keysReset').addEventListener('click', async () => {
-  if (!(await askYes('Вернуть все горячие клавиши к начальным? Ваши сочетания пропадут.', 'Вернуть', true))) return;
-  settings.keys = {};
-  saveSettings();
+$('keyFind').addEventListener('input', () => { keyWait = null; renderKeys(); });
+$('keyUndo').addEventListener('click', () => {
+  const st = keyLog.pop();
+  if (st) keyRestore(st);
+  keyWait = keyNote = null;
   renderKeys();
 });
+$('keysReset').addEventListener('click', async () => {
+  if (!(await askYes('Вернуть все горячие клавиши к начальным? Клавиши макросов не изменятся.', 'Вернуть', true))) return;
+  keyLog.push(keyState());
+  settings.keys = {};
+  saveSettings();
+  keyNote = null;
+  renderKeys();
+});
+// Открыть раздел на строке этого действия (быстрый поиск: «Назначить клавишу…»)
+function openKeysAt(id) {
+  $('keyFind').value = '';
+  openSettings('keys');
+  const row = [...$('keyRows').querySelectorAll('.key-row')].find((r) => r.dataset.act === id);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center' });
+  row.classList.add('cmd-found');
+  setTimeout(() => row.classList.remove('cmd-found'), 2200);
+}
 
 /* ---------- Окно настроек ---------- */
 
 function showSettingsSection(sec) {
   document.querySelectorAll('.set-nav button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.sec === sec)));
+  const other = [...document.querySelectorAll('.set-sec')].some((s) => !s.hidden && s.dataset.sec !== sec);
   document.querySelectorAll('.set-sec').forEach((s) => { s.hidden = s.dataset.sec !== sec; });
+  if (other) document.querySelector('.set-body').scrollTop = 0; // другой раздел — с начала
   if (sec === 'keys') renderKeys();
-  if (sec === 'output') fillAudioSinks();   // звук — в «Экран и вывод»
-  if (sec === 'look') { renderUiColors(); renderPresets(); } // tools.js (пресеты настроек — в «Оформлении»)
+  if (sec === 'output') { fillAudioSinks(); setNeeds(); } // «Общие»
+  if (sec === 'look') renderPresets(); // tools.js (пресеты настроек — в «Оформлении»; карточки тем и цвета рисует она же)
   if (sec === 'data') { renderRepo(); renderCloud(); } // «Данные и облако»: локальная копия — tools.js, облако — cloud.js
   if (sec === 'profiles') renderProfiles(); // profpanel.js
   if (sec === 'update') renderUpdate();     // tools.js
@@ -3650,8 +3723,20 @@ function showSettingsSection(sec) {
   if (typeof perfShow === 'function') perfShow(sec === 'perf'); // perfui.js: замер — только пока раздел открыт
 }
 
+// Строки, которые нужны только при включённой настройке: data-need="ssOn"
+function setNeeds() { document.querySelectorAll('#setDialog [data-need]').forEach((r) => { r.hidden = !$(r.dataset.need).checked; }); }
+$('ssOn').addEventListener('change', setNeeds);
+// Сделать настройку видимой: открыть плитку устройства и «Подробнее» (cmdsearch.js)
+function setReveal(el) {
+  const dev = el.closest('.dev-pane');
+  if (dev) devPick(dev.dataset.dev);
+  const more = el.closest('details');
+  if (more) more.open = true;
+}
+
 function openSettings(sec) {
   keyWait = null;
+  keyNote = null;
   if (!$('setDialog').open) $('setDialog').showModal();
   const cur = document.querySelector('.set-nav button[aria-current=true]');
   showSettingsSection(typeof sec === 'string' ? sec : cur ? cur.dataset.sec : 'output');
@@ -3661,7 +3746,7 @@ document.querySelectorAll('.set-nav button').forEach((b) => b.addEventListener('
 $('openSettings').addEventListener('click', () => openSettings());
 $('setClose').addEventListener('click', () => $('setDialog').close());
 $('setDialog').addEventListener('cancel', (e) => { if (keyWait) e.preventDefault(); }); // Esc при записи клавиши не закрывает окно
-$('setDialog').addEventListener('close', () => { keyWait = null; });
+$('setDialog').addEventListener('close', () => { keyWait = keyNote = null; });
 // Ждём сочетание, а щёлкнули не по кнопке сочетания или ушли из окна — перестать ждать:
 // иначе следующая буква в любом поле пропадала бы и становилась горячей клавишей
 window.addEventListener('pointerdown', (e) => {

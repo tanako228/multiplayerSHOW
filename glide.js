@@ -24,12 +24,14 @@ window.Glide = (() => {
     const dt = Math.min((now - last) / 1000, 1 / 30); last = now;
     for (const p of moving) {
       for (let i = 0; i < 4; i++) p.frame(dt / 4); // 4 под-шага, как в образце
-      if (p.rest()) { p.snap(); moving.delete(p); }
+      if (p.rest() || now - p.t0 > LATE) { p.snap(); moving.delete(p); } // кадров не хватает (слабый ПК, тяжёлая перерисовка) — сразу на место
       p.render();
     }
     raf = moving.size ? requestAnimationFrame(loop) : 0;
   }
+  const LATE = 900; // мс: дольше этого плашка не едет
   function kick(p) {
+    p.t0 = performance.now();
     moving.add(p);
     if (!raf) { last = performance.now(); raf = requestAnimationFrame(loop); }
   }
@@ -69,13 +71,13 @@ window.Glide = (() => {
     return p;
   }
 
-  // Прямоугольник кнопки внутри контейнера (с учётом прокрутки контейнера)
+  // Прямоугольник кнопки внутри контейнера. Только по раскладке (offset*), НЕ getBoundingClientRect: тот отдаёт размеры
+  // с учётом анимации — окно ещё «вырастает» (scale .94) или кнопка прижата мышью, и плашка вставала между пунктами
   function rectIn(box, it, inset) {
-    const b = box.getBoundingClientRect(), r = it.getBoundingClientRect();
     const i = inset || {};
-    const x = r.left - b.left - box.clientLeft + box.scrollLeft + (i.l || 0);
-    const y = r.top - b.top - box.clientTop + box.scrollTop + (i.t || 0);
-    return { x, y, w: r.width - (i.l || 0) - (i.r || 0), h: r.height - (i.t || 0) - (i.b || 0) };
+    let x = 0, y = 0, n = it;
+    while (n && n !== box) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; if (n && n !== box) { x += n.clientLeft; y += n.clientTop; } }
+    return { x: x + (i.l || 0), y: y + (i.t || 0), w: it.offsetWidth - (i.l || 0) - (i.r || 0), h: it.offsetHeight - (i.t || 0) - (i.b || 0) };
   }
   const isSel = (b) => ['aria-selected', 'aria-pressed', 'aria-current'].some((a) => b.getAttribute(a) === 'true') || b.classList.contains('on');
   const usable = (b) => b && !b.disabled && !b.hidden && b.offsetParent !== null;
@@ -90,17 +92,23 @@ window.Glide = (() => {
     const itemOf = (t) => { const list = items(); for (let n = t; n && n !== box; n = n.parentElement) if (list.includes(n)) return n; return null; };
     const hov = o.hover ? pill(box, 'gl-hov', o.axis) : null;
     const sel = o.sel ? pill(box, 'gl-sel', o.axis) : null;
-    let hovOn = null, raf2 = 0;
+    let hovOn = null, raf2 = 0, raf2Jump = false;
+    const seen = new WeakSet(); // кнопки, за размером которых уже следим
 
     function update(jump) {
       if (!box.isConnected || box.offsetParent === null) return;
+      const all = items();
+      // сменились шрифт, тема или язык — кнопки другой высоты, а сам контейнер прежний: следим и за кнопками
+      for (const b of all) if (!seen.has(b)) { seen.add(b); size.observe(b); }
       if (sel) {
-        const cur = items().find((b) => usable(b) && o.sel_fn(b));
+        const cur = all.find((b) => usable(b) && o.sel_fn(b));
         if (cur) sel.to(rectIn(box, cur, o.inset), jump); else sel.hide(jump);
       }
       if (hov && hovOn) { if (usable(hovOn)) hov.to(rectIn(box, hovOn, o.inset), jump); else { hovOn = null; hov.hide(); } }
     }
-    const later = (jump) => { if (raf2) return; raf2 = requestAnimationFrame(() => { raf2 = 0; update(jump); }); };
+    const later = (jump) => { raf2Jump = raf2Jump || jump; if (raf2) return; raf2 = requestAnimationFrame(() => { const j = raf2Jump; raf2 = 0; raf2Jump = false; update(j); }); };
+    // Размер изменился (окно, шрифт, показ скрытого) — сразу на месте, без езды
+    const size = new ResizeObserver(() => later(true));
 
     if (hov) {
       const point = (b) => {
@@ -125,8 +133,7 @@ window.Glide = (() => {
     }
     // Выбор сменился (атрибуты кнопок) или кнопки перестроены — плашка едет к новой
     new MutationObserver(() => later(false)).observe(box, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected', 'aria-pressed', 'aria-current', 'class', 'hidden', 'disabled'] });
-    // Размер изменился (окно, шрифт, показ скрытого) — сразу на месте, без езды
-    new ResizeObserver(() => later(true)).observe(box);
+    size.observe(box);
     box.addEventListener('scroll', () => later(true), { passive: true });
     update(true);
     return (box._glide = { update, items });

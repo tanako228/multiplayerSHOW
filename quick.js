@@ -86,7 +86,7 @@ function qMenu(e, i) {
   qPick(i);
   const r = qRes[i];
   if (!r || r.head) return;
-  if (r.cmd) { showMenu(e, [{ label: 'Выполнить', key: 'Enter', fn: () => Cmds.run(r) }, ...(r.cmd.act ? [{ label: 'Назначить клавишу…', fn: () => { closeQuick(); openSettings('keys'); } }] : [])]); return; }
+  if (r.cmd) { showMenu(e, [{ label: 'Выполнить', key: 'Enter', fn: () => Cmds.run(r) }, ...(r.cmd.act ? [{ label: 'Назначить клавишу…', fn: () => { closeQuick(); openKeysAt(r.cmd.act); } }] : [])]); return; }
   const pl = lib.playlists.find((p) => p.id === qPlId);
   const add = pl ? [{ label: `Добавить в плейлист «${pl.name}»`, key: 'Ctrl+Enter', fn: quickAdd }] : [];
   if (r.file) { showMenu(e, [{ label: 'Открыть в медиапуле', key: 'Enter', fn: () => qPoolGoto(r.file) }, ...(add.length ? ['-', ...add] : []), ...revealItems(r.file.path)]); return; }

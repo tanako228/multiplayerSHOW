@@ -313,7 +313,7 @@ const I18n = (() => {
     document.dispatchEvent(new CustomEvent('i18n:change', { detail: l }));
   }
 
-  // Выбор языка: <select id="uiLang"> (Настройки → Оформление)
+  // Выбор языка: <select id="uiLang"> (Настройки → Общие)
   function syncPicker() {
     const sel = document.getElementById('uiLang');
     if (sel) sel.value = lang;

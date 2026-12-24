@@ -6,30 +6,32 @@ const Cmds = (() => {
   let rows = null;
   const click = (id) => () => $(id).click();
   // [название, значок, что сделать, другие слова, по которым ищут]
-  const on = (id) => () => ctlDo(id, { on: 'toggle' });
+  // Другие слова для действий из «Горячих клавиш»: id → по чему ещё искать
+  const ALSO = {
+    freeze: 'заморозить замереть пауза картинка freeze frame still pause külmuta seiskaader',
+    stageOut: 'монитор сцены вывод stage output lava väljund',
+    timerNew: 'обратный отсчёт часы countdown clock timer taimer kell',
+    transMenu: 'эффект наплыв смена transition fade crossfade üleminek',
+    musicMute: 'тихо выключить звук mute silence vaigista',
+    videoMuteKey: 'тихо выключить звук mute silence vaigista',
+    videoPlay: 'ролик play pause esita paus',
+    macroStop: 'автоматизация стоп stop macros peata',
+    screensWiz: 'монитор проектор экран мастер display projector ekraan',
+    addMenu: 'новая добавить камера импорт песни pro6 powerpoint add import lisa',
+    sources: 'трансляция захват телефон airplay miracast camera capture live kaamera',
+    teamWin: 'телефон приложение ноты аккорды band phone bänd',
+  };
   const MORE = [
-    ['Стоп-кадр в зале: включить или выключить', 'output', on('freeze'), 'заморозить замереть пауза картинка freeze frame still pause külmuta seiskaader'],
-    ['Показ на сцену: включить или выключить', 'stage', on('stage'), 'монитор сцены вывод stage output lava väljund'],
-    ['Новый таймер', 'timer', () => stNewTimer({ dur: 300 }), 'обратный отсчёт часы countdown clock timer taimer kell'],
-    ['Переход между слайдами', 'show', () => { listsScreen(); vbTransMenu(); }, 'эффект наплыв смена transition fade crossfade üleminek'],
-    ['Музыка: без звука', 'audio', () => ctlDo('music.mute', { on: 'toggle' }), 'тихо выключить звук mute silence vaigista'],
-    ['Видео: без звука', 'audio', () => ctlDo('video.mute', { on: 'toggle' }), 'тихо выключить звук mute silence vaigista'],
-    ['Видео: играть / пауза', 'video', () => ctlDo('video.play', {}), 'ролик play pause esita paus'],
-    ['Остановить все макросы', 'macro', () => ctlDo('macro.stop', {}), 'автоматизация стоп stop macros peata'],
     ['Доступ с телефона: QR-код', 'phone', () => { const x = selectedItems()[0] || workEntries()[0]; if (x) rmOpen(x.item); else flashStatus('Сначала выберите песню или презентацию'); }, 'пульт смартфон планшет телефон phone remote tablet qr telefon pult'],
-    ['Настроить экраны: где зал, где эфир', 'output', () => ScreensWizard.open(), 'монитор проектор экран мастер display projector ekraan'],
-    ['Новая библиотека или плейлист, импорт, источник', 'add', click('addMenu'), 'добавить камера импорт песни pro6 powerpoint add import lisa'],
-    ['Источники: камеры, экраны, NDI', 'sources', () => { if (!settings.poolOpen) togglePool(); setSrcMode(true); }, 'трансляция захват телефон airplay miracast camera capture live kaamera'],
-    ['Группа: телефоны музыкантов и певцов', 'team', click('teamOpen'), 'телефон приложение ноты аккорды band phone bänd'],
     ['Обучение: пройти заново', 'note', () => Tour.start(), 'помощь урок help tutorial abi õpetus'],
     ['Шкала времени: когда появляются объекты темы', 'keyframe', () => openThemeTab(), 'анимация timeline animation ajatelg'],
     ['Готовые стили текста', 'text', () => openThemeTab(), 'обводка тень плашка контур outline shadow stiil'],
   ];
-  const listsScreen = () => { if (tab !== 'service' && tab !== 'bible') setTab('service'); };
-  // Подпись без значка «i»
+  // Подпись без значка «?»
   const nameOf = (el) => { const i = el.querySelector('.info-i'); const s = I18n.src(el).replace(/\s+/g, ' ').trim(); const x = i ? I18n.src(i).trim() : ''; return (x && s.endsWith(x) ? s.slice(0, -x.length) : s).trim(); };
   const flash = (el) => {
     if (!el) return;
+    setReveal(el); // renderer.js: вкладка, плитка устройства, «Подробнее»
     el.scrollIntoView({ block: 'center' });
     el.classList.add('cmd-found');
     setTimeout(() => el.classList.remove('cmd-found'), 2200);
@@ -43,6 +45,7 @@ const Cmds = (() => {
       out.push({ id: 'set.' + sec.dataset.sec, name: where, where: 'Настройки', icon: nav.dataset.icon || 'settings', run: () => openSettings(sec.dataset.sec) });
       const seen = new Set();
       sec.querySelectorAll('.set-group > h2, .field > span:first-child, .field > label.check, .set-group label.check').forEach((el) => {
+        if (el.closest('#keyRows')) return; // действия с клавишами уже в списке
         const name = nameOf(el);
         if (name.length < 4 || name.length > 90 || /[.:]$/.test(name) || name === where || seen.has(name)) return;
         seen.add(name);
@@ -56,7 +59,7 @@ const Cmds = (() => {
     const list = [];
     for (const [g, l] of ACTIONS) for (const [id, name, , fn] of l) {
       const c = (km[id] || [])[0];
-      list.push({ id: 'key.' + id, act: id, name, where: g, icon: 'keys', key: c ? prettyCombo(c).replace(/ \+ /g, '+') : '', run: fn });
+      list.push({ id: 'key.' + id, act: id, name, where: g, icon: 'keys', key: c ? prettyCombo(c).replace(/ \+ /g, '+') : '', run: fn, also: ALSO[id] });
     }
     for (const [name, icon, fn, also] of MORE) list.push({ id: 'more.' + name, name, where: 'Функция', icon, run: fn, also });
     for (const x of (lib && lib.timers) || []) if (x.name) list.push({ id: 'timer.' + x.id, name: x.name, own: true, where: 'Таймер: пуск или пауза', icon: 'timer', run: () => ctlDo('timer', { id: x.id, op: 'toggle' }) });
@@ -94,7 +97,7 @@ const Cmds = (() => {
     bar.append(go);
     if (c.act) {
       const k = qEl('button', '', c.key ? 'Изменить клавишу…' : 'Назначить клавишу…');
-      k.addEventListener('click', () => { closeQuick(); openSettings('keys'); });
+      k.addEventListener('click', () => { closeQuick(); openKeysAt(c.act); });
       bar.append(k);
     }
     box.append(bar);

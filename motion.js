@@ -50,7 +50,7 @@ window.UiMotion = (() => {
     const LEAD = [620, 36], TRAIL = [190, 19];
     const L = S(0, ...LEAD), R = S(0, ...LEAD), T = S(0, 300, 24), H = S(0, 300, 24), X = S(0, 300, 22), A = S(0, 420, 24);
     const GAP = 8, PADX = 9, PADY = 5, MAXW = 300, INFOW = 340;
-    let maxw = MAXW; // у знака «i» (.info-i) — пошире: там пара абзацев
+    let maxw = MAXW; // у знака «?» (.info-i) — пошире: там пара абзацев
 
     function build() {
       box = Object.assign(document.createElement('div'), { className: 'mo-tip' });
@@ -189,7 +189,7 @@ window.UiMotion = (() => {
       return false;
     }
     const IDLE = 1500; // мышь стоит на месте полторы секунды — тогда подсказка
-    const INFO_IDLE = 180; // знак «i» для того и наведён — почти сразу
+    const INFO_IDLE = 180; // знак «?» для того и наведён — почти сразу
     let mx = 0, my = 0;
     function arm(el, text) {
       clearTimeout(showT);
@@ -220,6 +220,15 @@ window.UiMotion = (() => {
     document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) { release(); muted = null; hide(false); } }, true);
     document.addEventListener('pointerdown', () => { if (held) muted = held; hide(true); }, true);
     document.addEventListener('pointerover', (e) => { if (muted && !muted.contains(e.target)) muted = null; }, true);
+    // «?» (.info-i): щелчок или касание — показать сразу; он бывает внутри <label> — настройку при этом не переключаем
+    document.addEventListener('click', (e) => {
+      const el = e.target.closest && e.target.closest('.info-i');
+      if (!el) return;
+      e.preventDefault(); e.stopPropagation();
+      muted = null;
+      const text = held === el ? heldTitle : el.getAttribute('title');
+      if (text) show(el, text);
+    }, true);
     for (const ev of ['keydown', 'wheel', 'blur']) addEventListener(ev, () => hide(true), { capture: true, passive: true });
     // элемент под подсказкой убрали из окна (перестроили список) — не висим в пустоте
     setInterval(() => { if (cur && !cur.isConnected) { release(); hide(true); } }, 500);
@@ -342,41 +351,46 @@ window.UiMotion = (() => {
   }
 
   /* ---------- Появление: раздел, окно; «прыжок» слайда, ушедшего на экран ---------- */
+  // Эти движения считает видеокарта (Element.animate: opacity / translate / scale), а не скрипт по кадрам.
+  // Раньше каждый кадр писался стиль — и весь раздел заново рисовался 60–120 раз в секунду (замер 24.12.2026:
+  // «Экран → Библия» — 16 кадров вместо сотни). Теперь содержимое рисуется один раз, дальше картинку только двигают,
+  // и движение не рвётся, даже когда окно занято.
+  // spring — путь пружины от x0 до 1 готовыми точками: { ms, at: [значения через равные доли] }
+  const springs = new Map();
+  function spring(k, c, x0 = 0, v0 = 0, eps = .002) {
+    const key = [k, c, x0, v0, eps].join();
+    let r = springs.get(key);
+    if (r) return r;
+    const s = S(x0, k, c), dt = 1 / 240, raw = [x0];
+    s.t = 1; s.v = v0;
+    while (!calm(s, eps) && raw.length < 480) { step(s, dt); raw.push(s.x); }
+    const n = Math.max(2, Math.ceil(raw.length / 4)); // точка раз в 1/60 с
+    r = { ms: (raw.length - 1) * dt * 1000, at: Array.from({ length: n + 1 }, (_, i) => raw[Math.round((i / n) * (raw.length - 1))]) };
+    r.at[n] = 1;
+    springs.set(key, r);
+    return r;
+  }
+  // Проиграть путь: look(x) → стили кадра. Прежнее движение того же элемента (того же вида) снимается
+  function play(el, slot, sp, look, delay = 0) {
+    if (el[slot]) el[slot].cancel();
+    const a = el.animate(sp.at.map(look), { duration: sp.ms, delay, fill: 'backwards' });
+    el[slot] = a;
+    a.onfinish = a.oncancel = () => { if (el[slot] === a) el[slot] = null; };
+    return a;
+  }
   // enter — проявляется и подъезжает (по образцу «Morph popover»): прозрачность, сдвиг и масштаб на пружине.
   // Только отдельные свойства opacity / translate / scale — свой transform элемента не трогаем; в конце всё снимается
   function enter(el, { dy = 8, from = .985, k = 380, c = 30 } = {}) {
     if (!el || reduce) return;
-    if (el._moEnter) el._moEnter.stop = true;
-    const s = S(0, k, c), m = { stop: false };
-    s.t = 1; el._moEnter = m;
-    run({
-      frame(dt) { step(s, dt); },
-      render() {
-        const done = m.stop || calm(s) || !el.isConnected;
-        if (done) {
-          if (!m.stop) { el.style.opacity = el.style.translate = el.style.scale = ''; el._moEnter = null; }
-          return false;
-        }
-        el.style.opacity = clamp(s.x * 1.4, 0, 1).toFixed(3);
-        el.style.translate = `0 ${((1 - s.x) * dy).toFixed(2)}px`;
-        el.style.scale = (from + (1 - from) * s.x).toFixed(4);
-        return true;
-      },
-    });
+    play(el, '_moEnter', spring(k, c), (x) => ({
+      opacity: clamp(x * 1.4, 0, 1), translate: `0 ${((1 - x) * dy).toFixed(2)}px`, scale: (from + (1 - from) * x).toFixed(4),
+    }));
   }
   // pop — сжался и отпружинил (выбранная кнопка, слайд, только что ушедший на экран)
   function pop(el, from = .96) {
-    if (!el || reduce || el.style.scale) return;
-    const s = S(from, 520, 16);
-    s.t = 1; s.v = (1 - from) * 40; // толчок по силе сжатия: слабый прыжок — и отскок слабее
-    run({
-      frame(dt) { step(s, dt); },
-      render() {
-        if (calm(s, .0008) || !el.isConnected) { el.style.scale = ''; return false; }
-        el.style.scale = s.x.toFixed(4);
-        return true;
-      },
-    });
+    if (!el || reduce || el.style.scale || el._moPopA) return;
+    // толчок по силе сжатия: слабый прыжок — и отскок слабее
+    play(el, '_moPopA', spring(520, 16, from, (1 - from) * 40, .0008), (x) => ({ scale: x.toFixed(4) }));
   }
   // Любое окно (<dialog>) раскрывается из лёгкого уменьшения, а не возникает рывком
   for (const fn of ['showModal', 'show']) {
@@ -404,22 +418,8 @@ window.UiMotion = (() => {
       els.push(el);
     }
     if (!els.length) return;
-    const rs = els.map((el, i) => { el.style.opacity = '0'; return { el, s: S(0, k, c), at: i * gap }; });
-    let clock = 0;
-    run({
-      frame(dt) { clock += dt; for (const r of rs) { if (clock >= r.at) r.s.t = 1; step(r.s, dt); } },
-      render() {
-        let busy = false;
-        for (const r of rs) {
-          const s = r.s.x;
-          if (r.s.t === 1 && calm(r.s)) { r.el.style.opacity = r.el.style.translate = ''; continue; }
-          busy = true;
-          r.el.style.opacity = clamp(s * 1.3, 0, 1).toFixed(3);
-          r.el.style.translate = `0 ${((1 - s) * dy).toFixed(2)}px`;
-        }
-        return busy;
-      },
-    });
+    const sp = spring(k, c);
+    els.forEach((el, i) => play(el, '_moEnter', sp, (x) => ({ opacity: clamp(x * 1.3, 0, 1), translate: `0 ${((1 - x) * dy).toFixed(2)}px` }), i * gap * 1000));
   }
   // Блок раскрыли (сняли класс fold) — его строки выезжают по очереди
   function foldWatch(box, rows) {
@@ -435,17 +435,7 @@ window.UiMotion = (() => {
   /* ---------- Выпадающий список: новое значение «накатывает» снизу (по образцу «Spring dropdown») ---------- */
   function roll(el, dir = 1) {
     if (!el || reduce || !el.isConnected) return;
-    const s = S(0, 420, 26);
-    s.t = 1;
-    run({
-      frame(dt) { step(s, dt); },
-      render() {
-        if (calm(s) || !el.isConnected) { el.style.translate = el.style.opacity = ''; return false; }
-        el.style.translate = `0 ${((1 - s.x) * 6 * dir).toFixed(2)}px`;
-        el.style.opacity = clamp(.35 + .65 * s.x, 0, 1).toFixed(3);
-        return true;
-      },
-    });
+    play(el, '_moRoll', spring(420, 26), (x) => ({ translate: `0 ${((1 - x) * 6 * dir).toFixed(2)}px`, opacity: clamp(.35 + .65 * x, 0, 1) }));
   }
   document.addEventListener('change', (e) => {
     const t = e.target;

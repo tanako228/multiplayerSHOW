@@ -5,7 +5,7 @@
    оператора видно, что сделало устройство. Состояние (ctlState) считается, только пока подключено хоть одно
    устройство по WebSocket (ctl:want), раз в 250 мс, и уходит, только если поменялось.
    Настройка — settings.ctl = { on, lan, key }; ключ создаётся сам, «Новый ключ» — старый перестаёт работать.
-   Модуль для Companion — папка companion/ (её показывает кнопка «Папка модуля»). */
+   Модуль для Companion — папка companion/ (её показывает кнопка «Папка модуля», плитка Companion). */
 
 const CTL_CMDS = [
   { a: 'next', d: 'Следующий слайд' },
@@ -268,6 +268,7 @@ window.api.onCtlWant((on) => { ctlWantOn = !!on; ctlSent = ''; if (ctlWantOn) ct
 
 let ctlNet = { on: false, running: false, port: 0, ips: [], clients: 0, seen: null, error: '', mod: '' };
 let ctlBlocked = '';
+let ctlDevs = {}; // что установлено на этом компьютере: { sd: { app, plugin }, dock, tp, comp } (main.js: ctl:devs)
 const ctlNewKey = () => [...crypto.getRandomValues(new Uint8Array(18))].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 24);
 function ctlCfg() {
   if (!settings.ctl || typeof settings.ctl !== 'object') settings.ctl = { ...CTL_DEF };
@@ -302,8 +303,10 @@ function ctlPaint() {
     ? [ctlNet.error ? `Сервер не запустился: ${ctlNet.error}` : 'Сервер запускается…']
     : ['Работает.', ctlNet.clients ? `Подключено устройств: ${ctlNet.clients}.` : '',
       seen ? `Последняя команда: ${seen.ip} в ${new Date(seen.at).toLocaleTimeString()}.` : 'Устройства ещё не подключались.'];
+  $('ctlStat').hidden = !c.on || !!ctlBlocked;
   $('ctlStat').replaceChildren(...parts.filter(Boolean).flatMap((t, i) => (i ? [' ', Object.assign(document.createElement('span'), { textContent: t })] : [Object.assign(document.createElement('span'), { textContent: t })])));
   $('ctlFw').hidden = !c.lan || rmFw.rule;
+  devPaint(c);
   // Touch Portal (tpbridge.js): программа сама подключается к нему как плагин
   $('ctlTp').checked = !!c.tp;
   $('ctlTp').disabled = $('ctlTpInstall').disabled = !!ctlBlocked;
@@ -317,7 +320,7 @@ function ctlPaint() {
   $('ctlTpStat').hidden = tp === 'off';
   // Пульт кнопок: QR с адресом и ключом — только когда включён доступ из сети (иначе планшет не достучится)
   const ready = !!c.on && !!c.lan && !!ctlBase() && !ctlBlocked;
-  $('dkOff').hidden = ready || !!ctlBlocked;
+  $('dkOff').hidden = $('dkOn').hidden = ready || !!ctlBlocked;
   $('dkBox').hidden = !ready;
   $('dkHere').disabled = !!ctlBlocked; $('dkCopy').hidden = !ready;
   const url = ready ? dkUrl() : '';
@@ -342,6 +345,43 @@ function ctlPaint() {
   }
 }
 
+// Плитки «Что подключить?»: выбранная — её шаги ниже; готовое отмечено галочкой
+const DEV_KINDS = ['deck', 'sd', 'dock', 'tp', 'comp', 'http'];
+let devCur = '';
+try { devCur = localStorage.getItem('cp.devTile') || ''; } catch { /* без памяти */ }
+if (!DEV_KINDS.includes(devCur)) devCur = 'deck';
+function devPick(k) {
+  devCur = k;
+  try { localStorage.setItem('cp.devTile', k); } catch { /* без памяти */ }
+  $('devTiles').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.dev === k)));
+  document.querySelectorAll('.dev-pane').forEach((p) => { p.hidden = p.dataset.dev !== k; });
+}
+$('devTiles').addEventListener('click', (e) => { const b = e.target.closest('button[data-dev]'); if (b) devPick(b.dataset.dev); });
+function devPaint(c) {
+  const tpOn = !!(c.tp && ctlNet.tp && ctlNet.tp.status === 'ok');
+  for (const k of ['sd', 'dock', 'tp', 'comp']) {
+    const d = ctlDevs[k] || {};
+    $('dvApp-' + k).classList.toggle('ok', !!d.app);
+    const get = $('dvApp-' + k).querySelector('button');
+    if (get) get.hidden = !!d.app;
+    const pl = $('dvPl-' + k);
+    if (pl) { pl.classList.toggle('ok', !!d.plugin); const b = pl.querySelector('button'); b.textContent = d.plugin ? 'Переустановить' : 'Установить'; b.classList.toggle('primary', !d.plugin); b.disabled = !!ctlBlocked; }
+    $('dvSt-' + k).textContent = k === 'tp' && tpOn ? 'Подключено' : d.plugin ? 'Плагин установлен' : '';
+  }
+  $('dvSt-deck').textContent = c.on && c.lan && ctlBase() && !ctlBlocked ? 'Включено' : '';
+}
+// После «Установить» плагин появляется не сразу (подтверждают в чужом окне) — смотрим ещё минуту
+let devT = 0;
+function devLook(times) {
+  clearTimeout(devT);
+  if (!window.api.ctlDevs) return;
+  window.api.ctlDevs().then((d) => { if (d && !d.err) { ctlDevs = d; ctlPaint(); } }).catch(() => {});
+  if (times > 1) devT = setTimeout(() => { if ($('setDialog').open) devLook(times - 1); }, 3000);
+}
+document.querySelectorAll('#setDialog [data-site]').forEach((b) => b.addEventListener('click', () => { window.api.ctlSite(b.dataset.site).catch(() => {}); }));
+$('dvAddr').addEventListener('click', () => $('ctlAddrCopy').click());
+$('dvKey').addEventListener('click', () => $('ctlKeyCopy').click());
+
 $('ctlOn').addEventListener('change', (e) => { ctlCfg().on = e.target.checked; saveSettings(); ctlApply(); });
 $('ctlLan').addEventListener('change', (e) => {
   ctlCfg().lan = e.target.checked;
@@ -349,7 +389,7 @@ $('ctlLan').addEventListener('change', (e) => {
   ctlApply();
   if (e.target.checked) window.api.remoteFw().then((f) => { if (f) rmFw = f; ctlPaint(); }).catch(() => {});
 });
-$('ctlAddrCopy').addEventListener('click', () => { if (ctlBase()) ctlCopy(ctlBase(), 'Адрес скопирован'); });
+$('ctlAddrCopy').addEventListener('click', () => { if (ctlBase()) ctlCopy(ctlBase(), 'Адрес скопирован'); else flashStatus('Сначала включите «Разрешить управление»', true); });
 $('ctlKeyCopy').addEventListener('click', () => ctlCopy(ctlCfg().key, 'Ключ скопирован'));
 $('ctlKeyNew').addEventListener('click', async () => {
   if (!(await askYes('Создать новый ключ? Устройства со старым ключом перестанут управлять программой — в Companion нужно будет вставить новый.', 'Новый ключ', true))) return;
@@ -366,7 +406,7 @@ $('ctlSdInstall').addEventListener('click', async () => {
   if (!ctlCfg().on) { ctlCfg().on = true; saveSettings(); ctlApply(); }
   const r = await window.api.ctlPlugin('sd', true).catch(() => ({ err: 'no' }));
   if (r && r.err) flashStatus(r.err === 'none' ? 'Файл плагина не найден — переустановите программу' : 'Не открылось. Установлена ли программа Stream Deck? Файл плагина — в «Папке плагина»', true);
-  else flashStatus('Подтвердите установку в окне Stream Deck');
+  else { flashStatus('Подтвердите установку в окне Stream Deck'); devLook(20); }
 });
 $('ctlTp').addEventListener('change', (e) => { ctlCfg().tp = e.target.checked; saveSettings(); ctlApply(); });
 // Плагин Touch Portal: файл .tpp открывает Touch Portal и спрашивает, импортировать ли
@@ -375,7 +415,7 @@ $('ctlTpInstall').addEventListener('click', async () => {
   if (!ctlCfg().tp) { ctlCfg().tp = true; saveSettings(); ctlApply(); }
   const r = await window.api.ctlPlugin('tp', true).catch(() => ({ err: 'no' }));
   if (r && r.err) flashStatus(r.err === 'none' ? 'Файл плагина не найден — переустановите программу' : 'Не открылось. Установлен ли Touch Portal? Файл плагина — в «Папке плагина»', true);
-  else flashStatus('Подтвердите импорт в окне Touch Portal');
+  else { flashStatus('Подтвердите импорт в окне Touch Portal'); devLook(20); }
 });
 let dkQrFor = '';
 const dkUrl = () => `${ctlBase()}/deck/#k=${encodeURIComponent(ctlCfg().key)}`;
@@ -439,7 +479,7 @@ $('ctlDockInstall').addEventListener('click', async () => {
   if (ctlBlocked) return;
   if (!ctlCfg().on) { ctlCfg().on = true; saveSettings(); ctlApply(); }
   const r = await window.api.ctlPlugin('dock', true).catch(() => ({ err: 'no' }));
-  if (r && r.ok) flashStatus('Плагин установлен — перезапустите программу Control Deck или Stream Dock');
+  if (r && r.ok) { flashStatus('Плагин установлен — перезапустите программу Control Deck или Stream Dock'); devLook(1); }
   else flashStatus({ none: 'Файл плагина не найден — переустановите программу', noapp: 'Программа Fifine Control Deck или Stream Dock на этом компьютере не найдена', busy: 'Плагин занят: закройте Control Deck или Stream Dock и нажмите ещё раз' }[r && r.err] || 'Плагин не установился', true);
 });
 $('ctlDockDir').addEventListener('click', () => { window.api.ctlPlugin('dock', false).catch(() => {}); });
@@ -456,6 +496,8 @@ window.api.onCtlInfo((n) => { if (n) ctlNet = n; ctlPaint(); });
 // Раздел открыли — свежие сведения и брандмауэр
 function ctlShow() {
   cuFilled = false;
+  devPick(devCur);
+  devLook(1);
   window.api.ctlInfo().then((n) => { if (n) ctlNet = n; ctlPaint(); }).catch(() => {});
   if (ctlCfg().lan) window.api.remoteFw().then((f) => { if (f) rmFw = f; ctlPaint(); }).catch(() => {});
   ctlPaint();

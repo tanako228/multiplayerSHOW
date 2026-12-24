@@ -169,24 +169,19 @@ function vcPeek(s) { openChapter(s.bi, s.ci); if (!s.whole) { refSel = { v1: s.v
 const vcDocked = () => !!settings.vcDock && !!document.getElementById('vcDockIn');
 const vcHost = () => document.getElementById(vcDocked() ? 'vcDockIn' : 'vcPanel');
 function vcShown() {
-  if (vcDocked()) return !document.getElementById('vcBox').hidden;
+  if (vcDocked()) return asShown('voice');
   const p = document.getElementById('vcPanel');
   return !!p && !p.hidden;
 }
 function vcOpen() {
   if (vcDocked()) {
-    const b = document.getElementById('vcBox');
-    b.hidden = false;
-    if (settings.vcDockOpen === false) { settings.vcDockOpen = true; saveSettings(); }
+    asShow('voice');
     const fp = document.getElementById('vcPanel');
     if (fp) fp.hidden = true;
     window.api.voiceState().then((st) => { vcModels = st; vcState = st.on ? (vcState === 'off' ? 'on' : vcState) : vcState === 'loading' ? 'loading' : 'off'; vcPaint(); });
     vcPaint();
-    b.scrollIntoView({ block: 'nearest' });
     return;
   }
-  const db = document.getElementById('vcBox');
-  if (db) db.hidden = true;
   let p = document.getElementById('vcPanel');
   if (!p) {
     p = svEl('div');
@@ -198,20 +193,22 @@ function vcOpen() {
     p.style.bottom = pos.b != null ? pos.b + 'px' : '60px';
   }
   p.hidden = false;
+  asBarPaint();
   window.api.voiceState().then((s) => { vcModels = s; vcState = s.on ? (vcState === 'off' ? 'on' : vcState) : vcState === 'loading' ? 'loading' : 'off'; vcPaint(); }); // «Включаю…» не сбрасывать
   vcPaint();
 }
-// Значок в верхней строке (рядом с «Медиапулом»): открыть панель или спрятать (распознавание не выключается)
-document.getElementById('voiceOpen')?.addEventListener('click', () => { if (vcShown()) vcClose(); else vcOpen(); });
+// Значок — в ряду под предпросмотром (aside.js: asToggle): открыть панель или спрятать (распознавание не выключается)
 function vcClose() {
-  const p = document.getElementById(vcDocked() ? 'vcBox' : 'vcPanel');
+  if (vcDocked()) { asHide('voice'); return; } // блок спрятан — и после перезапуска
+  const p = document.getElementById('vcPanel');
   if (p) p.hidden = true;
-  if (vcDocked()) { settings.vcDockOpen = false; saveSettings(); } // блок спрятан — и после перезапуска
+  asBarPaint();
 }
 // Перенесённая под предпросмотр панель видна сразу после запуска (как другие блоки), если её не прятали
-if (settings.vcDock && settings.vcDockOpen !== false) setTimeout(vcOpen, 0);
+if (vcDocked() && asShown('voice')) setTimeout(vcOpen, 0);
 // Перенести: плавающее окно ↔ блок под предпросмотром (рядом со «Слоями», «Проигрывателем», «Макросами», «Таймерами»)
 function vcDockSet(on) {
+  if (!on) asHide('voice'); // место под предпросмотром освобождается
   settings.vcDock = !!on;
   saveSettings();
   const old = document.getElementById(on ? 'vcPanel' : 'vcDockIn');

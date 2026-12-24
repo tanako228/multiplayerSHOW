@@ -84,7 +84,7 @@ const S = {
 	noApp: ['multiplayerSHOW not found. Start it and turn on Settings → External devices', 'multiplayerSHOW не найдена. Запустите её и включите «Настройки → Внешние устройства»', 'multiplayerSHOW-d ei leitud. Käivitage see ja lülitage sisse Seaded → Välisseadmed'],
 	badKey: ['Wrong key — copy it from Settings → External devices', 'Неверный ключ — скопируйте его в «Настройки → Внешние устройства»', 'Vale võti — kopeerige see menüüst Seaded → Välisseadmed'],
 	offApp: ['Control from devices is turned off in multiplayerSHOW', 'Управление с устройств выключено в multiplayerSHOW', 'Seadmetest juhtimine on multiplayerSHOW-s välja lülitatud'],
-	lanOff: ['multiplayerSHOW does not accept other computers: Settings → External devices → “From other devices on the network”', 'multiplayerSHOW не принимает другие компьютеры: «Настройки → Внешние устройства → С других устройств в сети»', 'multiplayerSHOW ei võta vastu teisi arvuteid: Seaded → Välisseadmed → „Teistest seadmetest võrgus“'],
+	lanOff: ['multiplayerSHOW does not accept other computers: Settings → External devices → “Network access”', 'multiplayerSHOW не принимает другие компьютеры: «Настройки → Внешние устройства → Доступ из сети»', 'multiplayerSHOW ei võta vastu teisi arvuteid: Seaded → Välisseadmed → „Juurdepääs võrgust“'],
 }
 
 let ws = null

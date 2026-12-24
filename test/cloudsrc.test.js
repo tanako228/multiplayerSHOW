@@ -242,3 +242,79 @@ test('«Вернуть как было»: отложенное при скачи
   assert.deepEqual(B.lib.libraries.map((x) => x.id), ['L']);
   assert.equal(out.set.volume, 0.5);
 });
+
+/* ----- «Мониторы этого компьютера» — часть 'monitors' (pcpart.js) ----- */
+const { PC_SET } = require('../sync/pcpart.js');
+for (const k of PC_SET) PARTS.set[k] = 'monitors';
+PARTS.lib.screens = 'screens'; PARTS.lib.scenes = 'screens';
+const setOf = (pc) => JSON.parse(pc.ls['cp.settings']);
+const putSet = (pc, o) => { pc.ls['cp.settings'] = JSON.stringify({ ...setOf(pc), ...o }); };
+const tv = (n) => ({ kind: 'display', display: n, dkey: 'TV|1920x1080@' + n + ',0' });
+
+test('один профиль дома и в церкви: вид экранов общий, мониторы у каждого свои', async (t) => {
+  const p = memoryProvider();
+  const parts = [...ALL, 'screens'];
+  const A = computer('A', p, { parts }), B = computer('B', p, { parts });
+  t.after(() => { A.done(); B.done(); });
+  A.lib.screens = [{ id: 'main', name: 'Зал', enabled: true, outputs: [] }, { id: 'e2', name: 'Экран 2', enabled: true, outputs: [tv(2)] }];
+  A.lib.scenes = [{ id: 'c1', name: 'Хор', on: true, outputs: [tv(3)] }];
+  putSet(A, { outDisplay: 1, outDisplayKey: 'TV|1920x1080@1,0' });
+  await A.sync();
+  await B.sync();
+  assert.deepEqual(B.lib.screens.map((x) => [x.id, x.name, x.enabled, x.outputs.length]), [['main', 'Зал', false, 0], ['e2', 'Экран 2', false, 0]]);
+  assert.equal(setOf(B).outDisplay, undefined);
+
+  // дома назначили свои мониторы и поправили вид
+  B.t = 2000;
+  B.lib.screens[1].outputs = [tv(77)]; B.lib.screens[1].enabled = true; B.lib.screens[1].name = 'Боковой';
+  B.lib.scenes[0].name = 'Хор 2';
+  putSet(B, { outDisplay: 70, volume: 0.5 });
+  await B.sync();
+  A.t = 3000;
+  await A.sync();
+  assert.equal(A.lib.screens[1].name, 'Боковой');
+  assert.deepEqual(A.lib.screens[1].outputs, [tv(2)]);
+  assert.equal(A.lib.screens[1].enabled, true);
+  assert.deepEqual(A.lib.scenes[0], { id: 'c1', name: 'Хор 2', outputs: [tv(3)], on: true });
+  assert.equal(setOf(A).outDisplay, 1);
+  assert.equal(setOf(A).volume, 0.5);
+  assert.deepEqual(B.lib.screens[1].outputs, [tv(77)]);
+  assert.equal(quiet(await A.sync()), 0);
+
+  // сменили только монитор — в облако ничего не уходит
+  A.lib.screens[1].outputs = [tv(5)]; putSet(A, { outDisplay: 9 });
+  assert.equal(quiet(await A.sync()), 0);
+});
+
+test('второй компьютер ещё со старой версией: его мониторы сюда не попадают', async (t) => {
+  const p = memoryProvider();
+  const parts = [...ALL, 'screens'];
+  const A = computer('A', p, { parts }), B = computer('B', p, { parts });
+  t.after(() => { A.done(); B.done(); });
+  A.lib.screens = [{ id: 'main', name: 'Зал', enabled: true, outputs: [tv(2)] }];
+  await A.sync(); await B.sync();
+  // запись старой версии: выходы внутри экрана, монитор зала среди настроек
+  const { sha1 } = require('../sync/core.js');
+  const docs = {};
+  for (const [k, v] of [['lib/screens/main', { id: 'main', name: 'Старый', enabled: false, outputs: [tv(8)] }], ['set/outDisplay', 8]]) {
+    const b = Buffer.from(JSON.stringify(v)); const h = sha1(b);
+    await p.write(`blobs/${h.slice(0, 2)}/${h}`, b); docs[k] = { h, t: 9000, z: b.length };
+  }
+  await p.write('devices/old.json', Buffer.from(JSON.stringify({ v: 1, id: 'old', docs })));
+  putSet(A, { outDisplay: 1 });
+  await A.sync();
+  assert.deepEqual(A.lib.screens[0], { id: 'main', name: 'Старый', outputs: [tv(2)], enabled: true });
+  assert.equal(setOf(A).outDisplay, 1);
+});
+
+test('«Мониторы» отмечены — переносятся и они (замена компьютера)', async (t) => {
+  const p = memoryProvider();
+  const parts = [...ALL, 'screens', 'monitors'];
+  const A = computer('A', p, { parts }), B = computer('B', p, { parts });
+  t.after(() => { A.done(); B.done(); });
+  A.lib.screens = [{ id: 'main', name: 'Зал', enabled: true, outputs: [tv(2)] }];
+  putSet(A, { outDisplay: 1 });
+  await A.sync(); await B.sync();
+  assert.deepEqual(B.lib.screens[0], { id: 'main', name: 'Зал', outputs: [tv(2)], enabled: true });
+  assert.equal(setOf(B).outDisplay, 1);
+});
