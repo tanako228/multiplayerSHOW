@@ -2419,8 +2419,7 @@ async function biblePaste() {
   const first = t.split(/\r?\n/).pop().trim(); // у скопированных стихов место — последней строкой
   const r = first.length <= 40 ? Bible.parseRef(first) : null;
   if (r && Bible.findBook(bible, r.token) >= 0) { $('refInput').value = first; goRef(); return; }
-  $('searchInput').value = t.replace(/\s+/g, ' ').slice(0, 120);
-  syncSearchClear();
+  $('refInput').value = t.replace(/\s+/g, ' ').slice(0, 120);
   doSearch();
 }
 
@@ -2866,7 +2865,7 @@ function highlight(text, re) {
 
 function doSearch() {
   if (!bible) return;
-  const q = $('searchInput').value.trim();
+  const q = $('refInput').value.trim();
   if (!q) { resultsEl.hidden = true; return; }
   const { results, words, more } = Bible.search(bible, q, 'all');
   const re = Bible.highlightRegex(words);
@@ -3271,23 +3270,21 @@ $('trDlgDone').addEventListener('click', () => $('trDialog').close());
 
 // Одно место — показать; несколько («Ин 3:16; Пс 22», строки из плана проповеди) — окно со списком (tools.js: refEnter)
 $('refGo').addEventListener('click', () => refEnter());
-$('refInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') refEnter(); });
+// Удержанный Enter не считается: из Ctrl+F им сюда приходят, на экран место идёт отдельным нажатием
+$('refInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.repeat) refEnter(); });
 $('refInput').addEventListener('input', debounce(previewRef, 120));
-$('searchInput').addEventListener('input', debounce(() => {
-  const q = $('searchInput').value.trim();
-  if (!q) resultsEl.hidden = true;
-  else if (q.length >= 2) doSearch();
+// Печатают не место, а слова («любовь вера») — сразу ищем стихи; напечатали место — найденное закрываем
+$('refInput').addEventListener('input', debounce(() => {
+  const q = $('refInput').value.trim();
+  if (!q || (/\d/.test(q) && refIsPlace(q))) resultsEl.hidden = true;
+  else if (q.length >= 3 && !refIsPlace(q) && !refListOk(q)) doSearch();
 }, 250));
-// Крестик в поле поиска: стереть всё и закрыть результаты
-const syncSearchClear = () => { $('searchClear').hidden = !$('searchInput').value; };
-$('searchInput').addEventListener('input', syncSearchClear);
-$('searchClear').addEventListener('click', () => {
-  $('searchInput').value = '';
-  syncSearchClear();
+// Крестик в поле (виден, пока в нём что-то есть, — index.html): стереть всё и закрыть найденное
+$('refClear').addEventListener('click', () => {
+  $('refInput').value = '';
   resultsEl.hidden = true;
-  $('searchInput').focus();
+  $('refInput').focus();
 });
-$('searchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
 $('resultsClose').addEventListener('click', () => { resultsEl.hidden = true; });
 document.querySelectorAll('.bibleAddBtn').forEach((b) => b.addEventListener('click', pickBibles));
 
@@ -3426,7 +3423,7 @@ const ACTIONS = [
   ]],
   ['Библия', [
     ['refFocus', 'Ввести место (Ин 3:16)', ['Ctrl+KeyL'], () => { setTab('bible'); $('refInput').select(); $('refInput').focus(); }],
-    ['searchFocus', 'Поиск по словам', ['Ctrl+Shift+KeyF'], () => { setTab('bible'); $('searchInput').select(); $('searchInput').focus(); }],
+    ['searchFocus', 'Поиск по Библии: место, слова, список мест', ['Ctrl+Shift+KeyF'], () => openQuick(true, 'bible')],
     ['bmAdd', 'Добавить в закладки', ['Ctrl+KeyD'], () => { if (tab === 'bible') addBookmark(); }],
     ['bmToggle', 'Показать или скрыть закладки', ['Ctrl+KeyB'], () => { if (tab === 'bible' && bible) setDockOpen(!settings.bmOpen); }],
     ['bibleToPl', 'Добавить стихи в плейлист', ['Ctrl+KeyP'], () => { if (tab === 'bible') svcAddBible(); }],

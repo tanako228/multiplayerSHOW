@@ -1,4 +1,6 @@
-/* ===== Быстрый поиск медиафайлов (Ctrl+S — окно, Ctrl+F — сразу поиск) =====
+/* ===== Быстрый поиск (Ctrl+S — окно, Ctrl+F — сразу поиск, Ctrl+Shift+F — только по Библии) =====
+   Библия (qBible…): место («Ин 3:16») — первой строкой, Enter открывает его в разделе «Библия» и выделяет, на экран НЕ выводит;
+   под ним — презентации с этими же стихами. Слова — стихи, где они есть. Список мест — все сразу в выбранный плейлист.
    Всё сразу: песни и презентации всех библиотек и плейлистов + файлы закреплённых папок
    медиапула и папки «Музыки» со всеми подпапками. Карты: точки и маршруты всех карт (Enter — открыть на «Картах»). Стрелки — выбор и предпросмотр,
    Ctrl+Enter — в выбранный плейлист (только плейлисты). Щелчок мимо окна — закрыть, крестик в строке — стереть запрос.
@@ -8,7 +10,7 @@
    В строке — библиотека пункта; правая кнопка — «Открыть в библиотеке» (gotoItem) и «Показать в проводнике». */
 
 const Q_ROW = 30; // высота строки списка (список рисуется только видимой частью — песен тысячи)
-const Q_KINDS = [['all', 'Все'], ['song', 'Песни'], ['pres', 'Презентации'], ['image', 'Фото'], ['video', 'Видео'], ['audio', 'Музыка'], ['map', 'Карты'], ['block', 'Блоки'], ['cmd', 'Функции']];
+const Q_KINDS = [['all', 'Все'], ['bible', 'Библия'], ['song', 'Песни'], ['pres', 'Презентации'], ['image', 'Фото'], ['video', 'Видео'], ['audio', 'Музыка'], ['map', 'Карты'], ['block', 'Блоки'], ['cmd', 'Функции']];
 
 let qAll = [];        // все пункты: { item } из библиотеки или { file } с диска
 let qFiles = null;    // файлы с диска (читаются при открытии окна)
@@ -56,6 +58,7 @@ function qGoto(kind, id, item) {
 function qOpen(r = qRes[qSel]) {
   if (!r || r.head) return;
   if (r.cmd) { Cmds.run(r); return; }
+  if (r.bl) { if (r.bl.list) quickAdd(); else qBibleGoto(r); return; }
   if (r.mp) { qMapGoto(r); return; }
   if (r.file) { qPoolGoto(r.file); return; }
   const places = itemPlaces(r.item);
@@ -89,6 +92,7 @@ function qMenu(e, i) {
   if (r.cmd) { showMenu(e, [{ label: 'Выполнить', key: 'Enter', fn: () => Cmds.run(r) }, ...(r.cmd.act ? [{ label: 'Назначить клавишу…', fn: () => { closeQuick(); openKeysAt(r.cmd.act); } }] : [])]); return; }
   const pl = lib.playlists.find((p) => p.id === qPlId);
   const add = pl ? [{ label: `Добавить в плейлист «${pl.name}»`, key: 'Ctrl+Enter', fn: quickAdd }] : [];
+  if (r.bl) { showMenu(e, [r.bl.list ? { label: 'Открыть списком', fn: () => qBibleList(r) } : { label: 'Открыть в «Библии»', key: 'Enter', fn: () => qBibleGoto(r) }, ...(add.length ? ['-', ...add] : [])]); return; }
   if (r.file) { showMenu(e, [{ label: 'Открыть в медиапуле', key: 'Enter', fn: () => qPoolGoto(r.file) }, ...(add.length ? ['-', ...add] : []), ...revealItems(r.file.path)]); return; }
   if (r.mp) { showMenu(e, [{ label: `Открыть на карте «${r.mp.m.name}»`, key: 'Enter', fn: () => qMapGoto(r) }, ...(add.length ? ['-', ...add] : [])]); return; }
   const places = itemPlaces(r.item).map((p) => ({ label: `${p.kind === 'lib' ? 'Открыть в библиотеке' : 'Открыть в плейлисте'} «${p.name}»`, fn: () => qGoto(p.kind, p.id, r.item) }));
@@ -105,6 +109,7 @@ function qCollect() {
   const files = (qFiles || []).map((file) => ({ file, name: file.name }));
   qAll = items.concat(files, qMapRows());
   qText = new WeakMap();
+  qItemRefs = new WeakMap();
   for (const r of qAll) {
     r.kind = qKindOf(r);
     r.key = r.mp ? qNorm(r.name + ' ' + r.mp.m.name) : qNorm(r.name + ' ' + (r.item && r.item.song ? (r.item.song.number || '') + ' ' + (r.item.song.genre || '') : ''));
@@ -140,12 +145,98 @@ function qSongText(item) {
   return qText.get(item);
 }
 
+/* ---------- Библия ---------- */
+// Место или список мест → верхняя строка; null — это не место. Название книги без цифр («Исход») — место только в разделе «Библия»
+function qBibleRef(raw) {
+  if (!bible || !raw) return null;
+  const digits = /\d/.test(raw);
+  if (refListOk(raw)) {
+    const { items, bad } = parseRefList(raw);
+    return { kind: 'bible', name: `Список мест: ${items.length} — добавить в плейлист`, bl: { list: true, raw, bad, refs: items.map(bmRef), groups: items.map(bmKeys).filter((k) => k.length) } };
+  }
+  const src = raw.replace(/[\s:.,–—-]+$/, ''); // ещё печатают: «Ин 3:»
+  if (isRefList(src) || (!digits && qKind !== 'bible') || (src.match(/[a-zа-яё]/gi) || []).length < 2) return null;
+  const keys = parseRefList(src).items.flatMap(bmKeys);
+  if (!keys.length) return null;
+  const at = parseRefList(src).items;
+  return { kind: 'bible', name: at.length > 1 ? refString(keys) : bmRef(at[0]), bl: { keys, groups: [keys] } };
+}
+// Стихи по словам
+function qBibleWords(raw, limit) {
+  if (!bible) return { rows: [], more: false };
+  const { results, words, more } = Bible.search(bible, raw, 'all', limit);
+  const re = Bible.highlightRegex(words);
+  return { more, rows: results.map((x) => { const keys = [vkey(x.bi, x.ci, x.v)]; return { kind: 'bible', name: `${bible.books[x.bi].name} ${x.ci + 1}:${x.v}`, bl: { keys, groups: [keys], text: x.text, re } }; }) };
+}
+// Презентации, где есть хоть один из этих стихов. Стихи пункта — как «канон:глава:стих», чтобы совпало и в другом переводе
+let qItemRefs = new WeakMap();
+const qCanonKey = (k) => { const { bi, ci, v } = unkey(k); return `${bible.books[bi].canon || 'b' + bi}:${ci}:${v}`; };
+function qRefsOf(item) {
+  if (!qItemRefs.has(item)) {
+    const set = new Set();
+    if (item.bref && Array.isArray(item.bref.vs)) for (const [ci, v] of item.bref.vs) set.add(`${item.bref.canon || 'b' + item.bref.bi}:${ci}:${v}`);
+    else for (const s of item.slides) if (s.k === 'bible' && s.ref) for (const it of parseRefList(s.ref).items) for (const k of bmKeys(it)) set.add(qCanonKey(k));
+    qItemRefs.set(item, set);
+  }
+  return qItemRefs.get(item);
+}
+function qSamePlace(keys) {
+  const want = keys.map(qCanonKey);
+  return qAll.filter((r) => { if (!r.item) return false; const have = qRefsOf(r.item); return have.size > 0 && want.some((k) => have.has(k)); });
+}
+// Открыть в разделе «Библия» и выделить; на экран не выводится
+function qBibleGoto(r) {
+  closeQuick();
+  bibleReveal(r.bl.keys);
+}
+// Список мест — в окно, откуда места тянут по одному (tools.js: openRefPick)
+function qBibleList(r) {
+  closeQuick();
+  if (tab !== 'bible') setTab('bible');
+  openRefPick(r.bl.raw);
+}
+function qBiblePreview(box, r) {
+  const b = r.bl;
+  const bar = qEl('div', 'q-cmdbtns');
+  const btn = (text, cls, fn) => { const x = qEl('button', cls, text); x.addEventListener('click', fn); bar.append(x); };
+  const text = qEl('div', 'q-text');
+  if (b.list) {
+    box.append(qEl('div', 'q-meta', 'Каждое место станет отдельной презентацией в плейлисте, выбранном внизу окна'));
+    b.refs.forEach((t) => { const d = qEl('div', '', t); d.dataset.noi18n = ''; text.append(d); });
+    btn('Открыть списком', '', () => qBibleList(r));
+    box.append(bar, text);
+    if (b.bad.length) box.append(qEl('div', 'q-meta', `Не удалось понять (${b.bad.length}): ${b.bad.join(' · ')}`));
+    return;
+  }
+  box.append(qEl('div', 'q-meta', bible.name));
+  box.lastChild.dataset.noi18n = '';
+  btn('Открыть в «Библии»', 'primary', () => qBibleGoto(r));
+  text.dataset.noi18n = '';
+  for (const k of b.keys.slice(0, 80)) {
+    const { bi, ci, v } = unkey(k);
+    const d = qEl('div');
+    d.append(b.keys.length > 1 ? v + ' ' : '', highlight(bible.books[bi].chapters[ci][v - 1], b.re));
+    text.append(d);
+  }
+  box.append(text, bar);
+}
+
 // Поиск: сначала точный номер песни, потом название с начала, потом в названии, потом в словах песни
 function qSearch() {
   const q = qNorm($('qInput').value.trim());
   const words = q.split(/\s+/).filter(Boolean);
+  const raw = $('qInput').value.trim();
+  const ref = words.length && (qKind === 'all' || qKind === 'bible') ? qBibleRef(raw) : null;
   const pool = qKind === 'all' ? qAll : qAll.filter((r) => r.kind === qKind);
-  if (!words.length) qRes = pool;
+  if (qKind === 'bible') {
+    // Место и слова вместе: «Исход» — и книга, и слово
+    qRes = ref ? [ref] : [];
+    if (words.length && !(ref && /\d/.test(raw))) {
+      const w = qBibleWords(raw, 400);
+      if (w.rows.length && (ref || w.more)) qRes.push({ head: true, name: w.more ? 'Стихи с этими словами — первые 400, уточните запрос' : 'Стихи с этими словами' });
+      qRes.push(...w.rows);
+    }
+  } else if (!words.length) qRes = pool;
   else {
     const tiers = [[], [], [], []];
     for (const r of pool) {
@@ -156,6 +247,15 @@ function qSearch() {
       else if (r.mp && words.every((w) => qMpText(r).includes(w))) tiers[3].push(r);
     }
     qRes = tiers.flat();
+    if (ref) {
+      // Место Писания — первой строкой, под ним презентации с этими же стихами, потом остальное найденное
+      const same = ref.bl.list ? [] : qSamePlace(ref.bl.keys);
+      const rest = [...same, ...qRes.filter((r) => !same.includes(r))];
+      qRes = rest.length ? [ref, { head: true, name: 'Песни, презентации и файлы' }, ...rest] : [ref];
+    } else if (qKind === 'all' && words.some((w) => w.length > 2)) {
+      const w = qBibleWords(raw, 40);
+      if (w.rows.length) qRes = [...qRes, { head: true, name: w.more ? 'Библия — первые 40 стихов, все — в «Библия» выше' : 'Библия' }, ...w.rows];
+    }
   }
   // Функции и настройки (cmdsearch.js) — отдельной частью под песнями и файлами
   if (qKind === 'cmd') qRes = words.length ? Cmds.find(q, words) : Cmds.list();
@@ -174,6 +274,7 @@ function qRenderKinds() {
   $('qKinds').replaceChildren(...Q_KINDS.map(([k, name]) => {
     const n = k === 'cmd' ? Cmds.list().length : k === 'all' ? qAll.length : qAll.filter((r) => r.kind === k).length;
     const b = Object.assign(document.createElement('button'), { className: 'q-kind' + (k === qKind ? ' on' : ''), textContent: `${I18n.t(name)} ${n}` });
+    if (k === 'bible') b.textContent = I18n.t(name); // стихи не считаем — их десятки тысяч
     b.addEventListener('click', () => { qKind = k; qSearch(); $('qInput').focus(); });
     return b;
   }));
@@ -183,6 +284,7 @@ function qRenderKinds() {
 
 function qIcon(r) {
   if (r.cmd) return Icons.el(r.cmd.icon);
+  if (r.bl) return Icons.el(r.bl.list ? 'list' : 'bible');
   if (r.mp) return r.mp.pt ? mpDot(MapView.colorOf(r.mp.pt), MapView.iconOf(r.mp.pt), 'q-mpdot') : Object.assign(mpEl('span', 'q-mpsw'), { style: '--c:' + r.mp.rt.color });
   if (r.item) return itemIcon(r.item);
   return ico({ image: 'image', video: 'video', audio: 'audio', presentation: 'deck' }[r.file.type] || 'custom');
@@ -201,18 +303,20 @@ function qRenderList() {
     const row = Object.assign(document.createElement('div'), { className: 'q-row' + (i === qSel ? ' sel' : '') });
     row.style.top = i * Q_ROW + 'px';
     if (r.head) { row.className = 'q-row q-headrow'; row.textContent = r.name; rows.push(row); continue; }
-    const where = r.cmd ? r.cmd.key || r.cmd.where : r.mp ? 'Карта «' + r.mp.m.name + '»' : r.item ? qWhereShort(r.item) : baseName(r.file.dir || '');
+    const where = r.bl ? r.bl.text || (r.bl.list ? 'Enter — добавить' : 'Библия') : r.cmd ? r.cmd.key || r.cmd.where : r.mp ? 'Карта «' + r.mp.m.name + '»' : r.item ? qWhereShort(r.item) : baseName(r.file.dir || '');
     row.append(qIcon(r), Object.assign(document.createElement('span'), { className: 'n', textContent: r.name }),
       Object.assign(document.createElement('span'), { className: 'w', textContent: where }));
+    if (r.bl && r.bl.text) { row.classList.add('q-verse'); row.dataset.noi18n = ''; row.lastChild.replaceChildren(highlight(r.bl.text, r.bl.re)); }
     row.addEventListener('mousedown', (e) => { e.preventDefault(); qTipHide(); if (e.button === 0 && i !== qSel) qPick(i); });
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); qMenu(e, i); });
     if (r.cmd) { row.classList.toggle('q-keyed', !!r.cmd.key); row.addEventListener('click', () => qOpen(r)); rows.push(row); continue; }
     row.addEventListener('dblclick', () => qOpen(r));
+    if (r.bl) { rows.push(row); continue; }
     row.addEventListener('mouseenter', () => qTipArm(row, r));
     row.addEventListener('mouseleave', qTipHide);
     rows.push(row);
   }
-  if (!qRes.length) rows.push(Object.assign(document.createElement('div'), { className: 'q-none', textContent: qAll.length ? 'Ничего не найдено' : 'Пока нет ни песен, ни файлов' }));
+  if (!qRes.length) rows.push(Object.assign(document.createElement('div'), { className: 'q-none', textContent: qKind === 'bible' && !$('qInput').value.trim() ? 'Напишите место (Ин 3:16), слова из стиха или вставьте список мест' : qKind === 'bible' && !bible ? 'Сначала добавьте перевод Библии' : qAll.length || qKind === 'bible' ? 'Ничего не найдено' : 'Пока нет ни песен, ни файлов' }));
   box.replaceChildren(...rows);
 }
 
@@ -272,6 +376,7 @@ function qPreview() {
   if (!r) return;
   box.append(qEl('h3', 'q-title', r.name));
   if (r.cmd) { Cmds.preview(box, r); return; }
+  if (r.bl) { qBiblePreview(box, r); return; }
   if (r.mp) { qMapPreview(box, r); return; }
   if (r.item) {
     // Где лежит — ссылки: щелчок открывает библиотеку (плейлист) и показывает в ней этот пункт
@@ -406,6 +511,16 @@ async function quickAdd() {
   if (!r || r.cmd || r.head) return;
   if (AirMode.deny()) return;
   if (!pl) { qMsg('Сначала создайте плейлист'); return; }
+  if (r.bl) {
+    const x = bibleAddGroups(r.bl.groups, 'pl', pl);
+    if (!x) return;
+    lib.lastPl = pl.id;
+    saveLib();
+    const what = x.names.length > 1 ? `мест Писания: ${x.names.length}` : x.names[0];
+    qMsg(`Добавлено в «${pl.name}»: ${what}`);
+    flashStatus(`«${what}» → плейлист «${pl.name}»`);
+    return;
+  }
   let added = [];
   if (r.mp) { const sl = mpSlideOf(qMpTarget(r)); added = [{ id: newId(), type: 'pres', kind: 'map', name: sl.name, slides: [sl] }]; lib.items[added[0].id] = added[0]; }
   else if (r.item) added = [r.item];
@@ -432,8 +547,11 @@ function qMsg(t) {
   qMsgTimer = setTimeout(() => { $('qMsg').textContent = ''; }, 3000);
 }
 
-async function openQuick(focusSearch) {
+// kind — с какого вида начать ('bible' — Ctrl+Shift+F); Ctrl+F и лупа — всегда со «Все», чтобы Enter на месте вёл в «Библию»
+async function openQuick(focusSearch, kind) {
   const was = quickOpen();
+  if (kind || (focusSearch && !was)) qKind = kind || 'all';
+  if (kind && was) qSearch();
   $('quick').hidden = false;
   if (!was) {
     qCollect();
@@ -448,7 +566,7 @@ async function openQuick(focusSearch) {
       const cur = qRes[qSel];
       qCollect();
       qSearch();
-      const i = cur ? qRes.indexOf(qRes.find((r) => (r.item && r.item === cur.item) || (r.file && cur.file && r.file.path === cur.file.path))) : -1;
+      const i = cur ? qRes.indexOf(qRes.find((r) => (r.item && r.item === cur.item) || (r.bl && cur.bl && r.name === cur.name) || (r.file && cur.file && r.file.path === cur.file.path))) : -1;
       if (i > 0) qPick(i);
     });
   }
@@ -470,6 +588,7 @@ const toggleQuick = () => (quickOpen() ? closeQuick() : openQuick(false));
 // Лупа в строке вкладок — то же, что Ctrl+F (повторный щелчок закрывает)
 $('quickBtn').addEventListener('click', () => (quickOpen() ? closeQuick() : openQuick(true)));
 $('qInput').addEventListener('input', () => { qSyncClear(); qSearch(); });
+$('qInput').addEventListener('paste', (e) => pasteRefList(e, true)); // список мест в несколько строк
 // Крестик в строке поиска — стереть запрос целиком
 const qSyncClear = () => { $('qClear').hidden = !$('qInput').value; };
 $('qClear').addEventListener('click', () => { $('qInput').value = ''; qSyncClear(); qSearch(); $('qInput').focus(); });

@@ -24,7 +24,7 @@ if (!Array.isArray(settings.asideHide)) {
 const asOne = () => settings.asideMode === 'one';
 const asShown = (key) => (asOne() ? settings.asideOne === key : !settings.asideHide.includes(key));
 
-/* ---------- Порядок: тянуть за ⠿ слева от раздела или правой кнопкой по ⠿, шапке, значку ---------- */
+/* ---------- Порядок один на значки и разделы: тянуть значок вбок, раздел за ⠿ вверх-вниз или правой кнопкой по ⠿, шапке, значку ---------- */
 function blkOrder() {
   const all = asideBlocks().map((b) => b.dataset.blk);
   const saved = Array.isArray(settings.asideOrder) ? settings.asideOrder.filter((k) => all.includes(k)) : [];
@@ -150,7 +150,53 @@ asBtns().forEach((b) => {
 });
 
 let blkDrag = '';
-const blkMarks = () => asideBlocks().forEach((b) => b.classList.remove('blk-before', 'blk-after', 'blk-drag'));
+const blkMarks = () => [...asideBlocks(), ...asBtns()].forEach((b) => b.classList.remove('blk-before', 'blk-after', 'blk-drag'));
+
+/* Значки переставляются мышью прямо в ряду; раздел встаёт на то же место под предпросмотром (порядок общий — asideOrder) */
+asBtns().forEach((b) => {
+  const key = b.dataset.as;
+  b.draggable = true;
+  b.addEventListener('dragstart', (e) => {
+    blkDrag = key;
+    e.dataTransfer.setData('application/x-cp-blk', key);
+    e.dataTransfer.effectAllowed = 'move';
+    requestAnimationFrame(() => b.classList.add('blk-drag'));
+  });
+  b.addEventListener('dragend', () => { blkDrag = ''; blkMarks(); });
+  b.addEventListener('keydown', (e) => {
+    if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    blkMove(key, blkOrder().indexOf(key) + (e.key === 'ArrowLeft' ? -1 : 1));
+    b.focus();
+  });
+});
+// Куда встанет: ближайший к мыши значок, до его середины — перед ним, после — за ним (работает и в просвете, и правее последнего)
+function asBarSpot(x) {
+  const list = asBtns().sort((a, b) => a.style.order - b.style.order).map((b) => ({ b, r: b.getBoundingClientRect() }));
+  const near = list.reduce((m, o) => (Math.abs(x - (o.r.left + o.r.width / 2)) < Math.abs(x - (m.r.left + m.r.width / 2)) ? o : m));
+  return { b: near.b, after: x > near.r.left + near.r.width / 2 };
+}
+$('asBar').addEventListener('dragover', (e) => {
+  if (!blkDrag || !e.dataTransfer.types.includes('application/x-cp-blk')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const { b, after } = asBarSpot(e.clientX);
+  asBtns().forEach((x) => { x.classList.toggle('blk-before', x === b && !after && b.dataset.as !== blkDrag); x.classList.toggle('blk-after', x === b && after && b.dataset.as !== blkDrag); });
+});
+$('asBar').addEventListener('dragleave', (e) => { if (!$('asBar').contains(e.relatedTarget)) asBtns().forEach((x) => x.classList.remove('blk-before', 'blk-after')); });
+$('asBar').addEventListener('drop', (e) => {
+  if (!blkDrag || !e.dataTransfer.types.includes('application/x-cp-blk')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const { b, after } = asBarSpot(e.clientX);
+  const from = blkDrag;
+  blkDrag = '';
+  blkMarks();
+  if (b.dataset.as === from) return;
+  const order = blkOrder().filter((k) => k !== from);
+  blkMove(from, order.indexOf(b.dataset.as) + (after ? 1 : 0));
+});
 asideBlocks().forEach((b) => {
   const key = b.dataset.blk;
   const g = Object.assign(document.createElement('button'), { className: 'blk-grip', textContent: '⠿', draggable: true, title: `Потяните, чтобы переставить блок «${BLK_NAMES[key] || key}» выше или ниже. Правая кнопка — меню` });
@@ -239,7 +285,7 @@ function ltbPaint() {
   ltbLast = ltbSig();
   const box = $('ltbRows');
   const live = ltbLive();
-  const row = (name, sub, on, toggle, can = true) => {
+  const row = (name, sub, on, toggle, open, can = true) => {
     const r = svEl('div', 'ltb-row' + (on ? ' on' : ''));
     const t = svEl('span', 'ltb-t');
     const nm = svEl('b', '', name);
@@ -248,12 +294,15 @@ function ltbPaint() {
     if (sub) { const s = svEl('small', '', sub); s.dataset.noi18n = ''; t.append(s); }
     const b = svBtn(on ? 'Убрать' : 'Показать', toggle, on ? 'on' : '');
     b.disabled = !can;
-    r.append(t, b);
+    const o = svBtn('Открыть', open.fn);
+    o.title = open.tip;
+    r.append(t, b, o);
     return r;
   };
   const L = lib.lowerThirds || [];
   const rows = L.map((p, i) => {
-    const r = row(p.name, [p.title, p.sub].filter(Boolean).join(' · '), p.id === live, () => { if (p.id === ltbLive()) ltHide(); else ltShow(p); ltbPaint(); });
+    const r = row(p.name, [p.title, p.sub].filter(Boolean).join(' · '), p.id === live, () => { if (p.id === ltbLive()) ltHide(); else ltShow(p); ltbPaint(); },
+      { fn: () => { ltSel = p.id; ltOpen(); }, tip: 'Открыть в окне «Плашки и бегущая строка»: текст, вид, цвета' });
     r.title = 'Двойной щелчок — изменить, правая кнопка — меню';
     r.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) { ltSel = p.id; ltOpen(); } });
     r.addEventListener('contextmenu', (e) => { e.preventDefault(); ltMenu(e, p, i); });
@@ -263,7 +312,8 @@ function ltbPaint() {
   const pres = ltPres().map((x) => {
     const on = ltPresLive(x);
     const first = x.item.slides.find((s) => s.k !== 'audio');
-    return row(x.item.name, x.where, on, () => { if (ltPresLive(x)) ltPresHide(x); else ltPresShow(x, first.id); ltbPaint(); }, on || !!first);
+    return row(x.item.name, x.where, on, () => { if (ltPresLive(x)) ltPresHide(x); else ltPresShow(x, first.id); ltbPaint(); },
+      { fn: () => ltPresGoto(x), tip: 'Открыть в библиотеке: показать, где лежит, и слайды в ленте. На экран ничего не выводится' }, on || !!first);
   });
   if (!rows.length && !pres.length) rows.push(svEl('div', 'tm-empty', 'Плашек ещё нет — нажмите «＋ Плашка»: имя проповедника, объявление, бегущая строка.'));
   box.replaceChildren(...rows, ...pres);

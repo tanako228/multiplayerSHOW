@@ -2537,6 +2537,10 @@ async function brefReveal(item) {
   if (!bible) { showNotice('Сначала добавьте перевод Библии', true); return; }
   const keys = brefKeys(bible, r);
   if (!keys.length) { showNotice(`В переводе «${bible.name}» нет этого места`, true); return; }
+  bibleReveal(keys);
+}
+// Стихи открытого перевода — открыть в «Библии» и выделить; на экран — только потом, по Enter или щелчку
+function bibleReveal(keys) {
   if (tab !== 'bible') setTab('bible');
   const chs = [];
   for (const k of keys) { const { bi, ci } = unkey(k); if (!chs.some((x) => x[0] === bi && x[1] === ci)) chs.push([bi, ci]); }
@@ -2626,7 +2630,14 @@ function dropBible(e, kind, x, beforeKey) {
   let d;
   try { d = JSON.parse(e.dataTransfer.getData(BIBLE_DT)); } catch { return false; }
   const groups = Array.isArray(d.groups) ? d.groups : [d.keys];
-  if (!bible) return false;
+  const r = bibleAddGroups(groups, kind, x, beforeKey);
+  if (!r) return false;
+  flashStatus(r.names.length > 1 ? `${r.names.length} мест Писания → «${x.name}»: ${r.n} сл.` : `«${r.names[0]}» → «${x.name}»: ${r.n} сл.`);
+  return true;
+}
+// Каждое место — своя презентация в плейлисте или библиотеке; null — добавлять нечего (ещё — quick.js: quickAdd)
+function bibleAddGroups(groups, kind, x, beforeKey) {
+  if (!bible) return null;
   const names = [];
   let n = 0;
   for (const keys of groups) {
@@ -2639,11 +2650,10 @@ function dropBible(e, kind, x, beforeKey) {
     names.push(b.name);
     n += b.slides.length;
   }
-  if (!names.length) return false;
+  if (!names.length) return null;
   saveLib();
   renderService();
-  flashStatus(names.length > 1 ? `${names.length} мест Писания → «${x.name}»: ${n} сл.` : `«${names[0]}» → «${x.name}»: ${n} сл.`);
-  return true;
+  return { names, n };
 }
 
 /* Источник из «Медиапул → Источники» (application/x-cp-source: { type, id, label }) — тем же путём, что и стихи */

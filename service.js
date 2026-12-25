@@ -40,7 +40,8 @@ const svBtn = (text, fn, cls, icon) => { const b = svEl('button', cls || '', tex
     .sv-chk li button { margin-left: 6px; font-size: 12px; padding: 1px 8px; }
     .sv-sum { font-size: 15px; font-weight: 600; }
     .sv-files { color: var(--muted); font-size: 12px; }
-    .lt-slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 46vh; overflow-y: auto; }
+    /* Ряды — по высоте миниатюры (max-content): иначе у .sl с overflow: hidden сетка сжимает их, чтобы все влезли в max-height, а не прокручивает */
+    .lt-slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 8px; max-height: 46vh; overflow-y: auto; flex: none; overflow-anchor: none; }
   `;
   document.head.append(css);
 })();
@@ -110,8 +111,9 @@ function svPathOf(x) {
   try { return decodeURIComponent(u.replace(/^file:\/\/\/?/i, '')).replace(/\//g, '\\'); } catch { return ''; }
 }
 
-/* ---------- Кнопки: значок «Плашки» — под предпросмотром (aside.js), «Проверка» — в Настройках → «Общие» ---------- */
+/* ---------- Кнопки: «Плашки» — в верхней строке (окно) и значком под предпросмотром (раздел, aside.js), «Проверка» — в Настройках → «Общие» ---------- */
 $('svcCheckBtn').addEventListener('click', () => svcCheck());
+$('ltTopBtn').addEventListener('click', () => ltOpen());
 
 /* ===================== Проверка перед служением ===================== */
 
@@ -355,6 +357,9 @@ function ltPaint() {
   const L = ltList();
   const live = ltLiveId();
   const body = d.querySelector('.dlg-body');
+  // Окно перерисовывается после каждого показа — прокрутка слайдов той же презентации, списка и окна остаётся на месте
+  const was = d.querySelector('.lt-slides');
+  const keep = { sel: was ? was.dataset.sel : '', slides: was ? was.scrollTop : 0, list: (d.querySelector('.sv-list') || {}).scrollTop || 0, body: body.scrollTop };
   const grid = svEl('div', 'sv-grid');
   const list = svEl('div', 'sv-list');
   for (const [i, p] of L.entries()) {
@@ -421,6 +426,10 @@ function ltPaint() {
   } else form.append(svEl('p', 'hint', 'Выберите плашку слева или создайте новую.'));
   grid.append(list, form);
   body.replaceChildren(grid);
+  list.scrollTop = keep.list;
+  body.scrollTop = keep.body;
+  const now = body.querySelector('.lt-slides');
+  if (now && now.dataset.sel === keep.sel) now.scrollTop = keep.slides;
   d.querySelector('.dlg-foot').replaceChildren(svEl('span', 'hint', 'Плашки хранятся в библиотеке программы; Ctrl+Z отменяет правки.'), svEl('span', 'spacer'), svBtn('Готово', () => d.close(), 'primary'));
   if (p) ltPrev(p);
 }
@@ -445,12 +454,22 @@ function ltPres() {
 const ltPresLive = (x) => { const o = ovShown[x.layer]; return !!(layerOn[x.layer] && o && o.view === x.vk && o.key === x.key); };
 function ltPresShow(x, sid) { showSlide(x.key, sid, x.vk); ltPaint(); }
 function ltPresHide(x) { clearLayer(x.layer); ltPaint(); }
+// Открыть презентацию там, где она лежит: библиотека, а если ни в одной нет — плейлист
+function ltPresGoto(x) {
+  const p = itemPlaces(x.item).find((y) => y.kind === 'lib');
+  const d = document.getElementById('ltDialog');
+  if (d && d.open) d.close();
+  if (tab !== 'service') setTab('service');
+  if (p) gotoItem(p.kind, p.id, x.item.id);
+  else gotoItem(x.vk.split(':')[0], x.vk.slice(x.vk.indexOf(':') + 1), x.item.id);
+}
 function ltPresForm(form, x) {
   const on = ltPresLive(x);
   const cur = on ? ovShown[x.layer].sid : '';
   const l = layerById(x.layer);
   form.append(svEl('div', 'sv-sub', x.item.name), svEl('p', 'hint', `Из «${x.where}», слой «${l ? layerName(l) : 'Плашки'}». Щелчок по слайду — показать поверх, слайд на экране не меняется.`));
   const grid = svEl('div', 'lt-slides');
+  grid.dataset.sel = x.sel;
   for (const s of x.item.slides) {
     if (s.k === 'audio') continue;
     const el = slideThumb(x.item, s);
@@ -461,7 +480,7 @@ function ltPresForm(form, x) {
   form.append(grid);
   requestAnimationFrame(() => grid.querySelectorAll('.sl .layer.text').forEach((t) => Scene.fitText(t)));
   const row = svEl('div', 'sv-line');
-  row.append(svBtn('Убрать с экрана', () => ltPresHide(x), '', 'show'), svBtn('Открыть в списке', () => { document.getElementById('ltDialog').close(); setView(x.vk.split(':')[0], x.vk.slice(x.vk.indexOf(':') + 1)); openEntry(x.key); }));
+  row.append(svBtn('Убрать с экрана', () => ltPresHide(x), '', 'show'), svBtn('Открыть в библиотеке', () => ltPresGoto(x)));
   row.firstChild.disabled = !on;
   form.append(row);
 }

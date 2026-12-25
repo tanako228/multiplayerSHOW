@@ -2351,21 +2351,43 @@ $('rpHead').addEventListener('pointerdown', (e) => {
 });
 addEventListener('resize', () => { if (!$('refPick').hidden) rpPlace(); });
 
-/* Поле «Место» (#refInput): одно место — показать (goRef), несколько — окно со списком.
+/* Поле «Место» (#refInput): одно место — показать (goRef), несколько — окно со списком, слова — поиск по Библии (doSearch).
    Список из нескольких строк при вставке не склеивается — переводы строк заменяем на «; » */
 const rlIn = $('refInput');
 const isRefList = (text) => splitRefList(text).length > 1;
-function refEnter() {
-  if (!isRefList(rlIn.value)) { goRef(); return; }
-  if (openRefPick(rlIn.value)) rlIn.value = ''; // всё понято — поле свободно для следующего места
+// Это список мест, а не слова через запятую («вера, надежда, любовь»): хотя бы одно место с цифрами или два без них
+function refListOk(text) {
+  if (!bible || !isRefList(text)) return false;
+  const n = parseRefList(text).items.length;
+  return n > 1 || (n === 1 && /\d/.test(text));
 }
-rlIn.addEventListener('paste', (e) => {
+// Это место: книга есть в переводе. «Инн 3:16» — тоже место, только с опечаткой (goRef скажет, что книги нет)
+function refIsPlace(text) {
+  const r = Bible.parseRefExt(text) || Bible.parseRef(text);
+  return !!r && !!bible && (Bible.findBook(bible, r.token) >= 0 || /\d\s*:\s*\d/.test(text));
+}
+function refEnter() {
+  const t = rlIn.value.trim();
+  if (refListOk(t)) {
+    if (openRefPick(t)) rlIn.value = ''; // всё понято — поле свободно для следующего места
+    return;
+  }
+  if (!t || refIsPlace(t)) goRef();
+  // Слова — найти стихи. «Исход», «Числа», «Плач» — и книга, и слово: открыть книгу и рядом показать найденное
+  if (t && (!refIsPlace(t) || (!/\d/.test(t) && t.length >= 4))) doSearch();
+}
+// Вставка списка в несколько строк в однострочное поле («Место» и строка Ctrl+F): строки — через «; ».
+// onlyRefs — только если это правда места (в Ctrl+F могут вставить куплет песни)
+function pasteRefList(e, onlyRefs) {
   const t = e.clipboardData.getData('text/plain');
-  if (!/[\r\n]/.test(t.trim())) return;
+  if (!/[\r\n]/.test(t.trim()) || (onlyRefs && !refListOk(t))) return;
   e.preventDefault();
   const v = t.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).join('; ');
-  rlIn.setRangeText(v, rlIn.selectionStart, rlIn.selectionEnd, 'end');
-});
+  const el = e.currentTarget;
+  el.setRangeText(v, el.selectionStart, el.selectionEnd, 'end');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+rlIn.addEventListener('paste', (e) => pasteRefList(e, false));
 // Текстовый файл со списком можно бросить прямо в поле
 rlIn.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); });
 rlIn.addEventListener('drop', async (e) => {
