@@ -1,6 +1,11 @@
 /* Словарь переводов (русская строка → [English, Eesti]). Движок — i18n.js.
    {0} {1} — подстановки. Новую надпись интерфейса добавляйте сюда; без перевода она остаётся по-русски. */
 I18n.add({
+"Файл с данными был повреждён":["The data file was damaged","Andmefail oli kahjustatud"],
+"Данные восстановлены из запасной копии от {0}. Проверьте последние правки.":["The data was restored from the backup of {0}. Check your latest edits.","Andmed taastati varukoopiast ({0}). Kontrollige viimaseid muudatusi."],
+"Запасной копии нет, программа открылась без этих данных. Вернуть их можно из резервной копии: «Настройки → Данные».":["There is no spare copy, so the program opened without this data. You can restore it from a backup: “Settings → Data”.","Varukoopiat pole, programm avanes ilma nende andmeteta. Need saab taastada varundusest: „Seaded → Andmed“."],
+"Выключить Гид":["Turn off the Guide","Lülita giid välja"],
+"Показать файл":["Show file","Näita faili"],
 "Место: Ин 3:16 — или список: Ин 3:16; Пс 22; 1 Кор 13:4-7":["Reference: John 3:16 — or a list: John 3:16; Ps 22; 1 Cor 13:4-7","Koht: Jh 3:16 — või loend: Jh 3:16; Ps 22; 1Kr 13:4-7"],
 "Одно место и Enter — показать. Несколько мест (через «;» или вставленный список из плана проповеди) и Enter — откроется окно, откуда места можно перетащить в плейлист или библиотеку":["One reference and Enter — show it. Several references (separated by “;” or a pasted list from a sermon outline) and Enter — a window opens from which you can drag them into a playlist or library","Üks koht ja Enter — näita. Mitu kohta (eraldatud „;“ või kleebitud loend jutluse kavast) ja Enter — avaneb aken, kust kohad saab lohistada esitusloendisse või teeki"],
 "Перевод этого места — выберите другой, глава и стихи сохранятся":["Translation of this passage — pick another, the chapter and verses stay","Selle koha tõlge — vali teine, peatükk ja salmid jäävad"],

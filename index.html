@@ -3564,8 +3564,10 @@
     .mcp-opt.on { color: var(--live); font-weight: 600; }
     .mcp-opt i { color: var(--muted); }
     /* Мастер экранов (scrwizard.js) */
-    #scrWiz { width: min(780px, 94vw); }
+    #scrWiz { width: min(780px, 94vw); height: fit-content; max-height: 88vh; }
     .sw-map { margin: 14px auto 18px; }
+    .sw-map .disp-box { container-type: size; overflow: hidden; }
+    .sw-map .disp-box b { font-size: clamp(12px, 30cqh, 34px); }
     .sw-map .disp-box span { color: var(--text); font-size: 12px; font-weight: 600; }
     .sw-map .disp-box small { font-size: 10.5px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sw-map .disp-box.sw-hall { background: color-mix(in srgb, var(--live) 30%, var(--field)); }

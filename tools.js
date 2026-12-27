@@ -2511,6 +2511,15 @@ function applyUiColors() {
 // Эффекты оформления: свечение акцента (uiGlow 0–100), панели (uiGlass: '' | 'glass' | 'liquid', старое true = 'glass'),
 // прозрачность панелей (uiAlpha 0–60 %), размытие под стеклом (uiBlur 0–40 px, --blur), скругление углов (uiRadius, px у кнопок), шрифт (uiFont, UI_FONTS), заглавные (uiCaps)
 const UI_FX = ['uiGlow', 'uiGlass', 'uiRadius', 'uiAlpha', 'uiBlur', 'uiFont', 'uiCaps'];
+// Эффекты темы (fx) действуют, только пока она включена. Свои эффекты человека на это время — в settings.uiBase:
+// раньше стекло, размытие, углы и шрифт Flare или Coral оставались и на обычных темах — вид ломался, окно тормозило
+const UI_FX_DEF = { uiGlow: 0, uiGlass: '', uiRadius: 6, uiAlpha: 16, uiBlur: 18, uiFont: '', uiCaps: false };
+function uiOwnFx() {
+  const own = Object.fromEntries(UI_FX.map((k) => [k, settings[k] ?? UI_FX_DEF[k]]));
+  const from = settings.uiPreset ? UI_FX : Object.keys(uiTheme().fx || {}); // эти сейчас — от темы или пресета
+  for (const k of from) if (k in own) own[k] = (settings.uiBase || {})[k] ?? UI_FX_DEF[k];
+  return own;
+}
 // Шрифты — только системные Windows (внешние подключать нельзя): Bahnschrift — техничный DIN, Cascadia Mono — моноширинный
 const UI_FONTS = [
   ['', 'Обычный (Segoe UI)'],
@@ -2778,6 +2787,7 @@ function lookKey(s) {
 // Включить только оформление пресета (тема, свои цвета, эффекты) — без перезагрузки окна
 function applyLookPreset(p) {
   const s = p.settings;
+  settings.uiBase = uiOwnFx();
   settings.uiPreset = p.id; // «Сохранить в тему» тогда пишет в этот пресет
   settings.uiTheme = s.uiTheme;
   settings.uiColors = clone(s.uiColors || {});
@@ -2867,11 +2877,13 @@ $('uiCorner').addEventListener('change', () => { settings.uiCorner = $('uiCorner
 // Выбрать готовую тему: свои поправки цветов прежней темы убираются
 function setUiTheme(id) {
   const had = Object.keys(settings.uiColors || {}).length > 0;
+  const own = uiOwnFx();
   delete settings.uiPreset;
   settings.uiTheme = id;
   settings.uiColors = {};
   const fx = uiTheme().fx;
-  if (fx) Object.assign(settings, fx); // тема со своими эффектами — стекло, свечение, углы
+  Object.assign(settings, own, fx || {}); // тема со своими эффектами — стекло, свечение, углы; без них — свои
+  if (fx) settings.uiBase = own; else delete settings.uiBase;
   saveSettings();
   applyUiColors();
   renderUiColors();
@@ -2911,6 +2923,7 @@ function uiUseLook(t, p) {
 }
 function uiThemeSaveTo(t, p) {
   const look = uiLookNow();
+  settings.uiBase = uiOwnFx();
   if (p) {
     Object.assign(p.settings, { uiTheme: settings.uiTheme, uiColors: clone(settings.uiColors || {}) }, look.fx);
     savePresets();
@@ -2964,6 +2977,7 @@ async function uiThemeAdd() {
   if (!name) return;
   const t = { id: 'u' + Date.now().toString(36), name, deco: cur.theme.deco || '', mine: true, ...uiLookNow() };
   uiUser.mine.push(t);
+  settings.uiBase = uiOwnFx();
   saveUiUser();
   uiUseLook(t, null);
   flashStatus(`Новая тема «${name}» сохранена`);

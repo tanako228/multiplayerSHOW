@@ -55,6 +55,49 @@ function writeJson(f, v) {
   fs.renameSync(f + '.tmp', f); // при сбое не останется половины файла
 }
 
+/* ----- Запасная копия и повреждённые файлы -----
+   library.json мог побиться (сбой диска, пропало питание): раньше программа открывалась пустой и сразу затирала его.
+   Теперь рядом лежит library.json.bak — последняя заведомо целая (при запуске и не чаще раза в 10 минут при записи).
+   Файл не читается — он откладывается под именем «library.broken-<время>.json», данные берутся из .bak,
+   а окну сообщается (troubles → lib:trouble → playlist.js). */
+const BAK_MS = 10 * 60e3;
+const bakAt = new Map(); // файл → когда сделана копия
+const troubles = [];
+const wait = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { /* сразу ещё раз */ } };
+function bakCopy(f) {
+  try {
+    if (!fs.existsSync(f)) return;
+    fs.copyFileSync(f, f + '.bak.tmp');
+    fs.renameSync(f + '.bak.tmp', f + '.bak');
+    bakAt.set(f, Date.now());
+  } catch { /* не вышло — в следующий раз */ }
+}
+// Перед записью: прежнее содержимое — в копию, если она старая
+const bakBefore = (f) => { if (Date.now() - (bakAt.get(f) || 0) > BAK_MS) bakCopy(f); };
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+function readSafe(f) {
+  let text = null;
+  for (let i = 0; ; i++) {
+    try { text = fs.readFileSync(f, 'utf8'); break; } catch (e) {
+      if (e.code === 'ENOENT') return null; // файла нет — первый запуск
+      if (i >= 5) break; // занят (антивирус, резервное копирование) — подождать и прочитать ещё раз
+      wait(120);
+    }
+  }
+  try {
+    const v = JSON.parse(text);
+    if (isObj(v)) { if (!bakAt.has(f)) bakCopy(f); return v; }
+  } catch { /* повреждён */ }
+  const aside = f.replace(/\.json$/, '') + '.broken-' + new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-') + '.json';
+  try { fs.renameSync(f, aside); } catch { try { fs.copyFileSync(f, aside); } catch { /* не читается совсем */ } }
+  const bak = readJson(f + '.bak', null);
+  const ok = isObj(bak);
+  let at = 0;
+  if (ok) { try { at = fs.statSync(f + '.bak').mtimeMs; fs.copyFileSync(f + '.bak', f); } catch { /* запишется при сохранении */ } bakAt.set(f, Date.now()); }
+  troubles.push({ file: path.basename(f), aside, restored: ok, at });
+  return ok ? bak : null;
+}
+
 // Новый профиль — пустой: одна библиотека «Песни» и плейлист «Служение», как при первом запуске (playlist.js: initService)
 function freshLib() {
   const libId = newId();
@@ -85,7 +128,7 @@ function store(root) {
   let meta = null;
   function m() {
     if (meta) return meta;
-    const x = readJson(metaFile, null) || {};
+    const x = readSafe(metaFile) || {};
     meta = {
       v: 1,
       active: safeId(x.active) || MAIN,
@@ -98,7 +141,7 @@ function store(root) {
     for (const c of Object.keys(CATS)) if (!Array.isArray(meta.cats[c])) meta.cats[c] = [];
     return meta;
   }
-  const saveMeta = () => writeJson(metaFile, m());
+  const saveMeta = () => { bakBefore(metaFile); writeJson(metaFile, m()); };
   const exists = (id) => m().list.some((p) => p.id === id);
 
   const dir = (id) => (id === MAIN ? root : path.join(root, 'profiles', id));
@@ -112,12 +155,12 @@ function store(root) {
   function S() {
     const st = stamp();
     if (sh && st === shStamp) return sh;
-    const x = readJson(sharedFile, null) || {};
+    const x = readSafe(sharedFile) || {};
     sh = { v: 1, items: x.items || {}, libs: x.libs || {}, cats: x.cats || {} };
     shStamp = st;
     return sh;
   }
-  function saveShared() { writeJson(sharedFile, S()); shStamp = stamp(); }
+  function saveShared() { const v = S(); bakBefore(sharedFile); writeJson(sharedFile, v); shStamp = stamp(); }
 
   const members = (libId) => (Array.isArray(m().libs[libId]) ? m().libs[libId] : []);
   const visibleLibs = (pid) => Object.keys(m().libs).filter((l) => members(l).includes(pid) && S().libs[l]);
@@ -135,7 +178,7 @@ function store(root) {
   /* ----- Загрузить «склеенную» библиотеку профиля ----- */
   function load(pid = m().active, opts = {}) {
     const s = S();
-    const own = readJson(libFile(pid), null);
+    const own = readSafe(libFile(pid));
     const refs = own ? refsOf(JSON.stringify({ ...own, items: null })) : new Set();
     const libs = visibleLibs(pid);
     const cats = catsOn(pid);
@@ -243,6 +286,7 @@ function store(root) {
     if ((libsDirty || metaDirty || opts.gc) && gc(pid, out)) dirty = true; // состав общих библиотек менялся
     if (dirty) saveShared();
     if (metaDirty) saveMeta();
+    bakBefore(libFile(pid));
     writeJson(libFile(pid), out);
     return { ok: true, conflicts };
   }
@@ -253,6 +297,7 @@ function store(root) {
     const f = libFile(pid);
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f + '.tmp', text);
+    bakBefore(f);
     fs.renameSync(f + '.tmp', f); // при сбое не останется половины файла
     return { ok: true, conflicts: [] };
   }
@@ -425,7 +470,7 @@ function store(root) {
     return true;
   }
 
-  return { MAIN, CATS, libFile, lsFile, load, save, plain, saveText, state, catalog, create, rename, remove, setActive, connect, disconnect, setCat, active: () => m().active, _shared: S };
+  return { troubles: () => troubles.splice(0), MAIN, CATS, libFile, lsFile, load, save, plain, saveText, state, catalog, create, rename, remove, setActive, connect, disconnect, setCat, active: () => m().active, _shared: S };
 }
 
 module.exports = { store, unionCat, freshLib, CATS };

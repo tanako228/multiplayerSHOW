@@ -88,6 +88,7 @@ contextBridge.exposeInMainWorld('api', {
   bibleSetIndex: (list) => ipcRenderer.invoke('bible:setIndex', list),
 
   libLoad: () => ipcRenderer.invoke('lib:load'),
+  libTrouble: () => ipcRenderer.invoke('lib:trouble'),
   libSave: (data) => ipcRenderer.invoke('lib:save', data),
   libPatch: (msg) => ipcRenderer.invoke('lib:patch', msg), // только изменённые презентации (playlist.js: libSend)
   // Профили (profiles.js): список, свои и общие библиотеки; команды { act: create|rename|remove|connect|disconnect|cat|switch, … }

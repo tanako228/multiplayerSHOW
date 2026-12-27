@@ -1969,7 +1969,7 @@ app.whenReady().then(() => {
     { id: 'bookmarks', ls: ['cp.bookmarks'] },
     { id: 'settings' },
     { id: 'layout', set: ['sizes', 'asideOrder', 'asideMode', 'asideOne', 'asideHide', 'asidePin', 'mcRowsG', 'mcRowsL', 'mcQuickView', 'vcDock', 'prevH', 'prevScreen', 'bmOpen', 'bmDock', 'bmSizeV', 'bmSizeH', 'lyFold', 'tmFold', 'sideFold', 'contentFold', 'airSide', 'airCont', 'poolOpen', 'poolH', 'poolSrc', 'scaleBible', 'scaleScreen'], ls: ['cp.themeEditor', 'cp.zoomPts', 'cp.animPts', 'cp.session'] },
-    { id: 'look', set: ['uiTheme', 'uiColors', 'uiGlow', 'uiGlass', 'uiRadius', 'uiAlpha', 'uiFont', 'uiCaps', 'uiCorner'], ls: ['cp.look'] },
+    { id: 'look', set: ['uiTheme', 'uiColors', 'uiGlow', 'uiGlass', 'uiRadius', 'uiAlpha', 'uiBlur', 'uiFont', 'uiCaps', 'uiCorner', 'uiBase'], ls: ['cp.look'] },
     { id: 'keys', set: ['keys'] },
     { id: 'presets', ls: ['cp.presets'] },
     { id: 'ink', ls: ['cp.ink'] },
@@ -3019,6 +3019,9 @@ app.whenReady().then(() => {
       return data;
     } catch (e) { console.warn('Профиль не прочитан:', e.message); return null; }
   });
+
+  // Файл библиотеки был повреждён: что отложено и восстановлено (profiles.js: readSafe)
+  ipcMain.handle('lib:trouble', () => profiles.troubles());
 
   ipcMain.handle('lib:save', (_e, data) => {
     // Окно переключается на другой профиль — запоздалое сохранение старого не должно попасть в новый

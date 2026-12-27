@@ -106,10 +106,11 @@ const ScreensWizard = (() => {
     for (const [tpl, name, sub] of AIR) a.append(tile(name, sub, 'stage', r.role === 'air' && r.tpl === tpl, set({ role: 'air', tpl, name })));
     box.append(a);
   }
-  const draw = () => { drawMap(); drawRoles(); dlg.querySelector('.sw-ok').disabled = !displays.some((d) => !same(was[d.id] || { role: 'none' }, now[d.id])); };
+  const draw = () => { drawMap(); drawRoles(); };
 
   function apply() {
-    const changed = displays.filter((d) => !d.here && !same(was[d.id], now[d.id]));
+    const changed = displays.filter((d) => !d.here && !same(was[d.id] || { role: 'none' }, now[d.id]));
+    if (!changed.length) { dlg.close(); return; } // выбрали то, что уже назначено, — «Готово» просто закрывает окно
     const out = (d) => ({ kind: 'display', display: d.id, dkey: dispKey(d) });
     const ids = new Set(changed.map((d) => d.id));
     const without = (x) => { if (Array.isArray(x.outputs)) x.outputs = x.outputs.filter((o) => !(o.kind === 'display' && ids.has(Number(o.display)))); };

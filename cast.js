@@ -135,12 +135,64 @@ function findMiracast() {
 
 /* ----- Окна с картинкой: ищем каждые 2 с ----- */
 
+// Список всех окон (desktopCapturer.getSources) останавливает главный процесс на 0,1–0,5 с — раньше он запрашивался
+// каждые 2 с всегда, и вся программа с экранами дёргалась. Поэтому сначала быстрый вопрос Windows (user32, микросекунды):
+// есть ли видимое окно с таким заголовком. Список — только когда окно появилось или пропало. Не возвращать
+const MIRACAST_TITLES = ['Беспроводной дисплей', 'Wireless Display', 'Подключить', 'Connect'];
+let u32;
+function user32() {
+  if (u32 !== undefined) return u32;
+  u32 = null;
+  if (process.platform !== 'win32') return u32;
+  try {
+    const koffi = require('koffi');
+    const u = koffi.load('user32.dll');
+    const d = koffi.load('dwmapi.dll');
+    const attr = d.func('int __stdcall DwmGetWindowAttribute(intptr_t hwnd, uint32_t attr, _Out_ uint32_t *v, uint32_t size)');
+    const visible = u.func('int __stdcall IsWindowVisible(intptr_t hwnd)');
+    const iconic = u.func('int __stdcall IsIconic(intptr_t hwnd)');
+    const next = u.func('intptr_t __stdcall FindWindowExW(intptr_t parent, intptr_t after, str16 cls, str16 title)');
+    // Видно на экране: приложения Windows прячут окно «под плащ» (cloaked), оставляя его видимым для IsWindowVisible
+    const shown = (h) => {
+      if (!visible(h) || iconic(h)) return false;
+      const v = [0];
+      return attr(h, 14, v, 4) !== 0 || v[0] === 0;
+    };
+    const find = (title) => {
+      for (let h = 0, i = 0; i < 50; i++) {
+        h = next(0, h, null, title);
+        if (!Number(h)) return 0;
+        if (shown(h)) return Number(h);
+      }
+      return 0;
+    };
+    u32 = { shown, find };
+  } catch { /* нет koffi — старым способом, но реже */ }
+  return u32;
+}
+const hwndOf = (id) => Number((/^window:(\d+)/.exec(String(id || '')) || [])[1]) || 0;
+let lastList = 0;
+let lastMira = 0;
+// Нужен ли сейчас полный список окон
+function listNeeded() {
+  const u = user32();
+  if (!u) return Date.now() - lastList >= (air.on || mira.on ? 2000 : 15000);
+  if (air.on && !(wins.airplay && u.shown(hwndOf(wins.airplay)))) return true;
+  let h = 0;
+  for (const x of MIRACAST_TITLES) if ((h = u.find(x))) break;
+  if (h === lastMira) return !!h && !mira.on && Date.now() - lastList >= 10000; // окно есть, но взять его пока нельзя
+  lastMira = h;
+  return true;
+}
+
 let busy = false;
 async function watch() {
   if (busy) return;
   // Mac: список окон — уже «запись экрана», macOS спрашивает разрешение. Спрашиваем список, только когда телефон
   // подключился по AirPlay (Miracast на Mac нет) — иначе запрос выскакивал при каждом запуске. Не убирать
   if (process.platform === 'darwin' && !air.on) return;
+  if (!listNeeded()) return;
+  lastList = Date.now();
   busy = true;
   try {
     const list = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });

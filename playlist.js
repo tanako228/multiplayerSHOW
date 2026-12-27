@@ -330,6 +330,17 @@ async function initService() {
   if (typeof scInit === 'function') scInit(); // экраны и сцены: lib.screens, lib.scenes
   histCur = histSnap(); // с этого состояния начинается история отмены
   renderService();
+  libTroubleShow();
+}
+// Файл данных был повреждён (profiles.js: readSafe) — сказать, что восстановлено и где лежит повреждённый
+async function libTroubleShow() {
+  const list = window.api.libTrouble ? await window.api.libTrouble().catch(() => []) : [];
+  for (const t of list || []) {
+    const text = t.restored
+      ? `Данные восстановлены из запасной копии от ${new Date(t.at).toLocaleString(I18n.loc, { dateStyle: 'short', timeStyle: 'short' })}. Проверьте последние правки.`
+      : 'Запасной копии нет, программа открылась без этих данных. Вернуть их можно из резервной копии: «Настройки → Данные».';
+    Notify.show({ kind: t.restored ? 'warn' : 'error', id: 'libtrouble' + t.file, title: 'Файл с данными был повреждён', text, sticky: true, actions: [{ label: 'Показать файл', run: () => { revealFile(t.aside); } }] });
+  }
 }
 
 const curPl = () => (lib.view && lib.view.kind === 'pl' ? lib.playlists.find((p) => p.id === lib.view.id) : null) ||

@@ -902,7 +902,11 @@ async function songItemsFrom(files) {
     const songs = readSongFile(f);
     if (!songs.length) bad.push(f.name + (typeof f.error === 'string' ? ` (${f.error})` : ''));
     if (f.db && f.db.noWords) bad.push(`${f.name}: рядом нет SongWords.db — песни без слов не добавлены`);
-    for (const s of songs) items.push({ id: newId(), type: 'pres', kind: 'song', name: s.name, song: s.song, slides: Songs.build(s.song) });
+    for (const s of songs) {
+      // «Куплет 1», «Припев» отдельной строкой — обозначение части, как при вставке текста в окно песни
+      if (!Songs.parse(s.song.text).blocks.some((b) => b.label)) s.song.text = songMarkHeads(s.song.text).text;
+      items.push({ id: newId(), type: 'pres', kind: 'song', name: s.name, song: s.song, slides: Songs.build(s.song) });
+    }
   }
   if (many) showNotice('');
   return { items, bad };

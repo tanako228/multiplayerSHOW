@@ -248,3 +248,33 @@ test('сохранение готовым текстом (lib:patch): тольк
   st.create('Вечер', { libs: ['L1'] });
   assert.equal(st.plain(), false);
 });
+
+test('повреждённая библиотека: отложена, данные — из запасной копии', () => {
+  const root = tmp();
+  const f = path.join(root, 'library.json');
+  const st = P.store(root);
+  st.load(); st.save(mainLib());
+  P.store(root).load(); // запуск с целым файлом — рядом появляется копия
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').slice(0, 200)); // сбой: половина файла
+  P.store(root).troubles();
+  const st2 = P.store(root);
+  const lib = st2.load();
+  assert.equal(Object.keys(lib.items).length, 3);
+  const t = st2.troubles();
+  assert.equal(t.length, 1);
+  assert.equal(t[0].restored, true);
+  assert.ok(fs.existsSync(t[0].aside));
+  assert.equal(st2.troubles().length, 0); // сообщается один раз
+  assert.equal(Object.keys(read(f).items).length, 3);
+});
+
+test('повреждённая библиотека без копии: файл не затирается', () => {
+  const root = tmp();
+  fs.writeFileSync(path.join(root, 'library.json'), '\0\0\0\0');
+  const st = P.store(root);
+  assert.equal(st.load(), null);
+  const t = st.troubles();
+  assert.equal(t[0].restored, false);
+  st.save(mainLib());
+  assert.equal(fs.readFileSync(t[0].aside, 'utf8'), '\0\0\0\0');
+});

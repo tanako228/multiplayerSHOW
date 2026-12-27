@@ -212,6 +212,15 @@ body.has-bar.has-ctl .toast { bottom: calc(142px + env(safe-area-inset-bottom));
   .tabs button { padding: 8px 7px; font-size: 16px; }
 }
 
+/* Телефон: в шапке песни кнопки не помещались в ряд — название сжималось до нуля, страница становилась шире экрана.
+   Название — своей строкой, А− и А+ — в окне «Аккорды» («Размер текста») */
+@media (max-width: 520px) {
+  #scrSong > .bar { flex-wrap: wrap; row-gap: 0; }
+  #scrSong > .bar h1 { order: 1; flex: 1 0 100%; padding: 0 4px 9px; }
+  #scrSong > .bar #back { margin-right: auto; }
+  #fsMinus, #fsPlus { display: none; }
+}
+
 /* Окна */
 dialog { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 0; }
 dialog::backdrop { background: rgba(0, 0, 0, .6); }
