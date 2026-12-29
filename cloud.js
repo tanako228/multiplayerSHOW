@@ -17,6 +17,7 @@ const cloud = () => settings.cloud;
 let clSt = null;       // ответ cloud:state
 let clBusy = false;
 let clWarned = false;  // об ошибке автоматической синхронизации говорим один раз
+let clShrunk = false; // о внезапно опустевшей библиотеке уже сказали
 let clProg = null;     // ход: { step, i, n }
 
 const clReady = () => !!clSt && (cloud().provider === 'folder' ? clSt.folder.exists : clSt.google.signedIn);
@@ -146,9 +147,10 @@ function dataBothPaint() {
 
 /* Синхронизировать. manual — по кнопке (всё сообщать); mode: 'send' | 'get' — кнопки; иначе в обе стороны (автоматически);
    pushOnly — только отправить */
-async function cloudRun({ manual = false, pushOnly = false, mode, saved = false } = {}) {
+async function cloudRun({ manual = false, pushOnly = false, mode, saved = false, force = false } = {}) {
   const c = cloud();
   if (clBusy) return null;
+  let again = false;
   clBusy = true;
   clProg = null;
   if (clVisible()) clPaint();
@@ -160,11 +162,19 @@ async function cloudRun({ manual = false, pushOnly = false, mode, saved = false 
       if (pend) flushLib();
       if (pend || !saved) await window.api.libSave(lib).catch(() => {});
     }
-    const res = await window.api.cloudSync({ cfg: c, ls: lsSnapshot(), parts: c.parts, pushOnly, mode });
+    const res = await window.api.cloudSync({ cfg: c, ls: lsSnapshot(), parts: c.parts, pushOnly, mode, force });
     if (res && res.needChoice) { // автоматически с этим облаком ещё ни разу: сами ничего не берём и не отдаём
       showNotice('Облако: в нём уже есть данные. Откройте «Настройки → Данные и облако» и нажмите «Отправить в облако» или «Скачать из облака».', true);
       return res;
     }
+    if (res && res.shrink) { // библиотека внезапно опустела — облако не тронуто (sync/shrink.js)
+      const t = shrinkText(res.shrink);
+      if (manual) again = await askYes('В программе намного меньше данных, чем было при прошлой синхронизации. ' + t + '\n\nОтправить? Пропавшее удалится и из облака. Чтобы вернуть его, нажмите «Отмена», затем «Скачать из облака».', 'Отправить', true);
+      else if (!clShrunk) showNotice('Облако не изменено: в программе внезапно стало намного меньше данных. ' + t + ' Вернуть — «Скачать из облака», удалили сами — «Отправить в облако».', true);
+      clShrunk = true;
+      return res;
+    }
+    clShrunk = false;
     if (!res || !res.ok) {
       if (res && (res.skipped || res.busy)) return res;
       if (manual || !clWarned) {
@@ -185,7 +195,8 @@ async function cloudRun({ manual = false, pushOnly = false, mode, saved = false 
     return null;
   } finally {
     clBusy = false;
-    if (clVisible()) renderCloud();
+    if (again) cloudRun({ manual, mode, force: true });
+    else if (clVisible()) renderCloud();
   }
 }
 

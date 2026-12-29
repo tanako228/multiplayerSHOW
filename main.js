@@ -2095,6 +2095,7 @@ app.whenReady().then(() => {
     return true;
   };
 
+  const Shrink = require('./sync/shrink');
   let repoBusy = null; // идёт запись — следующая подождёт
   // Части, которые уже есть в папке, дополняются: что есть в папке, но нет в программе, остаётся
   const mergeObj = (a, b) => { const out = { ...(a || {}) }; for (const [k, v] of Object.entries(b || {})) out[k] = mergeVal(out[k], v); return out; };
@@ -2125,12 +2126,19 @@ app.whenReady().then(() => {
 
   // mode: '' — точная копия программы (автосохранение: удалённое в программе убирается и из папки),
   // 'add' — дополнить папку (ничего не удаляется; «Отправить» из папки, где уже были чужие данные), 'replace' — очистить и записать заново
-  async function repoWrite(dir, parts, ls, mode) {
+  // Библиотека внезапно опустела (sync/shrink.js) — точную копию не пишем, пока человек не подтвердит (force)
+  async function repoWrite(dir, parts, ls, mode, force) {
     if (!dir || !fs.existsSync(dir)) return { ok: false, missing: true };
     if (mode === 'replace') repoClear(dir);
     const add = mode === 'add';
     const has = (p) => parts.includes(p);
     const split = repoSplit(libView(), ls || {});
+    if (!mode && !force && has('library')) {
+      const old = readJson(path.join(dir, 'data', 'library.json'), null);
+      const was = Shrink.count(old && old.lib && old.lib.items);
+      const now = Shrink.count(split.library.lib.items);
+      if (Shrink.shrunk(was, now)) return { ok: false, shrink: { was, now } };
+    }
     let changed = mode === 'replace' ? 1 : 0;
     for (const id of parts) {
       if (!split[id]) continue;
@@ -2184,10 +2192,10 @@ app.whenReady().then(() => {
     return { ok: true, changed, date: man.date, files: files.size };
   }
 
-  ipcMain.handle('repo:sync', async (_e, { dir, parts, ls, mode }) => {
+  ipcMain.handle('repo:sync', async (_e, { dir, parts, ls, mode, force }) => {
     if (profSwitching) return { ok: false, skipped: true }; // настройки уходящего профиля с данными нового не смешиваем
     while (repoBusy) await repoBusy.catch(() => {});
-    repoBusy = repoWrite(dir, parts || [], ls, mode);
+    repoBusy = repoWrite(dir, parts || [], ls, mode, force);
     try { return await repoBusy; } catch (err) { return { ok: false, error: String(err && err.message || err) }; } finally { repoBusy = null; }
   });
   // Закрытие программы: запись в репозиторий не обрывать — дождаться, потом выйти

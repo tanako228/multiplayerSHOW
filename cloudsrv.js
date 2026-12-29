@@ -91,7 +91,7 @@ function setup(ipcMain, d) {
   let ctl = null; // AbortController идущей синхронизации (закрытие, смена профиля, «Остановить»)
   let lastSent = 0;
   /* mode: 'send' — «Отправить в облако», 'get' — «Скачать из облака», иначе — обычная (автоматическая) в обе стороны */
-  async function run({ cfg, ls, parts, prefer, pushOnly, adopt, mode }) {
+  async function run({ cfg, ls, parts, prefer, pushOnly, adopt, mode, force }) {
     if (d.blocked()) return { ok: false, skipped: true };
     const provider = providerOf(cfg);
     const pid = d.profile().id; // профиль, с которым начали: сменился по ходу — пришедшее не применяем
@@ -103,7 +103,7 @@ function setup(ipcMain, d) {
       stateFile: path.join(dir, 'source.json'), conflictDir: path.join(dir, 'conflicts'),
     });
     const core = createSync({
-      provider, source: src, deviceId: deviceId(), deviceName: deviceName(), include: src.include,
+      provider, source: src, deviceId: deviceId(), deviceName: deviceName(), include: src.include, guard: 'lib/items/',
       state: { load: async () => readJson(coreFile, null), save: async (o) => writeJson(coreFile, o) },
       onProgress: (p) => { const t = Date.now(); if (t - lastSent > 200 || p.i + 1 === p.n) { lastSent = t; d.send('cloud:progress', p); } },
     });
@@ -113,7 +113,8 @@ function setup(ipcMain, d) {
       if (fresh && !prefer && await core.others()) return { ok: false, needChoice: true };
     }
     const signal = ctl && ctl.signal;
-    const res = await core.sync(mode === 'send' || mode === 'get' ? { mode, signal } : { prefer, pushOnly, signal, adopt: !!(adopt && fresh && prefer === 'remote') });
+    const res = await core.sync(mode === 'send' || mode === 'get' ? { mode, signal, force } : { prefer, pushOnly, signal, force, adopt: !!(adopt && fresh && prefer === 'remote') });
+    if (res.shrink) return { ok: false, shrink: res.shrink }; // библиотека внезапно опустела — облако не трогаем
     if (res.idle) return { ok: true, idle: true }; // отправлять нечего — облако даже не спрашивали
     const gone = res.aborted || d.profile().id !== pid || d.blocked();
     if (gone) { // остановили: пришедшее не применяем, отправленное до последней записи хода уже учтено

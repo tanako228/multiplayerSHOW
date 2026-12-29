@@ -30,6 +30,7 @@
    даже если часы компьютера отстают. */
 'use strict';
 const crypto = require('crypto');
+const { shrunk } = require('./shrink.js');
 
 const DAY = 864e5;
 const TOMB_KEEP = 90 * DAY; // «удалён» помним 90 дней
@@ -101,6 +102,9 @@ function createSync(opts) {
      Документы обрабатываются в PAR потоков: каждый ключ независим, поэтому порядок не важен.
      Перед любой заменой или удалением документа здесь его прежняя версия уходит в source.keep (reason: 'pull'),
      поэтому «Вернуть как было» возможно всегда.
+     Защита (shrink.js): если из прошлой синхронизации здесь пропало больше половины песен и презентаций (opts.guard — начало
+     их ключей), ничего не делаем и возвращаем res.shrink = { was, now }; force — всё равно выполнить. 'get' в этом случае
+     возвращает пропавшее из облака, в том числе отправленное этим же устройством.
      Возвращает { pushed, pulled, deleted, conflicts: [{ key, won }], pending, errors, idle?, aborted? } — списки ключей. */
   async function sync(run = {}) {
     if (busy) throw new Error('Синхронизация уже идёт');
@@ -113,6 +117,13 @@ function createSync(opts) {
     let saveAtEnd = true;
     try {
       const local = new Map([...(await source.scan())].filter(([k]) => include(k)));
+      let lost = false;
+      if (opts.guard && !run.force) {
+        const was = Object.keys(st.base).filter((k) => k.startsWith(opts.guard) && include(k) && st.base[k] && st.base[k].h !== null);
+        const left = was.filter((k) => local.has(k)).length;
+        lost = shrunk(was.length, left);
+        if (lost && run.mode !== 'get') { saveAtEnd = false; res.shrink = { was: was.length, now: left }; return res; }
+      }
       if (run.pushOnly && !run.mode) { // нечего отправлять — и спрашивать облако незачем
         let same = true;
         for (const [k, L] of local) { const b = st.base[k]; if (!b || b.h !== L.h) { same = false; break; } }
@@ -142,7 +153,9 @@ function createSync(opts) {
         const bh = bs ? bs.h : null;
         const L = local.get(key);
         const lh = L ? L.h : null;
-        const R = remote.get(key);
+        let R = remote.get(key);
+        const back = lost && lh === null && bh !== null; // пропало здесь — «Скачать» вернёт и то, что отправляли мы сами
+        if (back) { const O = own.docs[key]; if (O && newer({ ...O, dev: deviceId }, R)) R = { ...O, dev: deviceId }; }
         const rh = R ? (R.d ? null : R.h) : null;
         const localChanged = lh !== bh;
         const remoteNew = !!R && newer(R, bs);
@@ -165,7 +178,7 @@ function createSync(opts) {
           action = 'push';
         } else if (run.mode === 'get') {
           if (!R || rh === null) return;                // в облаке нет или удалено — здесь не трогаем
-          if (bs && !remoteChanged) return;             // в облаке не новее того, что уже было здесь
+          if (bs && !remoteChanged && !back) return;             // в облаке не новее того, что уже было здесь
           action = 'pull';
         }
         // «Заменить моё облачным» (новый компьютер): своё, чего в облаке никогда не было, не отправляем,

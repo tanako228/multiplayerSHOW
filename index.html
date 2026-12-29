@@ -2212,7 +2212,7 @@
     .danger-btn:not(:disabled) { color: var(--warn); }
     .danger-btn:not(:disabled):hover { border-color: var(--warn); }
     .out-screens-head { max-width: none; margin-bottom: 8px; }
-    #screensView { height: 100%; display: flex; min-height: 0; overflow: clip; background: var(--ink); }
+    #screensView { height: 100%; display: flex; min-height: 0; --sg: 0px; overflow: clip; background: var(--ink); }
     body.sc-mode aside, body.sc-mode .workspace > .splitter[data-split=aside] { display: none; }
     body.sc-mode main { padding: 0; overflow: clip; } /* clip: не прокрутить даже фокусом — иначе края редактора срезались */
     #scPresets { max-height: 22%; }
@@ -2222,7 +2222,7 @@
     .ed-pick .ed-v { flex: 1; }
     #screensView[hidden] { display: none; }
     /* ----- Аудиоредактор (audioeditor.js) ----- */
-    #audioView { height: 100%; display: flex; min-height: 0; overflow: hidden; background: var(--ink); }
+    #audioView { height: 100%; display: flex; min-height: 0; --sg: 0px; overflow: hidden; background: var(--ink); }
     #audioView[hidden] { display: none; }
     body.ae-mode aside, body.ae-mode .workspace > .splitter[data-split=aside] { display: none; }
     body.ae-mode main { padding: 0; overflow: clip; } /* clip: не прокрутить даже фокусом — иначе края редактора срезались */
@@ -2357,7 +2357,7 @@
     #viewBar .vb-mod.sc-none { display: none; }
     body.te-mode aside, body.te-mode .workspace > .splitter[data-split=aside] { display: none; }
     body.te-mode main { padding: 0; overflow: clip; } /* clip: не прокрутить даже фокусом — иначе края редактора срезались */
-    #themesView { height: 100%; display: flex; min-height: 0; overflow: clip; } /* панели не вылезают за окно */
+    #themesView { height: 100%; display: flex; min-height: 0; --sg: 0px; overflow: clip; } /* панели не вылезают за окно */
     #themesView[hidden] { display: none; }
     #themesView button { padding: 4px 9px; font-size: 12px; }
     #themesView button.icon-only { padding: 3px 4px; }

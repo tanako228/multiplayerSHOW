@@ -3182,6 +3182,8 @@ let repoLibDirty = true; // библиотека менялась с после�
 let repoLastLs = '';
 let repoBusy = false;
 let repoWarned = false;
+let repoShrink = null; // { was, now } — библиотека внезапно опустела, копия не перезаписана (sync/shrink.js)
+const shrinkText = (x) => `Было песен и презентаций: ${x.was}, осталось: ${x.now}.`;
 // Что-то поменялось — записать через несколько секунд (lib — из flushLib, остальное — из saveSettings и раз в полминуты)
 function repoTouch(kind) {
   if (kind === 'lib') repoLibDirty = true;
@@ -3204,10 +3206,10 @@ async function repoFinal() {
 let repoClosing = false;
 
 // mode: '' — точная копия программы (удалённое убирается и из папки), 'add' — дополнить (ничего не удаляется), 'replace' — очистить и записать заново (по кнопке)
-async function repoSyncNow(manual, mode) {
+async function repoSyncNow(manual, mode, force) {
   clearTimeout(repoTimer);
   const r = repo();
-  if (!r.dir || repoBusy) { if (repoBusy) repoTimer = setTimeout(() => repoSyncNow(manual, mode), 3000); return null; }
+  if (!r.dir || repoBusy) { if (repoBusy) repoTimer = setTimeout(() => repoSyncNow(manual, mode, force), 3000); return null; }
   const ls = lsSnapshot();
   const lsStr = JSON.stringify(ls);
   if (!manual && !repoLibDirty && lsStr === repoLastLs) return null; // ничего нового
@@ -3217,8 +3219,19 @@ async function repoSyncNow(manual, mode) {
   repoLastLs = lsStr;
   if (manual) $('repoState').textContent = 'Сохраняю в резервную копию…';
   let res = null;
-  try { res = await window.api.repoSync({ dir: r.dir, parts: r.parts, ls, mode }); } catch (err) { res = { ok: false, error: String(err) }; }
+  try { res = await window.api.repoSync({ dir: r.dir, parts: r.parts, ls, mode, force }); } catch (err) { res = { ok: false, error: String(err) }; }
   repoBusy = false;
+  const first = !repoShrink;
+  repoShrink = (res && res.shrink) || null;
+  if (repoShrink) { // копия цела; следующая попытка — когда что-то поменяется
+    if ($('setDialog').open) renderRepoState();
+    if (!manual) {
+      if (first) showNotice('Резервная копия не перезаписана: в программе внезапно стало намного меньше данных. ' + shrinkText(repoShrink) + ' Проверьте в «Настройки → Данные и облако».', true);
+      return res;
+    }
+    if (!(await askYes('В программе намного меньше данных, чем в резервной копии. ' + shrinkText(repoShrink) + '\n\nПерезаписать копию? Пропавшее удалится и из неё.', 'Перезаписать', true))) return res;
+    return repoSyncNow(true, mode, true);
+  }
   if (res && res.ok) {
     repoWarned = false;
     repoLast = { date: res.date, files: res.files };
@@ -3243,6 +3256,7 @@ function renderRepoState() {
   st.classList.toggle('off', !r.dir || r.hold);
   if (!r.dir) st.textContent = 'Не подключена. Нажмите «Выбрать папку…» — например, на флешке или втором диске.';
   else if (r.hold) st.textContent = `Папка: ${r.dir}. В ней уже есть данные — возьмите нужное через «Восстановить» или нажмите «Сохранить сейчас»: ваше добавится, ничего не удалится.`;
+  else if (repoShrink) st.textContent = 'Копия не перезаписана: в программе внезапно стало намного меньше данных. ' + shrinkText(repoShrink) + ' Вернуть пропавшее — «Восстановить». Удалили сами — «Сохранить сейчас».';
   else {
     const when = repoLast && repoLast.date ? new Date(repoLast.date).toLocaleString(I18n.loc) : 'ещё не сохранялось';
     st.textContent = `Папка: ${r.dir} · последнее сохранение: ${when}` + (repoLast && repoLast.files ? ` · файлов: ${repoLast.files}` : '') + (r.auto ? '' : ' · автосохранение выключено');
