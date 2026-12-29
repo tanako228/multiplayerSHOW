@@ -559,7 +559,7 @@ function updateAudioUi() {
   $('muteBtn').title = (mode === 'audio' ? 'Музыка' : 'Видео') + (muted ? ': звук выключен — включить' : ': выключить звук (Mute)');
   $('player').classList.toggle('muted', !!muted);
   updateVideoPlayer();
-  VideoCut.bar(mode);
+  if (typeof VideoCut !== 'undefined') VideoCut.bar(mode); // при запуске videocut.js ещё не загружен (меток тогда и нет)
   auSync();
   muPush();
 }
