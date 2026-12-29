@@ -166,17 +166,34 @@ const Compose = (() => {
   /* ----- Программа: что сейчас в слоях (общая для окна) ----- */
 
   const P = { defs: [], on: {}, ink: null, info: { cur: null, next: null, only: null, st: {} }, baseVol: 1 };
+  /* Второй показ (show2.js): отдельная от слоёв картинка для экранов и сцен с channel '2' (фойе, трансляция). Приходит вместе с
+     настройками экранов — cfg.prog2 = { seq, content | null, tr }; рисунок, слои и проигрыватель оператора на неё не действуют */
+  let P2 = { seq: 0, content: null, tr: null };
+  const progs2 = new Set();
+  function prog2(x) {
+    if (!x || x.seq === P2.seq) return;
+    P2 = x;
+    for (const p of progs2) { if (x.content) Scene.show(p.el, forP(p, x.content), pickTr(p, x.tr)); else Scene.clear(p.el, x.tr); }
+  }
+  const channelOf = (sid) => { const s = sid ? screenDef(sid) : null; return (s && s.channel) || ''; };
+  // «Предпросмотр» второго показа в окне оператора: el — пустой блок с размером
+  function mount2(el) { el.style.position = 'relative'; el.style.overflow = 'hidden'; return progMount(el, { ch: '2' }); }
   const progs = new Set(); // { el, mask, sound, ink, tr }
   const infos = new Set(); // { el, which: 'cur'|'next'|'only', ph? }
   const allowed = (p, id) => !p.mask || !id || p.mask.has(id);
   const progDefs = (p) => P.defs.map((d) => ({ ...d, hidden: !!d.hidden || !allowed(p, d.id), volume: p.sound ? d.volume : 0 }));
   // Тема экрана (look): тексты (песни, Библия, текстовые слайды) — в её оформлении; фото, видео, свои слайды — как есть
   const withLook = (look, c) => (look && c && c.type === 'text' && c.style ? { ...c, style: look, tpl: undefined } : c);
+  // Язык песен у экрана (songLang): '1' — первый, '2' — второй (нет его — первый), '' — оба
+  const withLang = (l, c) => (l && c && c.text2 ? { ...c, text: l === '2' ? c.text2 : c.text, text2: undefined } : c);
+  const langOf = (sid) => { const s = sid ? screenDef(sid) : null; return (s && s.songLang) || ''; };
+  // Текст блока сцены { text, text2 } на её языке
+  const textIn = (x, sid) => { const l = langOf(sid); return !x.text2 ? x.text : l === '1' ? x.text : l === '2' ? x.text2 : x.text + '\n' + x.text2; };
   // Альфа-канал: у текста без фона темы и фона шаблонов — виден только текст (и фигуры); фото и видео — как есть
   const noBg = (c) => (c && c.style ? { ...c, style: { ...c.style, bg: 'transparent', bgUrl: '', bgVideo: false, tpls: Array.isArray(c.style.tpls) ? c.style.tpls.map((t) => ({ ...t, bg: null })) : c.style.tpls } } : c);
-  const forP = (p, c) => { let x = withLook(p.look, c); if (p.alpha) x = noBg(x); return p.sound ? x : { ...x, sound: false }; };
+  const forP = (p, c) => { let x = withLang(p.lang, withLook(p.look, c)); if (p.alpha) x = noBg(x); return p.sound ? x : { ...x, sound: false }; };
   // Для «Предпросмотра» оператора: содержимое так, как его покажет экран id
-  const lookFor = (id, c) => { const s = screenDef(id); return withLook(s && s.look, c); };
+  const lookFor = (id, c) => { const s = screenDef(id); return withLang(s && s.songLang, withLook(s && s.look, c)); };
   // Свой переход экрана: заменяет обычный (мгновенные показы остаются мгновенными)
   const pickTr = (p, tr) => (p.tr && tr && tr.type !== 'none' && tr.ms ? p.tr : tr);
 
@@ -285,7 +302,7 @@ const Compose = (() => {
     // «Далее: название следующей песни» вместо пустоты (endName)
     if (x.nm) { const nm = end && P.info.st.nextName ? (x.nmPre != null ? x.nmPre : L('Далее: ')) + P.info.st.nextName : ''; x.nm.textContent = nm; x.nm.style.display = nm ? '' : 'none'; }
     if (!c) { Scene.clear(x.el, instant ? NONE : { type: 'fade', ms: 200 }); return; }
-    Scene.show(x.el, { ...c, sound: false }, instant ? CATCH : { type: 'fade', ms: 200 });
+    Scene.show(x.el, withLang(x.lang, { ...c, sound: false }), instant ? CATCH : { type: 'fade', ms: 200 });
   }
 
   async function setSink(want) {
@@ -302,9 +319,16 @@ const Compose = (() => {
   }
 
   function progMount(el, opts) {
-    const p = { el, mask: Array.isArray(opts.layers) ? new Set(opts.layers) : null, sound: !!opts.sound, ink: opts.ink !== false, tr: opts.tr || null, look: opts.look || null, alpha: !!opts.alpha };
+    const p = { el, mask: Array.isArray(opts.layers) ? new Set(opts.layers) : null, sound: !!opts.sound, ink: opts.ink !== false, tr: opts.tr || null, look: opts.look || null, lang: opts.lang || '', alpha: !!opts.alpha };
     el._baseVol = P.baseVol;
     if (P.sink != null) el._sink = P.sink;
+    if (opts.ch === '2') {
+      el.dataset.ch2 = '1';
+      p.ink = false;
+      progs2.add(p);
+      if (P2.content) Scene.show(el, forP(p, P2.content), NONE);
+      return p;
+    }
     Scene.setLayers(el, progDefs(p));
     for (const [id, c] of Object.entries(P.on)) if (allowed(p, id)) Scene.show(el, forP(p, c), CATCH, id || undefined);
     p.inkFit = inkFits(p);
@@ -315,6 +339,7 @@ const Compose = (() => {
   }
   function progUnmount(p) {
     progs.delete(p);
+    progs2.delete(p);
     Scene.clear(p.el);
     Scene.setInk(p.el, null);
     Scene.setView(p.el, null, 0);
@@ -338,6 +363,7 @@ const Compose = (() => {
       scenes: cfg.scenes || {},
       main: cfg.main || C.main,
     };
+    prog2(cfg.prog2);
     for (const h of [...screens]) if (screens.has(h)) updateScreen(h); // вложенный мог уйти вместе с родителем
   }
 
@@ -399,7 +425,7 @@ const Compose = (() => {
     }
     if (mode === 'program') {
       const fit = h.id === 'main' ? 'native' : s.fit || 'native';
-      const key = JSON.stringify(['p', s.layers || null, sound, s.ink !== false, s.trans || null, fit, w, H, fit === 'native' ? 0 : C.main, s.look || null, alpha]);
+      const key = JSON.stringify(['p', s.layers || null, sound, s.ink !== false, s.trans || null, fit, w, H, fit === 'native' ? 0 : C.main, s.look || null, s.songLang || '', alpha, s.channel || '']);
       if (key === h.key) return;
       disposeBody(h.body);
       h.key = key;
@@ -410,12 +436,12 @@ const Compose = (() => {
       el.style.height = ph + 'px';
       fitBox(el, pw, ph, w, H, fit === 'native' ? 'stretch' : fit);
       h.el.append(el);
-      h.body = { el, prog: progMount(el, { layers: s.layers, sound, ink: s.ink !== false, tr: s.trans && s.trans.type ? s.trans : null, look: s.look, alpha }) };
+      h.body = { el, prog: progMount(el, { layers: s.layers, sound, ink: s.ink !== false, tr: s.trans && s.trans.type ? s.trans : null, look: s.look, lang: s.songLang, alpha, ch: s.channel }) };
       return;
     }
     // Сцена: та же — обновить элементы; другая — плавный переход
     const sc = C.scenes[s.scene];
-    const key = 's|' + (sc ? sc.id : '') + '|' + w + 'x' + H + '|' + sound + '|' + alpha;
+    const key = 's|' + (sc ? sc.id : '') + '|' + w + 'x' + H + '|' + sound + '|' + alpha + '|' + (s.songLang || '') + '|' + (s.channel || '');
     if (key === h.key && h.body && h.body.scene && sc) { updateScene(h.body.scene, sc); fitScene(h.body.scene, w, H); return; }
     const old = h.body;
     h.key = key;
@@ -582,9 +608,9 @@ const Compose = (() => {
       el.style.height = n._H + 'px';
       c.append(el);
       n._pel = el; // fit 'native' — ширина подгоняется под рамку в applyNode
-      if (type === 'program') n._prog = progMount(el, { layers: it.layers || s.layers, sound, ink: it.ink !== false, alpha: sh.opts.alpha }); // свои слои блока или слои сцены
+      if (type === 'program') n._prog = progMount(el, { layers: it.layers || s.layers, sound, ink: it.ink !== false, lang: langOf(n._sid), alpha: sh.opts.alpha, ch: channelOf(n._sid) }); // свои слои блока или слои сцены
       else {
-        n._info = { el, which: type, ink: type === 'cur' && it.ink !== false, endBlank: type === 'next' && !!it.endBlank };
+        n._info = { el, which: type, lang: langOf(n._sid), ink: type === 'cur' && it.ink !== false, endBlank: type === 'next' && !!it.endBlank };
         if (type === 'next' && it.endBlank && it.endName) { n._info.nm = make('div', 'cmp-nextname'); n._info.nmPre = it.endPre; c.append(n._info.nm); }
         if (type === 'only' && n._edit) { n._info.ph = make('div', 'cmp-miss'); n._info.ph.textContent = L('Только для сцены: то, что оператор отправит сюда'); c.append(n._info.ph); }
         infos.add(n._info);
@@ -985,7 +1011,7 @@ const Compose = (() => {
       case 'lyrics': {
         const y = st.lyrics;
         if (!y || !y.lines.length) return ph('Текст песни целиком');
-        return { lyr: y };
+        return { lyr: { ...y, lines: y.lines.map((l) => (l.t2 ? { ...l, t: textIn({ text: l.t, text2: l.t2 }, sid) } : l)) } };
       }
       case 'sheet': {
         const s = st.sheet;
@@ -1004,7 +1030,7 @@ const Compose = (() => {
         if (!s || !s.text) return ph(nx ? 'Текст следующего слайда' : 'Текст текущего слайда');
         // Повтор (второй припев) — коротко: «Припев (повтор)»
         if (nx && it.reps && s.rep != null) return { text: (s.rep || L('Тот же текст')) + ' ' + L('(повтор)'), dim: true };
-        let text = s.text;
+        let text = textIn(s, sid);
         // Только первые N строк следующего — подсказка, с чего он начинается
         if (nx && num(it.lines, 0) > 0) { const ls = text.split('\n'); if (ls.length > it.lines) text = ls.slice(0, it.lines).join('\n') + ' …'; }
         return { label: it.label && s.label ? s.label : '', text };
@@ -1296,7 +1322,7 @@ const Compose = (() => {
   }
 
   return {
-    progShow, progClear, progLayers, progInk, progView, progVideo, progInfo, setSample,
+    mount2, progUnmount, progShow, progClear, progLayers, progInk, progView, progVideo, progInfo, setSample,
     setConfig, mountScreen, unmountScreen, updateScreen, mountScene, updateScene, unmountScene, fitScene, fitBox,
     screenSize, screenDef, fxFilter, refit, BLENDS, lookFor,
     get config() { return C; },

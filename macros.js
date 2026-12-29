@@ -193,6 +193,33 @@ R('trig.output', {
   on: ['output'], match: (p, ev) => ev.on === ((p.ev || 'on') === 'on'), outs: EXEC_OUT, sum: (p) => ((p.ev || 'on') === 'on' ? 'включили' : 'выключили'),
 });
 
+/* По времени: часы на компьютере (раз в секунду) и таймеры сценического экрана (4 раза в секунду) — mcClock ниже */
+const MC_DAYS = [['', 'Каждый день'], ['0', 'По воскресеньям'], ['1', 'По понедельникам'], ['2', 'По вторникам'], ['3', 'По средам'], ['4', 'По четвергам'], ['5', 'По пятницам'], ['6', 'По субботам']];
+const mcHm = (v) => { const m = String(v || '').trim().match(/^(\d{1,2})[:.](\d{2})$/); return m && +m[1] < 24 && +m[2] < 60 ? String(+m[1]).padStart(2, '0') + ':' + m[2] : ''; };
+R('trig.time', {
+  cat: 'trigger', name: 'По часам', icon: 'timer', help: 'Срабатывает в указанное время, пока программа открыта. Пример: 9:45 — показать объявления, 9:55 — запустить отсчёт. Время — по часам компьютера.',
+  params: [{ id: 'at', name: 'Время', t: 'time', def: '10:00' }, { id: 'day', name: 'День', t: 'select', opts: MC_DAYS, def: '' }],
+  on: ['time'], match: (p, ev) => mcHm(p.at) === ev.hm && (!p.day || p.day === String(ev.day)),
+  outs: [...EXEC_OUT, { id: 'hm', name: 'Время', t: 'str' }], out: (ev) => ({ hm: ev.hm }),
+  sum: (p) => (mcHm(p.at) || '?') + (p.day ? ' · ' + mcOptName(MC_DAYS, p.day) : ''),
+});
+const MC_TIMER_EVS = [['end', 'Время вышло'], ['left', 'Осталось']];
+const mcTimerOpts = () => [['', '— выберите —'], ...((lib && lib.timers) || []).filter((t) => t.mode !== 'up').map((t) => [t.id, t.name])];
+R('trig.timer', {
+  cat: 'trigger', name: 'Таймер дошёл', icon: 'timer', help: 'Обратный отсчёт дошёл до нуля или до нужной секунды. Подходит и отсчёт «до времени».',
+  params: [{ id: 'timer', name: 'Таймер', t: 'select', opts: mcTimerOpts, def: '' }, { id: 'ev', name: 'Когда', t: 'select', opts: MC_TIMER_EVS, def: 'end' }, { id: 'sec', name: 'Осталось секунд', t: 'num', def: 60, min: 0, show: (p) => p.ev === 'left' }],
+  on: ['timer'], match: (p, ev) => { const at = p.ev === 'left' ? mcNum(p.sec) * 1000 : 0; return !!p.timer && p.timer === ev.id && ev.was > at && ev.now <= at; },
+  outs: [...EXEC_OUT, { id: 'name', name: 'Таймер', t: 'str' }], out: (ev) => ({ name: ev.name }),
+  sum: (p) => (mcOptName(mcTimerOpts, p.timer || '') || 'не выбран') + (p.ev === 'left' ? ` · ${mcNum(p.sec)} с` : ' · 0:00'),
+});
+R('trig.mark', {
+  cat: 'trigger', name: 'Метка на видео', icon: 'video', help: 'Видео дошло до метки. Метки ставятся так: правая кнопка по слайду с видео → «Начало, конец и метки…». Пусто — любая метка.',
+  params: [{ id: 'name', name: 'Название метки', t: 'text', def: '' }],
+  on: ['mark'], match: (p, ev) => !p.name || p.name.trim().toLowerCase() === String(ev.name || '').trim().toLowerCase(),
+  outs: [...EXEC_OUT, { id: 'name', name: 'Метка', t: 'str' }, { id: 'sec', name: 'Секунда', t: 'num' }, { id: 'video', name: 'Видео', t: 'str' }],
+  out: (ev) => ({ name: ev.name || '', sec: ev.t || 0, video: ev.video || '' }), sum: (p) => (p.name ? `«${p.name}»` : 'любая'),
+});
+
 /* ----- Датчики: только данные, без порядка; читают программу в момент, когда их спросили ----- */
 R('sen.song', {
   cat: 'sensor', name: 'Текущая песня', icon: 'music', help: 'Песня, слайд которой сейчас на экране.',
@@ -257,7 +284,7 @@ R('sen.video', {
   eval() {
     const v = pv && pv.isConnected ? pv : null;
     const vl = videoLayer();
-    return { playing: !!v && !v.paused && !v.ended, ended: !!v && v.ended, time: v ? Math.round(v.currentTime * 10) / 10 : 0, dur: v && Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, name: vl ? vl.label || '' : '' };
+    return { playing: !!v && !v.paused && !v.ended, ended: !!v && (v.ended || !!v._cutEnd), time: v ? Math.round(Scene.cutOf(v).t * 10) / 10 : 0, dur: v && Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, name: vl ? vl.label || '' : '' };
   },
 });
 R('sen.output', { cat: 'sensor', name: 'Внешний экран включён?', icon: 'output', help: 'Идёт ли вывод на внешний экран.', outs: [{ id: 'on', name: 'Включён', t: 'bool' }], eval: () => ({ on: !!outputOpen }) });
@@ -962,6 +989,28 @@ function mcEmit(type, ev = {}) {
   return any;
 }
 
+/* Часы и таймеры → события 'time' и 'timer'. При удалённом управлении макросы запускает компьютер, где экраны (не пульт),
+   иначе один макрос сработал бы дважды. Программу открыли в 10:00:20 — «10:00» уже не срабатывает: событие — смена минуты */
+const mcTimerWas = new Map(); // id таймера → { ms, sig } на прошлой проверке
+let mcMinute = '';
+function mcClock(d = new Date()) {
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const quiet = !lib || !Array.isArray(lib.macros) || (window.wpIsClient && window.wpIsClient());
+  if (hm !== mcMinute) { const first = !mcMinute; mcMinute = hm; if (!first && !quiet) mcEmit('time', { hm, day: d.getDay() }); }
+  if (quiet || typeof stTimerMs !== 'function') return;
+  for (const t of lib.timers || []) {
+    const r = stRun[t.id] || {};
+    if (t.mode === 'up' || (t.mode !== 'to' && !r.run)) { mcTimerWas.delete(t.id); continue; }
+    const now = stTimerMs(t);
+    const sig = t.mode + '|' + (t.mode === 'to' ? t.at : t.dur + '|' + r.at + '|' + r.base); // запустили заново или поменяли — счёт с начала
+    const was = mcTimerWas.get(t.id);
+    mcTimerWas.set(t.id, { ms: now, sig });
+    // Компьютер спал или окно притормозило — старое событие через несколько минут никому не нужно
+    if (was && was.sig === sig && now < was.ms && was.ms - now < 120000) mcEmit('timer', { id: t.id, name: t.name, was: was.ms, now });
+  }
+}
+setInterval(mcClock, 250);
+
 // Первые ноды цепочки: не триггеры, со входом exec, к которому ничего не подключено
 const mcRoots = (m) => m.nodes.filter((n) => mcDefOf(n) && mcDefOf(n).cat !== 'trigger' && mcPorts(n, 'ins').some((p) => p.t === 'exec' && p.id === 'in')
   && !m.links.some((l) => l.to[0] === n.id && l.to[1] === 'in'));
@@ -1001,6 +1050,7 @@ function mcSlideShown(x, slide, vk) {
   const newPart = !!pi && (newItem || prev.part !== slide.part || prev.occ !== slide.occ);
   mcPrev = { vk, key: x.key, itemId: item.id, part: slide.part, occ: slide.occ, wasLast: index === item.slides.length - 1, name: item.name, item };
   if (newItem && prev && prev.wasLast) mcEmit('presEnd', { item: prev.item, itemId: prev.itemId, name: prev.name });
+  if (typeof SongHist !== 'undefined') SongHist.shown(item); // когда пели песню (songhist.js)
   mcEmit('slide', ev);
   if (newItem && (item.song || item.kind === 'song')) mcEmit('song', ev);
   if (newPart) mcEmit('part', ev);
@@ -2358,7 +2408,8 @@ function mcParamInput(n, pr, p, onChange) {
     return box;
   }
   const inp = Object.assign(document.createElement(pr.t === 'area' ? 'textarea' : 'input'), { value: v == null ? '' : v });
-  if (pr.t === 'num') Object.assign(inp, { type: 'number', step: pr.step || 1, min: pr.min != null ? pr.min : '', max: pr.max != null ? pr.max : '' });
+  if (pr.t === 'time') { inp.type = 'time'; inp.value = mcHm(v); }
+  else if (pr.t === 'num') Object.assign(inp, { type: 'number', step: pr.step || 1, min: pr.min != null ? pr.min : '', max: pr.max != null ? pr.max : '' });
   else if (pr.t !== 'area') inp.type = 'text';
   inp.addEventListener('input', () => onChange(pr.t === 'num' ? (inp.value === '' ? 0 : Number(inp.value)) : inp.value, true));
   return inp;

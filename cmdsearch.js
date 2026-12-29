@@ -17,11 +17,13 @@ const Cmds = (() => {
     videoPlay: 'ролик play pause esita paus',
     macroStop: 'автоматизация стоп stop macros peata',
     screensWiz: 'монитор проектор экран мастер display projector ekraan',
-    addMenu: 'новая добавить камера импорт песни pro6 powerpoint add import lisa',
+    addMenu: 'новая добавить камера импорт песни pro6 powerpoint pdf add import lisa',
     sources: 'трансляция захват телефон airplay miracast camera capture live kaamera',
     teamWin: 'телефон приложение ноты аккорды band phone bänd',
   };
   const MORE = [
+    ['Второй показ: фойе и трансляция', 'output', () => asShow('show2'), 'объявления второй экран независимый second show lobby stream teine näitamine'],
+    ['История песен: когда и сколько раз пели', 'music', () => SongHist.open(), 'статистика отчёт ccli давно не пели history statistics report ajalugu'],
     ['Доступ с телефона: QR-код', 'phone', () => { const x = selectedItems()[0] || workEntries()[0]; if (x) rmOpen(x.item); else flashStatus('Сначала выберите песню или презентацию'); }, 'пульт смартфон планшет телефон phone remote tablet qr telefon pult'],
     ['Обучение: пройти заново', 'note', () => Tour.start(), 'помощь урок help tutorial abi õpetus'],
     ['Шкала времени: когда появляются объекты темы', 'keyframe', () => openThemeTab(), 'анимация timeline animation ajatelg'],

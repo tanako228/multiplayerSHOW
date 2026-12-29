@@ -351,7 +351,7 @@ const Store = (() => {
     searchOptions: { boost: { name: 4, number: 6 }, prefix: true, fuzzy: (term) => (term.length > 3 ? 0.2 : false), combineWith: 'AND' },
   };
   // Текст песни для поиска — без повторов припева
-  const doc = (s) => ({ id: s.id, name: s.name, number: s.number || '', text: s.slides.filter((z) => z.occ <= 1).map((z) => z.text).join('\n') });
+  const doc = (s) => ({ id: s.id, name: s.name, number: s.number || '', text: s.slides.filter((z) => z.occ <= 1).map((z) => (z.text2 ? z.text + '\n' + z.text2 : z.text)).join('\n') });
   function indexAll() {
     if (typeof MiniSearch !== 'function') return;
     const m = new MiniSearch(MS_OPT);

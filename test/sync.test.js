@@ -450,8 +450,9 @@ test('остановка посередине: сделанное сохране
   const A = slowDevice('A', mem, { delay: 10, parallel: 2, checkpointMs: 30 });
   for (let i = 0; i < 40; i++) A.put('lib/items/' + i, 'песня ' + i);
   const ctl = new AbortController();
-  setTimeout(() => ctl.abort(), 120);
+  const tick = setInterval(() => { if (A.calls.write >= 20) ctl.abort(); }, 2); // по счёту, а не по времени: под нагрузкой 120 мс — то мало, то много
   const r = await A.sync({ mode: 'send', signal: ctl.signal });
+  clearInterval(tick);
   assert.equal(r.aborted, true);
   const sent = A.calls.write;
   assert.ok(sent > 2 && sent < 40, 'остановилась посередине: ' + sent);

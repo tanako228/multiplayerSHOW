@@ -988,9 +988,11 @@ const canChords = () => !!(Store.me && Store.me.perms && Store.me.perms.chords);
 const online = () => conn === 'ok';
 const keyNow = (v) => { const s = v.src || {}; const tr = v.tr || { t: 0 }; return s.key ? Chords.keyShift(s.key, tr.t) || s.key : v.key || ''; };
 // Строка аккордов «[Am]Сла[G]ва» → места в строке слайда (по счёту букв: пробелы и знаки могут отличаться)
-function chordMarks(line, raw, n, flat) {
+// Второй язык песни (two): аккорды написаны над первым — встают на тот же по счёту слог (songlang.js)
+function chordMarks(line, raw, n, flat, two) {
   const sp = Chords.split(raw);
   if (!sp.marks.length) return [];
+  if (two) return sp.marks.map((m) => ({ at: SongLang.chordAt(sp.text, m.at, line), c: Chords.shift(m.c, n, flat) }));
   const isL = (ch) => /[\p{L}\p{N}]/u.test(ch);
   const letters = (s, upto) => { let k = 0; for (let i = 0; i < upto && i < s.length; i++) if (isL(s[i])) k++; return k; };
   const atLetter = (s, k) => { let c = 0; for (let i = 0; i < s.length; i++) { if (isL(s[i])) { if (c === k) return i; c++; } } return s.length; };
@@ -1171,6 +1173,30 @@ function rerender() {
 
 /* ----- «Моя версия»: переключатель и плашка «Оригинал изменился» ----- */
 
+// Песня на двух языках: какой язык на этом телефоне (songlang.js)
+let songLang = null;
+try { songLang = JSON.parse(ls.get('mps.sl', 'null')); } catch { songLang = null; }
+function langBar(v, now) {
+  const bar = el('div', 'mvbar lg');
+  const seg = el('div', 'seg');
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', 'Язык песни');
+  for (const [n, t] of [[1, 'Язык 1'], [2, 'Язык 2'], ['b', 'Оба']]) {
+    const b = el('button', '', t);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(n === now));
+    b.onclick = () => {
+      if (n === now) return;
+      if (Pen.isOpen) Pen.close();
+      songLang = n;
+      ls.set('mps.sl', JSON.stringify(songLang));
+      rerender();
+    };
+    seg.append(b);
+  }
+  bar.append(seg);
+  return bar;
+}
 function mineBar(v, mine) {
   const bar = el('div', 'mvbar');
   const seg = el('div', 'seg');
@@ -1300,12 +1326,21 @@ function openView(v, push) {
   let slides = v.slides;
   let rich = false;
   v.markKey = '';
-  if (v.song && v.id) {
-    const mv = Mine.has(v.id) ? Mine.view(v) : null;
-    const mine = !!mv && Mine.on(v.id);
-    body.append(mineBar(v, mine));
-    if (mv && mv.changed.length) body.append(mineChanged(v, mv.changed));
-    if (mine) { slides = mv.slides; rich = true; v.markKey = 'my:' + v.id; }
+  // Второй язык: у текста на нём свои пометки и своя «Моя версия» (ключ с «~2»); оба языка сразу — свои пометки («~b»)
+  const two = v.song && v.id ? SongLang.pick(v.slides, songLang) : 1;
+  if (v.song && SongLang.has2(v.slides)) body.append(langBar(v, two));
+  let mv0 = v; // что правит «Моя версия»
+  if (two === 2) {
+    slides = v.slides.map((z) => ({ ...z, text: z.text2 || z.text, orig: z.text2 ? z.text : '' }));
+    mv0 = { ...v, id: v.id + '~2', slides };
+    v.markKey = mv0.id;
+  } else if (two === 'b') v.markKey = v.id + '~b';
+  if (v.song && v.id && two !== 'b') {
+    const mv = Mine.has(mv0.id) ? Mine.view(mv0) : null;
+    const mine = !!mv && Mine.on(mv0.id);
+    body.append(mineBar(mv0, mine));
+    if (mv && mv.changed.length) body.append(mineChanged(mv0, mv.changed));
+    if (mine) { slides = mv.slides; rich = true; v.markKey = 'my:' + mv0.id; }
   }
   // Порядок частей (аранжировка), если части подписаны
   const order = v.song ? v.slides.filter((z) => z.pi === 0 && (z.label || z.part)).map((z) => z.label || z.part) : [];
@@ -1317,9 +1352,10 @@ function openView(v, push) {
     const sec = el('section', 'sl' + (head ? ' part' : ''));
     sec.dataset.id = z.id;
     if (head) sec.append(el('h3', '', v.song ? z.label || z.part : z.label));
-    const tx = textBlock(z.text || (z.label && !head ? '' : '—'), sheet ? Chords.forText(sheet, rich ? Mine.plain(z.text) : z.text) : null, n, flat, rich);
+    const tx = textBlock(z.text || (z.label && !head ? '' : '—'), sheet ? Chords.forText(sheet, z.orig || (rich ? Mine.plain(z.text) : z.text)) : null, n, flat, rich, !!z.orig);
     if (verses && /^\d+$/.test(z.label || '') && tx.firstChild) tx.firstChild.prepend(el('b', 'vn', z.label + ' '));
     sec.append(tx);
+    if (two === 'b' && z.text2) { const t2 = textBlock(z.text2, null, 0, false, false); t2.classList.add('tx2'); sec.append(t2); }
     body.append(sec);
   }
   if (!v.slides.length && !v.note) body.append(el('p', 'hint', 'Нет текста'));
@@ -1334,7 +1370,7 @@ function openView(v, push) {
 // Текст слайда: строка — .ln, слово — .w (по словам держатся пометки); аккорды — значки .cd внутри слов;
 // rich — разметка «Моей версии» (Mine.parse): выделить / замазать / подчеркнуть — обёртки внутри слов, подписи — между словами
 const cdEl = (c) => { const i = el('i', 'cd'); i.append(el('b', '', c)); return i; };
-function textBlock(text, chordLines, n, flat, rich) {
+function textBlock(text, chordLines, n, flat, rich, two) {
   const tx = el('div', 'tx');
   tx.dataset.noi18n = '';
   let k = 0; // аккорды приложены к непустым строкам слайда
@@ -1342,7 +1378,7 @@ function textBlock(text, chordLines, n, flat, rich) {
     const p = rich ? Mine.parse(raw) : { text: raw, fx: [], caps: [] };
     const line = p.text;
     const ln = el('div', 'ln');
-    const marks = chordLines && chordLines.length && line.trim() ? chordMarks(line, chordLines[k++] || '', n, flat) : [];
+    const marks = chordLines && chordLines.length && line.trim() ? chordMarks(line, chordLines[k++] || '', n, flat, two) : [];
     let i = 0;
     let m = 0;
     let c = 0;

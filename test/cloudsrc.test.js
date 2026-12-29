@@ -318,3 +318,29 @@ test('«Мониторы» отмечены — переносятся и они
   assert.deepEqual(B.lib.screens[0], { id: 'main', name: 'Зал', outputs: [tv(2)], enabled: true });
   assert.equal(setOf(B).outDisplay, 1);
 });
+
+test('история песен: дни с двух компьютеров складываются, удаление её не стирает', async (t) => {
+  const p = memoryProvider();
+  const A = computer('A', p), B = computer('B', p);
+  t.after(() => { A.done(); B.done(); });
+  A.lib.songHist = { s1: { n: 'Песня', d: ['2026-12-06'] } };
+  await A.sync(); await B.sync();
+  assert.deepEqual(B.lib.songHist.s1.d, ['2026-12-06']);
+  A.t = 2000; A.lib.songHist.s1.d.push('2026-12-13');
+  B.t = 3000; B.lib.songHist.s1.d.push('2026-12-20');
+  for (let i = 0; i < 3; i++) { A.t += 10000; await A.sync(); B.t += 10000; await B.sync(); }
+  const all = ['2026-12-06', '2026-12-13', '2026-12-20'];
+  assert.deepEqual(A.lib.songHist.s1.d, all);
+  assert.deepEqual(B.lib.songHist.s1.d, all);
+  assert.equal(quiet(await A.sync()), 0);
+  assert.equal(quiet(await B.sync()), 0);
+  delete A.lib.songHist; A.t += 10000; await A.sync(); B.t += 10000; await B.sync();
+  assert.deepEqual(B.lib.songHist.s1.d, all);
+});
+
+test('история песен: копия добавляет дни, а не заменяет', () => {
+  const { joinHist } = require('../sync/songdays.js');
+  assert.deepEqual(joinHist({ a: { n: 'А', d: ['2026-12-20'] } }, { a: { n: 'А', d: ['2026-12-06'] }, b: { n: 'Б', d: ['2026-11-01'] } }),
+    { a: { n: 'А', d: ['2026-12-06', '2026-12-20'] }, b: { n: 'Б', d: ['2026-11-01'] } });
+  assert.deepEqual(joinHist(undefined, null), {});
+});

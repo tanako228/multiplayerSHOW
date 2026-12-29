@@ -30,8 +30,9 @@ const crypto = require('crypto');
 const { pathToFileURL, fileURLToPath } = require('url');
 const { sha1 } = require('./core.js');
 const { PC_FIELDS, stripPc, pickPc, keepPc } = require('./pcpart.js');
+const { joinSong } = require('./songdays.js');
 
-const DICT = new Set(['items', 'themesLive', 'fileMacros']); // объекты «id → запись»
+const DICT = new Set(['items', 'themesLive', 'fileMacros', 'fileCuts', 'songHist']); // объекты «id → запись»
 const LIB_SKIP = new Set(['view', 'lastPl']);                 // что открыто сейчас — у каждого компьютера своё
 const SET_SKIP = new Set(['repo', 'backupParts', 'cloud']);
 const LS_SKIP = new Set(['cp.settings', 'cp.repoLast', 'cp.profile']);
@@ -274,7 +275,9 @@ function createAppSource(d) {
           const id = dec(m[2]);
           if (DICT.has(k)) {
             if (!cur[k] || typeof cur[k] !== 'object' || Array.isArray(cur[k])) cur[k] = {};
-            if (v === undefined) delete cur[k][id]; else cur[k][id] = v;
+            // История песен: дни складываются, а не заменяются (songdays.js); лишнее уйдёт в облако следующим проходом
+            if (k === 'songHist') { const h = joinSong(cur[k][id], v); if (h) cur[k][id] = h; }
+            else if (v === undefined) delete cur[k][id]; else cur[k][id] = v;
           } else {
             if (!Array.isArray(cur[k])) cur[k] = [];
             const i = cur[k].findIndex((x) => x && String(x.id) === id);

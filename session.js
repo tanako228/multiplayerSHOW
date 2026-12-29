@@ -3,6 +3,8 @@
    глава Библии, окна (закладки, медиапул, «Библия по голосу», сценический экран).
    'clean' — пустое рабочее поле: ничего не выбрано, окна закрыты; Ctrl+Shift+T возвращает последнюю работу.
    Снимок — в localStorage 'cp.session' (часть «layout» репозитория), пишется раз в 1,5 с, если что-то изменилось.
+   После сбоя (last-shown.json остался, main.js) — всегда последняя работа, и слайд, бывший на экране последним,
+   подсвечен обратным цветом (playlist.js: plLast). На экран сам не выводится.
    В режиме 'clean' пустое начало снимок не затирает: он перезапишется, только когда начнёте работать. */
 
 let sessPrev = null;   // снимок, с которым программа запустилась (его возвращает Ctrl+Shift+T)
@@ -108,11 +110,34 @@ async function sessRestore() {
   flashStatus('Последняя работа восстановлена');
 }
 
+// Последний показанный слайд — в файл: по нему после сбоя найдём место. Очистили экран — помним прежний
+let sessShownRef = null;
+function sessShown() {
+  if (!plShown || plShown === sessShownRef || !window.api.lastShown) return;
+  sessShownRef = plShown;
+  window.api.lastShown({ view: plShown.view, key: plShown.key, sid: plShown.sid });
+}
+// После сбоя: открыть ту же презентацию и подсветить слайд; false — его больше нет
+async function sessCrash(x) {
+  const v = x && x.view && x.key ? keyView(x.view) : null;
+  const e = v && findView(v) ? entryByKey(x.key, v) : null;
+  if (!e || !e.item.slides.some((s) => s.id === x.sid)) return false;
+  const at = { kind: v.kind, id: v.id };
+  await sessApply({ ...(sessPrev || {}), view: at, work: at, open: x.key });
+  plLast = { view: x.view, key: x.key, sid: x.sid };
+  updatePlaylistLive();
+  plScrollTo(x.key, x.sid);
+  flashStatus('Работа восстановлена после сбоя. Подсвечен слайд, который был на экране последним');
+  return true;
+}
+
 // Запуск: ждём библиотеку и Библию, потом — как выбрано в настройках
 Promise.all([serviceReady, bibleReady].map((p) => Promise.resolve(p).catch(() => {}))).then(async () => {
   if (!lib) return;
-  if (settings.startMode === 'clean') sessClean();
+  const crash = window.api.lastShownGet ? window.api.lastShownGet() : null;
+  if (crash && await sessCrash(crash).catch(() => false)) { /* восстановлено */ }
+  else if (settings.startMode === 'clean') sessClean();
   else if (!sessEmpty(sessPrev)) await sessApply(sessPrev).catch(() => {});
   setInterval(sessSave, 1500);
-  window.addEventListener('beforeunload', sessSave);
+  window.addEventListener('beforeunload', () => { sessSave(); if (window.api.lastShown) window.api.lastShown(null); }); // закрыли сами — сбоя не было
 });

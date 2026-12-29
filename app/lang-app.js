@@ -238,6 +238,10 @@ I18n.add({
 "Бридж":["Bridge","Sild"],
 // ---- Моя версия
 "Моя версия":["My version","Minu versioon"],
+"Оба":["Both","Mõlemad"],
+"Язык 1":["Language 1","Keel 1"],
+"Язык 2":["Language 2","Keel 2"],
+"Язык песни":["Song language","Laulu keel"],
 "Оригинал":["Original","Originaal"],
 "Изменить":["Edit","Muuda"],
 "Выделить":["Highlight","Esiletõst"],

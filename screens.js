@@ -222,6 +222,7 @@ function scSceneScreen(sc, main) {
   return scNewScreen({
     id: scSceneSid(sc), name: sc.name || 'Сцена', w: sc.w || main.w, h: sc.h || main.h, hz: sc.hz || 0, enabled: !!sc.on, bg: sc.bg || '#000000',
     outputs: scClone(sc.outputs || []), mode: 'scene', scene: scLayoutOf(sc), ink: false, sound: !!sc.outSound, alpha: !!sc.alpha, outFit: sc.outFit || 'fit',
+    songLang: sc.songLang || '', channel: sc.channel || '',
     group: sc.group || 'stage', // стоп-кадр в зале (output.js: frzHall) — только группа «Зал»
   });
 }
@@ -238,7 +239,8 @@ function scConfig() {
   for (const l of scPresets()) scenes[l.id] = scLive[l.id] || l;
   const screens = scClone(lib.screens).map((s) => ({ ...s, mode: 'program', look: scLook(s), ...(s.id === 'main' ? { w: main.w, h: main.h, outFit: settings.res === 'auto' ? 'fit' : settings.outFit || 'fit' } : {}) }));
   for (const sc of lib.scenes) screens.push(scSceneScreen(sc, main));
-  return { screens, scenes: scClone(scenes), main };
+  const prog2 = typeof Show2 !== 'undefined' ? Show2.out() : null; // второй показ (show2.js)
+  return { screens, scenes: scClone(scenes), main, ...(prog2 ? { prog2 } : {}) };
 }
 // Свойства сцены (выход, размер, фон, макет) поменялись — сразу на выходы, без «Применить»
 function scSceneOutSet(sc, rerenderInsp) {
@@ -615,7 +617,7 @@ function scScreenSet(s, patch, rerenderInsp) {
   saveLib();
   scSend();
   // Тема «Основного» сменилась — «Предпросмотр» перерисовать сразу (окна выходов перерисуются сами)
-  if (s.id === 'main' && ('theme' in patch || 'themeTpl' in patch) && typeof refreshLive === 'function') refreshLive();
+  if (s.id === 'main' && ('theme' in patch || 'themeTpl' in patch || 'songLang' in patch) && typeof refreshLive === 'function') refreshLive();
   if (!scTabOn) return;
   scRenderLists();
   if (scSel.kind === 'screen' && scSel.id === s.id) {
@@ -2166,6 +2168,8 @@ function scScreenInsp(s) {
     ...scAlphaRows(!!s.alpha, (v) => set({ alpha: v }, true)),
     scRow('Тема', scSelect([['', 'Как у слайдов (обычные темы)'], ...th.map((x) => [x.id, x.name || 'Тема'])], s.theme || '', (v) => set({ theme: v, themeTpl: '' }, true))),
     t && tpls.length > 1 ? scRow('Шаблон', scSelect([['', 'По виду: песня, Библия…'], ...tpls.map((x) => [x.id, x.name || 'Шаблон'])], s.themeTpl || '', (v) => set({ themeTpl: v }))) : null,
+    main ? null : scChRow(s.channel, (v) => set({ channel: v }, true)),
+    scLangRow(s.songLang, (v) => set({ songLang: v })),
     scNote(t ? `Все тексты на этом экране — песни, Библия, текстовые слайды — в оформлении темы «${t.name}», в её текстовом окне. Фото, видео и PowerPoint — как есть.`
       : 'Своя тема экрана: все тексты программы (песни, Библия) встанут в текстовое окно этой темы. Другие экраны не меняются.'),
     t ? scRow('', scBtn('Открыть тему', 'theme', () => { const d = document.querySelector('dialog[open]'); if (d) d.close(); openThemeTab(t.id); })) : null,
@@ -2184,6 +2188,12 @@ function scScreenInsp(s) {
   out.push(scFxSec(s, (re) => set({}, re)));
   return out;
 }
+
+// Что идёт на экран: основной показ или второй, со своим плейлистом (show2.js)
+const scChRow = (v, on, tip) => {
+  const r = scRow('Показ', scSelect([['', 'Основной'], ['2', 'Второй (фойе, трансляция)']], v || '', (x) => { on(x); if (typeof Show2 !== 'undefined') Show2.paint(); })); r.title = tip || 'Второй показ — свой плейлист, который листается сам: раздел «Второй показ» под «Предпросмотром»'; return r; };
+// Песни на двух языках (окно песни → «Второй язык»): что показывать на этом экране
+const scLangRow = (v, on) => scRow('Песни на двух языках', scSelect([['', 'Оба языка'], ['1', 'Первый язык'], ['2', 'Второй язык']], v || '', on));
 
 // Свойства СЦЕНЫ — только выход: разрешение, фон, выходы, альфа-канал, частота и какой макет. Всё — сразу на выходы
 function scSceneInsp(sc) {
@@ -2209,6 +2219,8 @@ function scSceneInsp(sc) {
       scRow('', own ? scBtn('Править макет', 'pen', () => scPick({ kind: 'layout', id: own.id }), 'Открыть макет в «Пресетах сцен»') : null,
         scBtn(own ? 'Новый…' : 'Новый макет…', 'add', (e) => scMenuAt(e, scTplMenu(newLay)), 'Новый макет из шаблона — сразу в эту сцену')),
       scNote('Макеты (что и где на экране) настраиваются в «Пресетах сцен» слева. Один макет можно поставить в несколько сцен; если его размер другой — он впишется.'),
+      scChRow(sc.channel, (v) => set({ channel: v }, false), 'Блок «Программа» этой сцены покажет второй показ; остальные блоки — как обычно'),
+      scLangRow(sc.songLang, (v) => set({ songLang: v }, false)),
       scCheck('Менять макет по слайдам', !!sc.follow, (v) => { if (!v) delete scAuto[sc.id]; set({ follow: v }, true); },
         'Слайд или презентация с выбранным макетом (правая кнопка в ленте → «Макет сцены…») включает его на выходах этой сцены'),
       // По виду пункта и в ожидании (stage.js stKindAuto): песня, Библия, слайды, фото и видео, ничего не показано

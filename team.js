@@ -663,7 +663,7 @@ window.api.onTeamSong((c) => {
     const first = !it.song;
     const song = { ...(it.song || {}), text, arrangements, arr: arrangements.some((a) => a.id === c.arr) ? c.arr : '' };
     delete song.loose;
-    if (!first) followRenames(it.song.text, text, song.arrangements);
+    if (!first) { followRenames(it.song.text, text, song.arrangements); if (song.text2) song.text2 = Songs.relabel(song.text2, followRenames.last); }
     Songs.songMeta(song, meta);
     extra(song);
     it.song = song;

@@ -30,6 +30,8 @@ const PhraseUi = (() => {
     if (pr.t === 'item') return lib.items[v] ? { text: lib.items[v].name } : null;
     if (pr.t === 'num') return { text: String(v).replace('.', L() === 'en' ? '.' : ','), raw: true };
     if (pr.t === 'key') return { text: prettyCombo(v), raw: true };
+    if (pr.t === 'time') return { text: mcHm(v) || String(v), raw: true };
+    if (u.type === 'trig.time' && id === 'day') { const n = I18n.t(mcOptName(pr.opts, v) || ''); return n ? { text: n.charAt(0).toLowerCase() + n.slice(1), raw: true } : null; } // «…, по воскресеньям»
     if (pr.t === 'file') return { text: v.name || fileName(v.path) };
     if (pr.t === 'select') {
       if (u.type === 'act.command') { const a = ACTION_LIST.find(([k]) => k === v); return a ? { text: I18n.t(a[1]) } : null; }

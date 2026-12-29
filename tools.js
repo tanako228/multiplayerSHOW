@@ -1883,6 +1883,7 @@ function drawPoolGrid(msg) {
         ...(vis ? [{ label: 'Предпросмотр', fn: () => poolPopup(f, e) }] : []),
         { label: f.type === 'audio' ? 'Включить музыку' : 'Показать на экране', key: 'Enter', fn: () => poolShow(f) },
         { label: 'Добавить в открытый список', fn: () => poolAdd(f) },
+        ...(f.type === 'video' ? [{ label: 'Начало, конец и метки…' + (fileCut(f.path) ? ' ✓' : ''), icon: 'video', fn: () => VideoCut.open({ name: f.name, url: f.url, cut: fileCut(f.path), save: (c) => fileCutSet(f.path, c) }) }] : []),
         ...(f.type === 'audio' ? [{ label: 'Открыть в аудиоредакторе', fn: () => openAudioEditor(f, { kind: 'file' }) }] : []), '-']);
     });
     t.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.stopPropagation(); poolShow(f); } });
@@ -1969,7 +1970,7 @@ function poolPopup(f, e) {
   ]);
 }
 
-const poolContent = (f) => ({ type: f.type, url: f.url, fit: poolFitValue(), sound: settings.videoSound, loop: settings.videoLoop, style: styleOf('media', f) });
+const poolContent = (f) => ({ type: f.type, url: f.url, fit: poolFitValue(), sound: settings.videoSound, loop: settings.videoLoop, ...(f.type === 'video' && fileCut(f.path) ? { cut: fileCut(f.path) } : {}), style: styleOf('media', f) });
 
 // Фото и видео — в слой «Медиа», под презентацией: текст на экране и лента остаются
 function poolShow(f) {
@@ -3086,14 +3087,18 @@ async function exportPreset(p) {
 $('presetImport').addEventListener('click', async () => {
   const res = await window.api.openJson();
   if (!res) return;
-  const list = res.ok && res.data ? (res.data.preset ? [res.data.preset] : Array.isArray(res.data.presets) ? res.data.presets : []) : [];
+  if (presetAdd(res.ok && res.data)) savedFlash($('presetImport'), 'Загружено');
+});
+// Файл пресета (настройки и вид программы) → в список пресетов; его же бросают в окно (dropin.js)
+function presetAdd(data) {
+  const list = data ? (data.preset ? [data.preset] : Array.isArray(data.presets) ? data.presets : []) : [];
   const good = list.filter((p) => p && typeof p.settings === 'object' && p.settings);
-  if (!good.length) { showNotice('В этом файле нет пресета multiplayerSHOW', true); return; }
+  if (!good.length) { showNotice('В этом файле нет пресета multiplayerSHOW', true); return 0; }
   for (const p of good) presets.push({ ...clone(p), id: newId(), name: String(p.name || 'Пресет'), date: p.date || Date.now() });
   savePresets();
   renderPresets();
-  savedFlash($('presetImport'), `Загружено: ${good.length}`);
-});
+  return good.length;
+}
 
 // Короткая надпись на кнопке вместо всплывающего сообщения
 function savedFlash(btn, text) {

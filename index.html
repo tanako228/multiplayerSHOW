@@ -543,8 +543,9 @@
     /* Показанный слайд уже другой в ленте (сменили перевод), а на экране — прежний (playlist.js: plStale):
        цвет, обратный цвету «на экране» (--live) любой темы, — противоположный оттенок, не серый, не слишком тёмный и не светлый.
        Щелчок по слайду выводит его, и рамка снова обычная. #svcFeed — сильнее рамок тем «Жар», «Янтарь», «Закат», «Лазурь» */
-    #svcFeed .sl.live.stale { --live-alt: hsl(from var(--live) calc(h + 180) max(s, 60) clamp(40, l, 60)); border-color: var(--live-alt); box-shadow: 0 0 0 1px var(--live-alt); }
-    #svcFeed .sl.live.stale .cap, #svcFeed .sl.live.stale .cap .lbl { background: var(--live-alt); color: oklch(from var(--live-alt) clamp(0, (0.68 - l) * 1000, 1) 0 0); } /* светлая на вид плашка — чёрный текст, тёмная — белый */
+    /* Тем же цветом — слайд, бывший на экране последним перед сбоем программы (plLast) */
+    #svcFeed .sl.last-live, #svcFeed .sl.live.stale { --live-alt: hsl(from var(--live) calc(h + 180) max(s, 60) clamp(40, l, 60)); border-color: var(--live-alt); box-shadow: 0 0 0 1px var(--live-alt); }
+    #svcFeed .sl.last-live .cap, #svcFeed .sl.last-live .cap .lbl, #svcFeed .sl.live.stale .cap, #svcFeed .sl.live.stale .cap .lbl { font-weight: 600; background: var(--live-alt); color: oklch(from var(--live-alt) clamp(0, (0.68 - l) * 1000, 1) 0 0); } /* светлая на вид плашка — чёрный текст, тёмная — белый */
     /* Слайд музыки: виден в ряду со всеми, но свой вид */
     .sl .pic.audio-pic { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: var(--panel); color: var(--live); padding: 8px; }
     .sl .audio-pic .note { font-size: 28px; line-height: 1; }
@@ -653,6 +654,13 @@
     /* Текст песни: под прозрачным полем — слой #songBack с полосами цвета части (как маркером) */
     .song-text { position: relative; flex: 1 0 200px; min-height: 200px; display: flex; background: var(--field); border: 1px solid var(--line); border-radius: calc(6px * var(--rk, 1)); overflow: hidden; }
     #songText, #songBack > div { font-family: inherit; font-size: 14px; line-height: 1.5; letter-spacing: normal; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 8; }
+    .song-two { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .song-two label { display: inline-flex; align-items: center; gap: 7px; }
+    .song-two label[hidden], .song-text2[hidden] { display: none; }
+    .song-texts { display: flex; gap: 10px; flex: 1 0 200px; min-height: 200px; }
+    .song-texts > .song-text { flex: 1 1 0; min-width: 0; }
+    #songDialog.two .song-edit > .song-col:first-child { flex: 1.7; }
+    #songText2 { flex: 1; min-width: 0; min-height: 0; resize: none; font-family: inherit; font-size: 14px; line-height: 1.5; padding: 10px 12px; color: var(--text); background: transparent; border: 0; margin: 0; }
     #songText { position: relative; z-index: 1; flex: 1; min-height: 0; resize: none; color: var(--text); background: transparent; border: 0; border-radius: calc(6px * var(--rk, 1)); margin: 0; }
     #songBack { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
     #songBack > div { box-sizing: border-box; color: transparent; }
@@ -708,6 +716,62 @@
     .pt-row .key.empty-key { color: var(--muted); }
     #libPickDialog .dlg-head select, #libPickDialog .dlg-head input { width: 200px; }
     #libPickList { flex: 1; }
+    /* История песен (songhist.js) */
+    #histDlg { width: min(820px, 94vw); }
+    .sh-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .sh-bar input { flex: 1 1 180px; min-width: 0; }
+    #histRows { display: flex; flex-direction: column; max-height: 54vh; overflow-y: auto; }
+    .sh-row { display: grid; grid-template-columns: minmax(0, 1fr) 70px 110px auto; gap: 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+    .sh-row.on { background: color-mix(in srgb, var(--live) 16%, transparent); }
+    .sh-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sh-row > span:not(:first-child) { color: var(--muted); }
+    .sh-row small { display: block; color: var(--muted); white-space: normal; }
+    .sh-row button { padding: 3px 9px; }
+    /* Второй показ (show2.js) */
+    .s2-in { display: flex; flex-direction: column; gap: 8px; padding: 4px; }
+    .s2-in select { width: 100%; min-width: 0; }
+    #s2View { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: calc(6px * var(--rk, 1)); }
+    .s2-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    #s2Pos { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #s2Sec { width: 64px; }
+    #s2Hint { margin: 0; }
+    #s2Hint:empty { display: none; }
+    /* Начало, конец и метки видео (videocut.js) */
+    #cutDlg { width: min(860px, 94vw); }
+    #cutDlg .dlg-foot { align-items: center; }
+    #cutVideo { display: block; width: 100%; height: min(32vh, 360px); background: #000; border-radius: calc(8px * var(--rk, 1)); }
+    .vc-track { position: relative; height: 34px; margin: 12px 10px 6px; border-radius: calc(6px * var(--rk, 1)); background: var(--field); border: 1px solid var(--line); cursor: pointer; touch-action: none; }
+    .vc-reg { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--live) 30%, transparent); pointer-events: none; }
+    .vc-h { position: absolute; top: -4px; bottom: -4px; width: 12px; margin-left: -6px; border-radius: calc(4px * var(--rk, 1)); background: var(--live); cursor: ew-resize; touch-action: none; }
+    .vc-pos { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; }
+    .vc-m { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: var(--muted); cursor: ew-resize; touch-action: none; }
+    .vc-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+    .vc-line code { min-width: 76px; }
+    .vc-list { display: flex; flex-direction: column; gap: 6px; max-height: 22vh; overflow-y: auto; }
+    .vc-list > div { display: flex; align-items: center; gap: 8px; }
+    .vc-list input { flex: 1; min-width: 0; }
+    .vc-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; max-height: 64px; overflow-y: auto; }
+    .vc-chips[hidden] { display: none; }
+    .vc-chips button { padding: 2px 8px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #dropIn { width: min(620px, 94vw); }
+    #dropIn [hidden] { display: none; }
+    #dropIn .dlg-foot { align-items: center; }
+    .di-files { margin: 0 0 10px; overflow-wrap: anywhere; }
+    .di-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 10px; }
+    .di-cols > div { min-width: 0; }
+    #dropIn .di-cols .di-list { max-height: 26vh; }
+    #dropInDirs { max-height: 24vh; }
+    #dropInPoolRow { margin-top: 12px; }
+    #dropInPoolHint { margin: 6px 0 0; }
+    #dropInPoolHint:empty { display: none; }
+    .di-cap { display: flex; align-items: center; justify-content: space-between; color: var(--muted); margin-bottom: 6px; }
+    .di-list { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
+    .di-list .di-row { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; text-align: left; flex: none; }
+    .di-list .di-row.on { background: color-mix(in srgb, var(--live) 22%, var(--field)); border-color: var(--live); }
+    .di-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .di-dot { width: 14px; height: 14px; flex: none; border: 2px solid var(--muted); border-radius: calc(4px * var(--rk, 1)); box-sizing: border-box; }
+    .di-dot.one { border-radius: 50%; corner-shape: round; }
+    .di-row.on .di-dot { border-color: var(--live); background: var(--live); box-shadow: inset 0 0 0 2px var(--panel); }
     .pick-row { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-radius: calc(5px * var(--rk, 1)); cursor: pointer; }
     .pick-row:hover { background: var(--field); }
     .pick-row .kind { color: var(--brown); font-size: 11px; text-transform: uppercase; min-width: 80px; }
@@ -4210,6 +4274,7 @@
         <button data-as="timers" class="icon-only" data-icon="timer" aria-pressed="true" aria-label="Таймеры" title="Таймеры: обратный отсчёт, секундомер, до времени"></button>
         <button data-as="lower" id="ltOpenBtn" class="icon-only" data-icon="lowerthird" aria-pressed="false" aria-label="Плашки и бегущая строка" title="Плашки и бегущая строка: имя проповедника, объявления, бегущая строка и презентации, отправленные в слой «Плашки»"></button>
         <button data-as="voice" id="voiceOpen" class="icon-only" data-icon="bvoice" aria-pressed="false" aria-label="Библия по голосу" title="Библия по голосу: программа слушает проповедника и предлагает место, которое он назвал или читает"></button>
+        <button data-as="show2" class="icon-only" data-icon="output" aria-pressed="false" aria-label="Второй показ" title="Второй показ: свой плейлист для фойе или трансляции, листается сам"></button>
         <span class="as-gap"></span>
         <button id="prevPick" class="icon-only" data-icon="screens" aria-haspopup="menu" aria-label="Какой экран показывать в окне предпросмотра" title="Какой экран показывать в окне предпросмотра"></button>
       </div>
@@ -4230,6 +4295,7 @@
           <div class="pl-line"><span id="playerKind"></span><span id="trackName"></span><button id="muPick" title="Выбрать песню из списка, который играет">☰</button></div>
           <!-- Шкала на всю ширину, под ней время и кнопки -->
           <input type="range" id="seek" data-nodef min="0" max="1000" value="0" aria-label="Перемотка">
+          <div class="vc-chips" id="plMarks" hidden></div>
           <div class="pl-line pl-ctl">
             <span id="time">0:00</span>
             <span class="pl-btns">
@@ -4246,6 +4312,7 @@
         <div id="vplayer" class="video idle" hidden>
           <div class="pl-line"><span id="vKind">Видео</span><span id="vName"></span></div>
           <input type="range" id="vSeek" data-nodef min="0" max="1000" value="0" aria-label="Перемотка видео">
+          <div class="vc-chips" id="vMarks" hidden></div>
           <div class="pl-line pl-ctl">
             <span id="vTime">0:00</span>
             <span class="pl-btns">
@@ -4296,6 +4363,29 @@
           <button id="ltbEdit" title="Открыть окно «Плашки и бегущая строка»: текст, вид, цвета">Изменить…</button>
         </div>
         <div id="ltbRows"></div>
+      </div>
+      <!-- Второй показ (show2.js): свой плейлист для экранов с «Показ: Второй» -->
+      <div id="s2Box" class="ly-box as-blk" data-blk="show2" hidden>
+        <div class="ly-head">
+          <span class="ly-title" data-icon="output">Второй показ</span>
+          <button id="s2Screens" aria-haspopup="menu" title="На каких экранах и сценах идёт второй показ">Экраны…</button>
+        </div>
+        <div class="s2-in">
+          <select id="s2Src" aria-label="Что показывать"></select>
+          <div id="s2View"></div>
+          <div class="s2-line">
+            <button id="s2Prev" title="Предыдущий слайд">‹</button>
+            <button id="s2Play" title="Показывать">▶</button>
+            <button id="s2Next" title="Следующий слайд">›</button>
+            <button id="s2Stop" title="Убрать с экранов">■</button>
+            <span id="s2Pos"></span>
+          </div>
+          <div class="s2-line">
+            <label class="check"><input type="checkbox" id="s2Auto"> Листать сам, каждые</label>
+            <input type="number" id="s2Sec" min="1" max="3600" step="1" aria-label="Секунд на слайд"><span>с</span>
+          </div>
+          <p class="hint" id="s2Hint"></p>
+        </div>
       </div>
       <div id="vcBox" class="ly-box as-blk" data-blk="voice" hidden><div id="vcDockIn" class="vc-ui"></div></div>
       </div>
@@ -4405,6 +4495,11 @@
             <label class="field"><span>«Дальше»: сначала шаги анимации <span class="info-i" title="Пробел, стрелки, пульт и телефон сначала показывают шаги анимации слайда, потом листают. Выключено — сразу следующий слайд.&#10;&#10;Shift+→ — всегда сразу следующий слайд.">?</span></span><input type="checkbox" class="sw" id="nextSteps"></label>
             <label class="field"><span>Плейлист одной лентой <span class="info-i" title="Включено — все песни и файлы плейлиста идут подряд, их видно, прокручивая вниз. Выключено — виден только пункт, выбранный слева.">?</span></span><input type="checkbox" class="sw" id="plFeed"></label>
             <label class="field"><span>Не пускать курсор на экраны показа <span class="info-i" title="Пока включён «Зал» или «Сцена», мышь не заходит на их мониторы. Монитор с окном программы не закрывается никогда.">?</span></span><input type="checkbox" class="sw" id="guardCursor"></label>
+          </div>
+          <div class="set-group set-rows">
+            <h2 data-icon="music">История и статистика песен</h2>
+            <label class="field"><span>Запоминать, когда пели песни <span class="info-i" title="Песня засчитывается раз в день: вывод в зал включён и песня на экране 20 секунд.">?</span></span><input type="checkbox" class="sw" id="histOn"></label>
+            <div class="field"><span>Когда и сколько раз пели <span class="info-i" title="Список песен с датами. Таблицу можно сохранить для отчёта.">?</span></span><span class="set-ctl"><button id="histOpen">Открыть…</button></span></div>
           </div>
           <div class="set-group set-rows">
             <h2 data-icon="image">Картинки и видео</h2>
@@ -4855,7 +4950,16 @@
           <datalist id="songTimes"><option value="4/4"><option value="3/4"><option value="6/8"><option value="2/4"><option value="12/8"></datalist>
         </div>
         <div class="part-bar" id="partBar"></div>
+        <!-- Второй язык: тот же текст рядом; какой на каком экране — «Редактор сцен» -->
+        <div class="song-two">
+          <label class="check"><input type="checkbox" id="songTwoOn"> Второй язык</label>
+          <label id="songView2Row" hidden>Оба на одном экране <select id="songView2"><option value="">Друг под другом</option><option value="cols">Рядом</option><option value="lines">Строка под строкой</option></select></label>
+          <span class="info-i" title="Вставьте перевод: пустая строка — следующий слайд, как в первом языке. Обозначения частей поставятся сами. Какой язык показывать на каком экране — «Редактор → Редактор сцен», строка «Песни на двух языках».">?</span>
+        </div>
+        <div class="song-texts">
         <div class="song-text"><div id="songBack"><div></div></div><textarea id="songText" spellcheck="false" placeholder="[Куплет 1]&#10;Первая строка куплета&#10;Вторая строка куплета&#10;&#10;[Припев]&#10;Первая строка припева&#10;Вторая строка припева"></textarea></div>
+        <div class="song-text song-text2" id="songText2Box" hidden><textarea id="songText2" spellcheck="false" aria-label="Второй язык" placeholder="Текст на втором языке"></textarea></div>
+        </div>
         <p class="hint">Выделите строки и нажмите кнопку типа или его клавишу — над ними появится обозначение [Куплет 1], [Припев]. Текст после обозначения — эта часть до следующего обозначения; пустая строка внутри части — новый слайд. Обозначения на экран не выводятся.</p>
         <p class="hint song-warn" id="songWarn" hidden></p>
         <!-- Аккорды для сценического экрана (stage.js, блок «Аккорды»): тот же текст с аккордами -->
@@ -5126,6 +5230,96 @@
       <button id="unGet" class="primary" data-icon="update" hidden>Скачать и установить</button>
       <button id="unInstall" class="primary" data-icon="update" hidden>Перезапустить и обновить</button>
       <button class="dlg-x">Закрыть</button>
+    </div>
+  </dialog>
+
+  <!-- История песен (songhist.js) -->
+  <dialog id="histDlg">
+    <div class="dlg-head">
+      <h2 data-icon="music">История песен</h2>
+      <button class="dlg-x" title="Закрыть">×</button>
+    </div>
+    <div class="dlg-body">
+      <div class="sh-bar">
+        <input type="text" id="histQ" placeholder="Найти песню…" spellcheck="false">
+        <select id="histPer" aria-label="За какое время">
+          <option value="90">За 3 месяца</option><option value="365">За год</option><option value="0">За всё время</option>
+        </select>
+        <select id="histSort" aria-label="Порядок">
+          <option value="last">Недавние сверху</option><option value="old">Давно не пели сверху</option><option value="n">Частые сверху</option><option value="name">По названию</option>
+        </select>
+      </div>
+      <div id="histRows"></div>
+    </div>
+    <div class="dlg-foot">
+      <span class="hint">Песня засчитывается раз в день: вывод в зал включён и песня на экране 20 секунд</span>
+      <span class="spacer"></span>
+      <button id="histCsv" title="Таблица для отчёта: название, CCLI, сколько раз, даты">Сохранить таблицу…</button>
+    </div>
+  </dialog>
+
+  <!-- Начало, конец и метки видео (videocut.js) -->
+  <dialog id="cutDlg">
+    <div class="dlg-head">
+      <h2 data-icon="video">Начало, конец и метки</h2>
+      <button class="dlg-x" title="Закрыть без сохранения">×</button>
+    </div>
+    <div class="dlg-body">
+      <p class="di-files"><b id="cutName"></b></p>
+      <video id="cutVideo" playsinline></video>
+      <div class="vc-track" id="cutTrack"></div>
+      <div class="vc-line">
+        <button id="cutPlay" title="Играть / пауза (пробел)">▶</button>
+        <button id="cutBack" title="На кадр назад (←)">‹</button>
+        <button id="cutFwd" title="На кадр вперёд (→)">›</button>
+        <code id="cutTime">0:00.0</code>
+        <span class="spacer"></span>
+        <button id="cutIn" title="Видео будет начинаться отсюда (I)">Начало здесь</button>
+        <button id="cutOut" title="Видео остановится здесь (O)">Конец здесь</button>
+        <button id="cutMark" title="Метка: быстрый переход из проигрывателя и событие для макросов (M)">＋ Метка</button>
+        <button id="cutAll" title="Убрать начало и конец, метки останутся">Всё видео</button>
+      </div>
+      <p class="hint" id="cutSum"></p>
+      <div class="vc-list" id="cutList"></div>
+    </div>
+    <div class="dlg-foot">
+      <span class="hint">Сам файл не меняется</span>
+      <span class="spacer"></span>
+      <button id="cutNo">Отмена</button>
+      <button id="cutOk" class="primary">Сохранить</button>
+    </div>
+  </dialog>
+
+  <!-- Файлы бросили в программу (dropin.js) -->
+  <dialog id="dropIn">
+    <div class="dlg-head">
+      <h2 data-icon="library">Куда добавить?</h2>
+      <button class="dlg-x" title="Не добавлять">×</button>
+    </div>
+    <div class="dlg-body">
+      <p class="di-files"><b id="dropInFiles"></b> <span class="hint" id="dropInN"></span></p>
+      <div class="di-cols">
+        <div>
+          <div class="di-cap"><span>Библиотека</span><button type="button" id="dropInNewLib" title="Новая библиотека">＋</button></div>
+          <div class="di-list" id="dropInLibs"></div>
+        </div>
+        <div>
+          <div class="di-cap"><span>И в плейлист</span><button type="button" id="dropInNewPl" title="Новый плейлист">＋</button></div>
+          <div class="di-list" id="dropInPls"></div>
+        </div>
+      </div>
+      <label class="check" id="dropInMainRow"><input type="checkbox" id="dropInMain"> Всегда предлагать эту библиотеку</label>
+      <div id="dropInPoolRow">
+        <div class="di-cap"><span>Медиапул</span><button type="button" id="dropInNewDir" title="Добавить папку в медиапул">＋</button></div>
+        <div class="di-list" id="dropInDirs"></div>
+        <p class="hint" id="dropInPoolHint"></p>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <span class="hint">Щелчок мимо окна — тоже «Готово»</span>
+      <span class="spacer"></span>
+      <button id="dropInNo">Отмена</button>
+      <button id="dropInOk" class="primary">Готово</button>
     </div>
   </dialog>
 
@@ -5498,6 +5692,11 @@
   <script src="mapsai.js"></script>
   <script src="maps.js"></script>
   <script src="session.js"></script>
+  <script src="dropin.js"></script>
+  <script src="videocut.js"></script>
+  <script src="show2.js"></script>
+  <script src="songhist.js"></script>
+  <script src="pltpl.js"></script>
   <script src="welcome.js"></script>
   <script src="splash.js"></script>
   <script src="wpui.js"></script>

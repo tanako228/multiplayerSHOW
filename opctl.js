@@ -99,7 +99,7 @@ function opPlayer() {
   const s = curSong();
   const a = { on: !!s, name: s ? s.name : '', play: !!s && !audio.paused, t: Math.floor(audio.currentTime || 0), d: fin(audio.duration), vol: Math.round((settings.musicVol ?? 1) * 100), mute: !!settings.musicMute };
   const hasV = !!pv && pv.isConnected;
-  const v = hasV ? { name: (videoLayer() || {}).label || 'Видео', play: !pv.paused, t: Math.floor(pv.currentTime || 0), d: fin(pv.duration), vol: Math.round(videoVol * 100), mute: !!settings.videoMute } : null;
+  const v = hasV ? { name: (videoLayer() || {}).label || 'Видео', play: !pv.paused, t: Math.floor(Scene.cutOf(pv).t || 0), d: fin(Scene.cutOf(pv).d), vol: Math.round(videoVol * 100), mute: !!settings.videoMute } : null;
   const list = playList || tracks;
   return { mode: playerMode(), a, v, n: list.length, cur: curTrack, lists: (musicLists || []).map((l) => ({ id: l.id, name: l.name, n: l.tracks.length })) };
 }
@@ -407,7 +407,7 @@ async function opDo(a, x, who) {
     case 'player.step': musicStep(Number(x.d) < 0 ? -1 : 1); return { ok: true };
     case 'player.seek': {
       const t = Math.max(0, Number(x.t) || 0);
-      if (x.which === 'v') { if (pv) videoCtl('seek', t); } else if (curSong()) audio.currentTime = t;
+      if (x.which === 'v') { if (pv) videoCtl('seek', Scene.cutOf(pv).a + t); } else if (curSong()) audio.currentTime = t;
       return { ok: true };
     }
     case 'player.vol': {

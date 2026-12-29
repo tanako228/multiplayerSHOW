@@ -26,9 +26,10 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const FMT = 3; // вид песни для телефона; поменялся (новые поля) — меняются все отпечатки, телефоны докачают песни
+const FMT = 4; // вид песни для телефона; поменялся (новые поля) — меняются все отпечатки, телефоны докачают песни
 // 2 — этап 4: тональность, темп, размер, аккорды (song.chords целиком; по слайдам раскладывает телефон — chords.js)
 // 3 — песню можно править с планшета: исходный текст с разметкой частей (text), аранжировки (arrs) и выбранная (arr)
+// 4 — второй язык песни: slides[].text2 (app/songlang.js — каждый телефон выбирает язык сам)
 const ROLES = [
   { id: 'musician', name: 'Музыкант' },
   { id: 'pianist', name: 'Пианист' }, // песня с нотами открывается нотами на весь экран
@@ -359,7 +360,7 @@ function songPay(it) {
   const p = {
     id: String(it.id), name: clean(it.name, 200),
     slides: (Array.isArray(it.slides) ? it.slides : []).filter((z) => z && z.id && typeof z.text === 'string')
-      .map((z) => ({ id: String(z.id), part: String(z.part || ''), label: String(z.label || ''), occ: Number(z.occ) || 1, pi: Number(z.pi) || 0, text: z.text })),
+      .map((z) => ({ id: String(z.id), part: String(z.part || ''), label: String(z.label || ''), occ: Number(z.occ) || 1, pi: Number(z.pi) || 0, text: z.text, ...(typeof z.text2 === 'string' && z.text2.trim() ? { text2: z.text2 } : {}) })),
   };
   if (s.number) p.number = String(s.number);
   if (s.ccli) p.ccli = String(s.ccli);

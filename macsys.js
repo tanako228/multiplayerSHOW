@@ -44,29 +44,30 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-/* PDF → p1.png, p2.png… в папке out (ширина w, не больше max страниц). Рисует PDFKit самого macOS (JXA) */
+/* PDF → p1.png, p2.png… в папке out (ширина w; long — w это длинная сторона; не больше max страниц). Рисует PDFKit самого macOS (JXA) */
 const PDF_JXA = `
 ObjC.import('PDFKit'); ObjC.import('AppKit');
 function run(argv) {
   const doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
   if (!doc || doc.isNil() || doc.isLocked) return 'BAD_PDF';
   const n = Math.min(doc.pageCount, Number(argv[3]));
-  const W = Number(argv[2]);
+  const long = argv[4] === '1';
   for (let i = 0; i < n; i++) {
     const page = doc.pageAtIndex(i);
     const b = page.boundsForBox(1); // kPDFDisplayBoxCropBox
     let w = b.size.width, h = b.size.height;
     if (page.rotation % 180) { const t = w; w = h; h = t; }
+    const W = long && h > w ? Math.round(Number(argv[2]) * w / h) : Number(argv[2]);
     const img = page.thumbnailOfSizeForBox($.NSMakeSize(W, Math.round(W * h / w)), 1);
     const rep = $.NSBitmapImageRep.imageRepWithData(img.TIFFRepresentation);
     const png = rep.representationUsingTypeProperties(4, $()); // NSBitmapImageFileTypePNG
     png.writeToFileAtomically(argv[1] + '/p' + (i + 1) + '.png', true);
   }
-  return 'OK ' + n;
+  return 'PAGES ' + doc.pageCount;
 }`;
-function pdfToPng(file, out, w, max) {
-  return new Promise((ok) => execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', PDF_JXA, file, out, String(w), String(max)],
-    { timeout: 180000, maxBuffer: 1 << 20 }, (err, so, se) => ok({ err, text: String(so || '') + String(se || '') })));
+function pdfToPng(file, out, w, max, long, timeout) {
+  return new Promise((ok) => execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', PDF_JXA, file, out, String(w), String(max), long ? '1' : ''],
+    { timeout: timeout || 180000, maxBuffer: 1 << 20 }, (err, so, se) => ok({ err, text: String(so || '') + String(se || '') })));
 }
 
 /* Презентация (PowerPoint, Keynote) → PNG слайдов через Keynote: p1.png, p2.png… в папке out.

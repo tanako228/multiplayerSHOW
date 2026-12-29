@@ -3323,8 +3323,9 @@ window.addEventListener('drop', async (e) => {
   const paths = [...e.dataTransfer.files].map((f) => window.api.pathForFile(f)).filter(Boolean);
   if (!paths.length) return; // перетаскивали не файлы, а, например, песню внутри программы
   if (poolDrop(e, paths)) return; // файл из медиапула — только в список, над которым отпустили
-  if (tab === 'bible') addBibles(paths);
-  else if (tab !== 'music') inLists(() => svcAddPaths(paths))();
+  const row = DropIn.rowAt(e);
+  // В разделе «Музыка» звук ложится в его список; всё остальное — «Куда добавить?» (dropin.js)
+  if (row || tab !== 'music' || !paths.every((p) => /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus)$/i.test(p))) DropIn.drop(paths, row && row.dataset.view);
   else {
     const res = await window.api.describeFiles(paths, { slideWidth: slideWidth() });
     markPoolFit(res.items); // файл перетащили из медиапула — показывать так, как выбрано в настройках

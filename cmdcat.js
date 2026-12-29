@@ -51,7 +51,7 @@ const CmdCat = (() => {
 
   const GROUPS = [['slides', 'Слайды и презентации', 'slides'], ['screen', 'Экран и слои', 'output'], ['bible', 'Библия', 'bible'], ['media', 'Музыка и видео', 'music'], ['stage', 'Сцена, таймеры, плашки', 'stage'],
     ['themes', 'Темы и плейлисты', 'theme'], ['macro', 'Макросы и автоматизация', 'macro']];
-  const ACT_G = { 'act.showItem': 'slides', 'act.openSong': 'slides', 'act.goSlide': 'slides', 'act.media': 'screen', 'act.live': 'screen', 'act.layerSet': 'screen', 'act.screenShow': 'screen', 'act.output': 'screen',
+  const ACT_G = { 'act.showItem': 'slides', 'act.openSong': 'slides', 'act.goSlide': 'slides', 'act.media': 'screen', 'act.live': 'screen', 'act.layerSet': 'screen', 'act.screenShow': 'screen', 'act.show2': 'screen', 'act.output': 'screen',
     'act.volume': 'media', 'act.stop': 'media', 'act.music': 'media', 'act.bibleTr': 'bible', 'act.stageLayout': 'stage', 'act.timer': 'stage', 'act.theme': 'themes', 'act.plAdd': 'themes' };
   // Уже есть в CMD (или вызывают другие команды по имени)
   const ACT_SKIP = new Set(['act.command', 'act.macro', 'act.bible', 'act.stageMsg', 'act.clearLayer']);

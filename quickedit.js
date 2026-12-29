@@ -119,7 +119,9 @@ function qeRender() {
   if (slide.k === 'text') {
     const boxes = [...layer.querySelectorAll('.ob[data-bind="content"] .tx')];
     if (!boxes.length) { const b = layer.querySelector('.body'); if (b) boxes.push(b); }
-    boxes.forEach((b) => fields.push({ el: b, id: 'text', get: () => slide.text || '' }));
+    boxes.forEach((b) => fields.push({ el: b.querySelector('.lg1') || b, id: 'text', get: () => slide.text || '' }));
+    // Второй язык: рядом с первым или в своём окне шаблона
+    if (slide.text2) layer.querySelectorAll('.lg2, .ob[data-bind="content2"] .tx').forEach((b) => fields.push({ el: b, id: 'text2', get: () => slide.text2 || '' }));
   }
   // Надписи своего вида слайда (неизменные тексты шаблона)
   if (slide.look && Array.isArray(slide.look.objs)) {
@@ -215,6 +217,7 @@ function qeApply() {
   let changed = false;
   for (const [id, t] of qe.edits) {
     if (id === 'text') { if ((slide.text || '') !== t) { slide.text = t; changed = true; } continue; }
+    if (id === 'text2') { if ((slide.text2 || '') !== t) { slide.text2 = t; changed = true; } continue; }
     if (id.startsWith('v:')) {
       const [, ti, vi] = id.split(':').map(Number);
       const v = qeVerse(slide, ti, vi);

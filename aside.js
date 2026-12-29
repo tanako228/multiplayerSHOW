@@ -8,7 +8,7 @@
      asideOrder порядок разделов и значков
      mcRowsG / mcRowsL — сколько рядов макросов видно (сетка / список), 0 — все; остальное — прокруткой внутри
    Показан ли раздел, решает только asShown(key); открыть / убрать — asShow / asHide. */
-const BLK_NAMES = { layers: 'Слои', music: 'Проигрыватель', macros: 'Макросы', timers: 'Таймеры', lower: 'Плашки и бегущая строка', voice: 'Библия по голосу' };
+const BLK_NAMES = { layers: 'Слои', music: 'Проигрыватель', macros: 'Макросы', timers: 'Таймеры', lower: 'Плашки и бегущая строка', voice: 'Библия по голосу', show2: 'Второй показ' };
 const asideEl = document.querySelector('aside');
 const asideBlocks = () => [...document.querySelectorAll('#asBlks > .as-blk')];
 const asBtns = () => [...document.querySelectorAll('#asBar > [data-as]')];
@@ -20,6 +20,9 @@ if (!Array.isArray(settings.asideHide)) {
   settings.vcDock = true;
   saveSettings();
 }
+
+// Раздел «Второй показ» появился позже — у всех сначала значком
+if (!settings.asideShow2) { settings.asideShow2 = true; settings.asideHide.push('show2'); saveSettings(); }
 
 const asOne = () => settings.asideMode === 'one';
 const asShown = (key) => (asOne() ? settings.asideOne === key : !settings.asideHide.includes(key));
@@ -108,6 +111,7 @@ const asBusy = {
   timers: () => typeof stRun !== 'undefined' && (lib.timers || []).some((t) => (stRun[t.id] || {}).run),
   lower: () => layerDefs().some((l) => l.kind === 'lower' && layerOn[l.id]),
   voice: () => typeof vcState !== 'undefined' && vcState === 'on',
+  show2: () => typeof Show2 !== 'undefined' && Show2.on(),
 };
 function asBarPaint() {
   asBtns().forEach((b) => {

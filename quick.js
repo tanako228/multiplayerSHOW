@@ -141,7 +141,7 @@ function qMapGoto(r) {
 
 function qSongText(item) {
   if (!item.song && item.kind !== 'song') return '';
-  if (!qText.has(item)) qText.set(item, qNorm(Slides.plain(item.song ? item.song.text : item.slides.map((s) => s.text || '').join('\n'))));
+  if (!qText.has(item)) qText.set(item, qNorm(Slides.plain(item.song ? item.song.text + '\n' + (item.song.text2 || '') : item.slides.map((s) => s.text || '').join('\n'))));
   return qText.get(item);
 }
 
@@ -397,7 +397,7 @@ function qPreview() {
   if (f.type === 'image') box.append(Object.assign(document.createElement('img'), { className: 'q-media', src: f.url, alt: '' }));
   else if (f.type === 'video') box.append(Object.assign(document.createElement('video'), { className: 'q-media', src: f.url + '#t=0.1', muted: true, controls: true, preload: 'metadata' }));
   else if (f.type === 'audio') { box.append(qEl('div', 'q-big', '♪')); box.append(Object.assign(document.createElement('audio'), { src: f.url, controls: true, preload: 'none' })); }
-  else box.append(qEl('div', 'q-big', '▤'), qEl('div', 'q-meta', 'Презентация PowerPoint — слайды появятся после добавления'));
+  else box.append(qEl('div', 'q-big', '▤'), qEl('div', 'q-meta', /\.pdf$/i.test(f.path) ? 'PDF — страницы станут слайдами после добавления' : 'Презентация PowerPoint — слайды появятся после добавления'));
   const w = qEl('div', 'q-where');
   const a = qEl('button', 'q-place', f.path);
   a.title = 'Показать в проводнике';

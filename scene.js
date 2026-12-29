@@ -155,6 +155,10 @@ const Scene = (() => {
     .layer.text sup { font-size: .55em; opacity: .7; margin-right: .15em; }
     .layer.text .ref { margin-top: .9em; opacity: .8; font-weight: 600; }
     .layer .par { display: flex; justify-content: space-between; gap: 1.2em; width: 100%; align-items: flex-start; }
+    .layer .lg2 { font-size: .8em; opacity: .85; margin-top: .5em; }
+    .layer .lg2.li { margin-top: 0; }
+    .layer .lg2.li + .lg1.li { margin-top: .35em; }
+    .layer .pc > .lg2 { font-size: 1em; margin-top: 0; }
     .layer .par > .pc { flex: 1 1 0; min-width: 0; overflow-wrap: break-word; }
     .layer .el { position: absolute; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; }
     .layer .el.t { white-space: pre-wrap; overflow-wrap: break-word; line-height: 1.2; }
@@ -250,6 +254,40 @@ const Scene = (() => {
     el.style.textShadow = st.shadow ? '0 0.06em 0.25em rgba(0,0,0,.85)' : 'none';
   }
 
+  /* ----- Начало, конец и метки видео (videocut.js): cut = { in, out, marks: [{ t, name }] }, секунды; out 0 — до конца файла -----
+     Файл не меняется: каждая копия видео сама начинает с in и на out останавливается (событие 'ended', как у обычного конца)
+     или идёт по кругу. За краями видео не бывает — перемотка возвращается в них */
+  const cutOf = (v) => {
+    const c = v._cut || {};
+    const d = v.duration > 0 && Number.isFinite(v.duration) ? v.duration : 0;
+    const b = c.out > 0 && (!d || c.out < d) ? c.out : d;
+    const a = c.in > 0 && (!b || c.in < b - 0.1) ? c.in : 0;
+    return { a, b, d: Math.max(0, b - a), t: Math.max(0, v.currentTime - a), cut: a > 0 || (d > 0 && b < d) };
+  };
+  function setCut(v, cut) {
+    if (!cut || !(cut.in > 0 || cut.out > 0 || (cut.marks || []).length)) return;
+    v._cut = cut;
+    if (!(cut.in > 0 || cut.out > 0)) return;
+    const check = () => {
+      if (v.readyState < 1 || v.seeking) return;
+      const { a, b, cut: on } = cutOf(v);
+      if (!on) return;
+      if (v.currentTime < a - 0.05) { v.currentTime = a; return; }
+      const end = v.loop && b >= v.duration ? b - 0.12 : b; // по кругу — раньше, чем браузер сам уйдёт в ноль
+      if (v.currentTime < end - 0.02) { v._cutEnd = false; return; }
+      if (v.loop) { v.currentTime = a; return; }
+      if (b >= v.duration || v._cutEnd) return; // настоящий конец файла — событие придёт само
+      v._cutEnd = true;
+      v.pause();
+      if (v.currentTime > b + 0.05) v.currentTime = b;
+      v.dispatchEvent(new Event('ended'));
+    };
+    ['loadedmetadata', 'timeupdate', 'seeked'].forEach((e) => v.addEventListener(e, check));
+    v.addEventListener('play', () => { if (v._cutEnd) { v._cutEnd = false; v.currentTime = cutOf(v).a; } }); // доиграло и снова «Пуск» — с начала
+    if (v.requestVideoFrameCallback) { const f = () => { check(); v.requestVideoFrameCallback(f); }; v.requestVideoFrameCallback(f); } // точнее, чем timeupdate
+    check();
+  }
+
   function buildMedia(c) {
     const st = c.style || {};
     const layer = make('div', 'layer');
@@ -263,6 +301,7 @@ const Scene = (() => {
       m.autoplay = true;
       m.loop = !!c.loop;
       m.muted = !c.sound;
+      setCut(m, c.cut);
     }
     layer.append(m);
     if (st.dim > 0) {
@@ -469,7 +508,7 @@ const Scene = (() => {
     ref.style.fontWeight = '600';
     if (c.text != null) {
       // Текст песни: строки как есть, без ссылки внизу
-      richInto(body, c.text);
+      if (c.text2) { body.style.alignSelf = 'stretch'; songTwo(body, c, (d) => d, (t) => t); } else richInto(body, c.text);
       body.style.whiteSpace = 'pre-line';
       ref.hidden = true;
     } else {
@@ -583,6 +622,24 @@ const Scene = (() => {
     fills.forEach((f) => { const d = make('div', 'pc'); f(d); row.append(d); });
     parent.append(row);
     return row;
+  }
+
+  /* Песня на двух языках в одном окне: view2 — '' друг под другом, cols — рядом, lines — строка под строкой.
+     .lg1 / .lg2 — по ним «Быстрая правка» находит, какой язык правят (там строки не перемешиваются: c.edit) */
+  function songTwo(parent, c, holder, bal) {
+    const put = (box, cls, t) => { const d = make('div', cls); richInto(holder(d), bal(t)); box.append(d); return d; };
+    if (c.view2 === 'cols') { cols(parent, [(d) => put(d, 'lg1', c.text), (d) => put(d, 'lg2', c.text2)]); return; }
+    if (c.view2 === 'lines' && !c.edit) {
+      const a = String(c.text).split('\n');
+      const b = String(c.text2).split('\n');
+      for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        if (a[i]) put(parent, 'lg1 li', a[i]);
+        if (b[i]) put(parent, 'lg2 li', b[i]);
+      }
+      return;
+    }
+    put(parent, 'lg1', c.text);
+    put(parent, 'lg2', c.text2);
   }
 
   // Свой слайд: блоки текста и картинки, координаты в процентах от экрана
@@ -747,6 +804,7 @@ const Scene = (() => {
     switch (o.bind) {
       case 'ref': return c.ref || '';
       case 'translation': return c.translation || '';
+      case 'content2': return c.text2 || '';
       case 'title': return m.title || '';
       case 'ccli': return m.ccli || '';
       case 'label': return m.label || '';
@@ -1038,9 +1096,13 @@ const Scene = (() => {
           tx.append(r);
         }
       }
+    } else if (o.bind === 'content' && !isTm && c.text2 && !c.own2) {
+      if (main !== tx) main.remove();
+      if (c.view2 === 'cols') two = true;
+      songTwo(tx, c, holder, (t) => balText(o, t));
     } else if (o.bind === 'content' && !isTm) richInto(main, balText(o, c.text != null ? c.text : ''));
     else if (isTm) main.textContent = value;
-    else if (o.bind === 'static') richInto(main, balText(o, value));
+    else if (o.bind === 'static' || o.bind === 'content2') richInto(main, balText(o, value));
     else main.textContent = balText(o, value);
     if (isTm) { el.dataset.tm = tmId; el.dataset.tmf = o.tmFmt || ''; el._tmText = main; }
 
@@ -1229,6 +1291,8 @@ const Scene = (() => {
     layer._tpl = t.id;
     tplBackground(layer, t.bg, st.still);
     const objs = (t.objs || []).filter((o) => o && !o.hidden);
+    // В шаблоне есть своё окно «Второй язык песни» — в окне текста остаётся только первый
+    if (c.text2 && objs.some((o) => o.kind === 'text' && o.bind === 'content2')) c = { ...c, own2: true };
     const B = c.type === 'text' && Array.isArray(c.verses) ? bibleBoxes(c, st, objs) : null; // слайд Библии
     for (const o of objs) {
       const el = o.kind === 'text' ? buildTextObj(o, c, B, st) : o.kind === 'image' || o.kind === 'video' ? buildMediaObj(o, st.still) : buildShape(o);
@@ -1707,6 +1771,7 @@ const Scene = (() => {
       v.loop = nv.loop;
       v.muted = nv.muted;
       v.autoplay = true;
+      setCut(v, nv._cut);
       nv.replaceWith(v);
       nv.removeAttribute('src');
       nv.load();
@@ -1723,7 +1788,7 @@ const Scene = (() => {
   let masterEl = null;
   const setMaster = (el) => { masterEl = el || null; };
   const inMaster = (v) => !masterEl || masterEl.contains(v);
-  const followable = (v) => v.src && !v.srcObject && v.autoplay && !v.closest('.gone');
+  const followable = (v) => v.src && !v.srcObject && v.autoplay && !v.closest('.gone, [data-ch2]'); // второй показ (show2.js) идёт сам по себе
   const videosOf = (src) => { const want = absUrl(src); return [...document.querySelectorAll('video')].filter((v) => v.src === want && followable(v)); };
   // Сколько длится перемотка этого файла (тяжёлое видео перематывается до секунды-двух) — встаём с упреждением
   const seekLag = new Map(); // src → секунды
@@ -1803,16 +1868,18 @@ const Scene = (() => {
       if (v.seeking) { fast = true; continue; }
       const d = v.duration > 0 ? v.duration : 0;
       let exp = expected(ref, now);
-      if (d) exp = v.loop ? exp % d : Math.min(exp, d);
+      const k = cutOf(v);
+      if (d) exp = !v.loop ? Math.min(exp, k.b) : exp > k.b && k.d ? k.a + ((exp - k.a) % k.d) : exp;
       if (ref.paused) {
         relax(v);
         if (!v.paused) v.pause();
         if (Math.abs(exp - v.currentTime) > 0.05) seekAhead(v, exp, false);
         continue;
       }
+      if (v._cutEnd && exp > k.b - 0.6) { relax(v); continue; } // доиграло до своего конца, образец — вот-вот
       if (v.paused && !v.ended) { v.play().catch(() => {}); fast = true; }
       let diff = exp - v.currentTime;
-      if (v.loop && d) diff = ((diff % d) + d * 1.5) % d - d / 2; // по кругу: ближайший путь через конец
+      if (v.loop && k.d) diff = ((diff % k.d) + k.d * 1.5) % k.d - k.d / 2; // по кругу: ближайший путь через конец
       if (Math.abs(diff) > 0.4) { relax(v); seekAhead(v, exp, true); fast = true; }
       else if (Math.abs(diff) > 0.025) { v.playbackRate = 1 + Math.max(-0.5, Math.min(0.5, diff * 1.6)); fast = true; }
       else relax(v);
@@ -2144,5 +2211,5 @@ const Scene = (() => {
     for (const el of stage.querySelectorAll(':scope > .slot, :scope > .layer, :scope > svg.ink')) viewOn(stage, el, Math.max(0, Number(ms) || 0));
   }
 
-  return { buildsLeft, playIn, inkTime, richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
+  return { buildsLeft, playIn, inkTime, richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, cutOf, setCut, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
 })();

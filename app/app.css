@@ -134,6 +134,8 @@ svg { width: 22px; height: 22px; fill: currentColor; }
 #welTop { margin: 4px 0 0; font-size: 16px; }
 
 /* Моя версия (этап 5): переключатель, «Оригинал изменился», оформление, редактор */
+.tx2 { margin-top: .35em; color: var(--muted); }
+.mvbar.lg { flex-wrap: wrap; }
 .mvbar { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; }
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--field); border: 1px solid var(--line); }
 .seg button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; font-size: 14px; color: var(--muted); }

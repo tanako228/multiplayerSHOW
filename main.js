@@ -22,13 +22,14 @@ const { execFile } = require('child_process');
 const http = require('http');
 const os = require('os');
 const { PC_FIELDS, PC_SET, stripPc, pickPc, keepPc } = require('./sync/pcpart.js');
+const { joinHist } = require('./sync/songdays.js');
 const { pathToFileURL, fileURLToPath } = require('url');
 
 const EXT = {
   image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'],
   video: ['mp4', 'webm', 'mov', 'm4v', 'ogv'],
   audio: ['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus'],
-  presentation: ['pptx', 'ppt', 'ppsx', 'pps', 'odp'],
+  presentation: ['pptx', 'ppt', 'ppsx', 'pps', 'odp', 'pdf'], // pdf — страницы становятся слайдами (pdfSlides)
 };
 const ALL_EXT = Object.values(EXT).flat();
 
@@ -148,6 +149,16 @@ app.on('second-instance', () => {
 // Запасная копия настроек окна оператора (все записи localStorage «cp.*») — файл settings-backup.json.
 // Если хранилище настроек пропало, preload.js при запуске возвращает всё из этого файла.
 const lsBackupFile = () => profiles.lsFile(); // своя у каждого профиля
+/* Последний показанный слайд { view, key, sid } — last-shown.json. Обычное закрытие и перезагрузка окна файл убирают
+   (окно шлёт null), поэтому при запуске он есть только после сбоя (session.js). Пишем сразу и синхронно: файл крошечный */
+const lastShownFile = () => path.join(app.getPath('userData'), 'last-shown.json');
+ipcMain.on('app:lastShown', (_e, x) => {
+  try { if (x) fs.writeFileSync(lastShownFile(), JSON.stringify(x)); else fs.rmSync(lastShownFile(), { force: true }); } catch { /* не страшно */ }
+});
+ipcMain.on('app:lastShownGet', (e) => {
+  try { e.returnValue = JSON.parse(fs.readFileSync(lastShownFile(), 'utf8')); } catch { e.returnValue = null; }
+});
+
 ipcMain.on('ls:backup', (e, data) => {
   if (profSwitching) { e.returnValue = true; return; } // уходящее окно — это настройки старого профиля
   // Окно работает с данными другого компьютера (workplace.js) — копия настроек в его файл, не в свой
@@ -519,7 +530,7 @@ function notify(text) {
   if (control && !control.isDestroyed()) control.webContents.send('media:status', text);
 }
 
-// Презентация -> картинки слайдов через Microsoft PowerPoint (Windows) или Keynote (Mac)
+// Презентация -> картинки слайдов через Microsoft PowerPoint (Windows) или Keynote (Mac); PDF — сама система (pdfSlides)
 function convertPresentation(file, width) {
   return new Promise((resolve, reject) => {
     if (process.platform !== 'win32' && process.platform !== 'darwin') {
@@ -535,6 +546,7 @@ function convertPresentation(file, width) {
 
     const cached = list();
     if (cached.length) return resolve(cached);
+    if (/\.pdf$/i.test(file)) return pdfSlides(file, outDir, width).then(() => resolve(list()), reject);
     fs.mkdirSync(outDir, { recursive: true });
     if (process.platform === 'darwin') {
       return require('./macsys').slidesToPng(file, outDir).then(() => resolve(list()), (e) => {
@@ -576,58 +588,89 @@ function convertPresentation(file, width) {
   });
 }
 
+/* ---------- PDF → p1.png, p2.png… в папке out ----------
+   Рисует сама система (Windows.Data.Pdf; на Mac — PDFKit), без сторонних программ. w — ширина страницы,
+   long — w это длинная сторона (вертикальная страница не выходит огромной), max — больше страниц не берём.
+   Ответ: { err, text, pages — сколько страниц в файле } */
+const PDF_SLIDES = 300; // больше страниц одной презентацией не берём
+const pdfErr = (r) => new Error(/BAD_PDF/.test(r.text) ? 'PDF не открылся (повреждён или защищён паролем)' : 'не получилось прочитать PDF' + (r.err && r.err.killed ? ' (слишком долго)' : ''));
+function pdfRender(file, out, { w, max, long, timeout }) {
+  if (process.platform !== 'win32' && process.platform !== 'darwin') return Promise.reject(new Error('PDF читается только в Windows и на Mac'));
+  const pack = (err, so, se) => {
+    const text = String(so || '') + String(se || '');
+    return { err, text, pages: Number((text.match(/PAGES (\d+)/) || [])[1]) || 0 };
+  };
+  if (process.platform === 'darwin') return require('./macsys').pdfToPng(file, out, w, max, long, timeout).then((r) => pack(r.err, r.text));
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    'Add-Type -AssemblyName System.Runtime.WindowsRuntime',
+    "$ext = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 }",
+    "$asOp = ($ext | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]",
+    "$asAct = ($ext | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]",
+    'function Wait-Op($op, [Type]$t) { $k = $asOp.MakeGenericMethod($t).Invoke($null, @($op)); $k.Wait(-1) | Out-Null; $k.Result }',
+    'function Wait-Act($op) { $k = $asAct.Invoke($null, @($op)); $k.Wait(-1) | Out-Null }',
+    '[void][Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]',
+    '[void][Windows.Storage.StorageFolder, Windows.Storage, ContentType = WindowsRuntime]',
+    '[void][Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]',
+    '[void][Windows.Data.Pdf.PdfPageRenderOptions, Windows.Data.Pdf, ContentType = WindowsRuntime]',
+    '[void][Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]',
+    'try { $src = Wait-Op ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:CP_FILE)) ([Windows.Storage.StorageFile])',
+    "  $doc = Wait-Op ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($src)) ([Windows.Data.Pdf.PdfDocument]) } catch { [Console]::Error.WriteLine('BAD_PDF'); exit 3 }",
+    '$dst = Wait-Op ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($env:CP_OUT)) ([Windows.Storage.StorageFolder])',
+    "[Console]::Out.WriteLine('PAGES ' + $doc.PageCount)",
+    '$n = [Math]::Min([int]$doc.PageCount, [int]$env:CP_MAX)',
+    '$w = [int]$env:CP_W; $k = 1.0', // k — поправка: Windows умножает размер на масштаб экрана (125 %, 150 %…)
+    'for ($i = 0; $i -lt $n; $i++) {',
+    '  $page = $doc.GetPage([uint32]$i)',
+    '  $ro = New-Object Windows.Data.Pdf.PdfPageRenderOptions',
+    '  $tall = $env:CP_LONG -and $page.Size.Height -gt $page.Size.Width; $px = [uint32][Math]::Round($w * $k)',
+    '  if ($tall) { $ro.DestinationHeight = $px } else { $ro.DestinationWidth = $px }',
+    "  $f = Wait-Op ($dst.CreateFileAsync(('p' + ($i + 1) + '.png'), [Windows.Storage.CreationCollisionOption]::ReplaceExisting)) ([Windows.Storage.StorageFile])",
+    '  $s = Wait-Op ($f.OpenAsync([Windows.Storage.FileAccessMode]::ReadWrite)) ([Windows.Storage.Streams.IRandomAccessStream])',
+    '  Wait-Act ($page.RenderToStreamAsync($s, $ro))',
+    '  $s.Dispose(); $page.Dispose()',
+    // Первая страница вышла не того размера (ширина и высота — в начале PNG) — узнали масштаб, рисуем её заново
+    '  if ($i -eq 0 -and $k -eq 1.0) {',
+    '    $h = New-Object byte[] 24; $r = [IO.File]::OpenRead($f.Path); [void]$r.Read($h, 0, 24); $r.Dispose()',
+    '    $o = if ($tall) { 20 } else { 16 }; $got = $h[$o] * 16777216 + $h[$o + 1] * 65536 + $h[$o + 2] * 256 + $h[$o + 3]',
+    '    if ($got -gt 0 -and [Math]::Abs($got - $w) -gt $w * 0.01) { $k = $w / $got; $i = -1 }',
+    '  }',
+    '}',
+  ].join('\n');
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  return new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+    { env: { ...process.env, CP_FILE: file, CP_OUT: out, CP_W: String(w), CP_MAX: String(max), CP_LONG: long ? '1' : '' }, windowsHide: true, timeout },
+    (err, so, se) => resolve(pack(err, so, se))));
+}
+// PDF-презентация: страницы → слайды в папку кэша outDir. Рисуем рядом и переименовываем в конце:
+// оборвалось на середине — половина страниц в кэше не останется
+async function pdfSlides(file, outDir, width) {
+  const tmp = outDir + '.tmp';
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+  try {
+    const r = await pdfRender(file, tmp, { w: width, max: PDF_SLIDES, long: true, timeout: 900000 });
+    if (r.err || !r.pages || fs.readdirSync(tmp).length < Math.min(r.pages, PDF_SLIDES)) throw pdfErr(r);
+    fs.rmSync(outDir, { recursive: true, force: true });
+    fs.renameSync(tmp, outDir);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 /* ---------- Ноты песни (song.sheets = [{ file, name, w, h }]): фото и PDF → JPEG-листы в userData\sheets ----------
-   Имя файла — по содержимому (одинаковый лист не плодится). PDF рисует сама система (Windows.Data.Pdf; на Mac — PDFKit), без сторонних программ.
+   Имя файла — по содержимому (одинаковый лист не плодится). PDF рисует pdfRender (выше).
    Листы уходят на телефоны группы (teamapi.js: /api/v1/sheets/…), в репозиторий — как обычные файлы программы. */
 const SHEET_MAX = 2400; // длинная сторона листа, px
 const SHEET_PAGES = 40; // больше страниц из одного PDF не берём
 const sheetDir = () => path.join(app.getPath('userData'), 'sheets');
-function pdfPages(file) {
-  return new Promise((resolve, reject) => {
-    if (process.platform !== 'win32' && process.platform !== 'darwin') return reject(new Error('PDF читается только в Windows и на Mac'));
-    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'mps-pdf-'));
-    const done = (err, stderr) => {
-      const num = (f) => parseInt((f.match(/\d+/) || ['0'])[0], 10);
-      let list = [];
-      try { list = fs.readdirSync(out).filter((f) => /\.png$/i.test(f)).sort((a, b) => num(a) - num(b)).map((f) => fs.readFileSync(path.join(out, f))); } catch { list = []; }
-      fs.rmSync(out, { recursive: true, force: true });
-      if (list.length) return resolve(list);
-      reject(new Error(/BAD_PDF/.test(stderr || '') ? 'PDF не открылся (повреждён или защищён паролем)' : 'не получилось прочитать PDF' + (err && err.killed ? ' (слишком долго)' : '')));
-    };
-    // Mac: рисует PDFKit самого macOS
-    if (process.platform === 'darwin') return require('./macsys').pdfToPng(file, out, SHEET_MAX, SHEET_PAGES).then((r) => done(r.err, r.text));
-    const script = [
-      "$ErrorActionPreference = 'Stop'",
-      'Add-Type -AssemblyName System.Runtime.WindowsRuntime',
-      "$ext = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 }",
-      "$asOp = ($ext | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]",
-      "$asAct = ($ext | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]",
-      'function Wait-Op($op, [Type]$t) { $k = $asOp.MakeGenericMethod($t).Invoke($null, @($op)); $k.Wait(-1) | Out-Null; $k.Result }',
-      'function Wait-Act($op) { $k = $asAct.Invoke($null, @($op)); $k.Wait(-1) | Out-Null }',
-      '[void][Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]',
-      '[void][Windows.Storage.StorageFolder, Windows.Storage, ContentType = WindowsRuntime]',
-      '[void][Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]',
-      '[void][Windows.Data.Pdf.PdfPageRenderOptions, Windows.Data.Pdf, ContentType = WindowsRuntime]',
-      '[void][Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]',
-      'try { $src = Wait-Op ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:CP_FILE)) ([Windows.Storage.StorageFile])',
-      "  $doc = Wait-Op ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($src)) ([Windows.Data.Pdf.PdfDocument]) } catch { [Console]::Error.WriteLine('BAD_PDF'); exit 3 }",
-      '$dst = Wait-Op ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync($env:CP_OUT)) ([Windows.Storage.StorageFolder])',
-      '$n = [Math]::Min([int]$doc.PageCount, [int]$env:CP_MAX)',
-      'for ($i = 0; $i -lt $n; $i++) {',
-      '  $page = $doc.GetPage([uint32]$i)',
-      '  $ro = New-Object Windows.Data.Pdf.PdfPageRenderOptions',
-      '  $ro.DestinationWidth = [uint32]$env:CP_W',
-      "  $f = Wait-Op ($dst.CreateFileAsync(('p' + ($i + 1) + '.png'), [Windows.Storage.CreationCollisionOption]::ReplaceExisting)) ([Windows.Storage.StorageFile])",
-      '  $s = Wait-Op ($f.OpenAsync([Windows.Storage.FileAccessMode]::ReadWrite)) ([Windows.Storage.Streams.IRandomAccessStream])',
-      '  Wait-Act ($page.RenderToStreamAsync($s, $ro))',
-      '  $s.Dispose(); $page.Dispose()',
-      '}',
-    ].join('\n');
-    const encoded = Buffer.from(script, 'utf16le').toString('base64');
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-      { env: { ...process.env, CP_FILE: file, CP_OUT: out, CP_W: String(SHEET_MAX), CP_MAX: String(SHEET_PAGES) }, windowsHide: true, timeout: 180000 },
-      (err, _so, stderr) => done(err, stderr));
-  });
+async function pdfPages(file) {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'mps-pdf-'));
+  try {
+    const r = await pdfRender(file, out, { w: SHEET_MAX, max: SHEET_PAGES, timeout: 180000 });
+    const num = (f) => parseInt((f.match(/\d+/) || ['0'])[0], 10);
+    const list = fs.readdirSync(out).filter((f) => /\.png$/i.test(f)).sort((a, b) => num(a) - num(b)).map((f) => fs.readFileSync(path.join(out, f)));
+    if (!list.length) throw pdfErr(r);
+    return list;
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
 }
 // Картинка → лист нот (JPEG). Пустая картинка (формат не понят) — ошибка
 function sheetSave(img, name) {
@@ -713,6 +756,7 @@ async function describeFiles(paths, opts) {
         notify(`Импорт презентации «${path.basename(p)}»… это может занять до минуты`);
         const slides = await convertPresentation(p, slideWidth);
         const base = path.basename(p, path.extname(p));
+        if (/\.pdf$/i.test(p) && slides.length >= PDF_SLIDES) errors.push(`${path.basename(p)}: в PDF слишком много страниц — взяты первые 300`);
         // Для плейлистов презентация — один элемент со слайдами, для вкладки «Экран» — отдельные картинки
         if (opts && opts.groupDecks) items.push({ type: 'deck', name: base, path: p, slides: slides.map((s) => toItem(s, 'image')) });
         else slides.forEach((s, i) => items.push(toItem(s, 'image', `${base} — слайд ${i + 1}`)));
@@ -1356,6 +1400,15 @@ function createControl() {
     };
   }
   control.loadFile('index.html');
+  // Упала страница окна программы (не сама программа): открываем её заново — экраны зала при этом не гаснут.
+  // Падает раз за разом (больше 3 за минуту) — не крутимся
+  let crashes = [];
+  control.webContents.on('render-process-gone', (_e, d) => {
+    if (!d || d.reason === 'clean-exit' || closingHidden) return;
+    crashes = crashes.filter((t) => Date.now() - t < 60000).concat(Date.now());
+    if (crashes.length > 3) return;
+    setTimeout(() => { if (control && !control.isDestroyed()) control.webContents.reload(); }, 300);
+  });
   // Окно программы перенесли на другой монитор: там выводить нельзя — выходы экранов оттуда уходят (и возвращаются,
   // когда окно уберут), вывод зала закрывается; список мониторов в окне программы обновляется
   const ctlPlaced = () => {
@@ -1574,7 +1627,7 @@ app.whenReady().then(() => {
         { name: 'Все поддерживаемые файлы', extensions: ALL_EXT },
         { name: 'Фото и SVG', extensions: EXT.image },
         { name: 'Видео', extensions: EXT.video },
-        { name: 'Презентации', extensions: EXT.presentation },
+        { name: 'Презентации (PowerPoint, PDF)', extensions: EXT.presentation },
         { name: 'Музыка', extensions: EXT.audio },
       ],
     });
@@ -1673,7 +1726,10 @@ app.whenReady().then(() => {
 
   // Настройки всех экранов и применённые сцены: окна открываются/закрываются, каждому — новые настройки
   ipcMain.handle('screens:config', (_e, cfg) => {
+    // Окно, которое только управляет (удалённый режим), второго показа не ведёт — его картинка остаётся прежней (show2.js)
+    const prog2 = screensCfg && screensCfg.prog2;
     screensCfg = cfg && typeof cfg === 'object' ? cfg : null;
+    if (screensCfg && !screensCfg.prog2 && prog2) screensCfg.prog2 = prog2;
     syncScreens();
     if (screensCfg) toOutputs('screen:config', screensCfg);
   });
@@ -1958,10 +2014,10 @@ app.whenReady().then(() => {
   // Части репозитория. lib — ключи library.json, set — ключи настроек, ls — записи localStorage.
   // Ключи, которых нет ни в одной части, идут: lib — в «library», set и ls — в «settings»
   const REPO_PARTS = [
-    { id: 'library', lib: ['items', 'libraries', 'playlists', 'view', 'lastPl', 'version', 'partTypes'] },
+    { id: 'library', lib: ['items', 'libraries', 'playlists', 'view', 'lastPl', 'version', 'partTypes', 'songHist', 'plTpls'] },
     { id: 'files' },
     { id: 'themes', lib: ['themes', 'themesLive', 'themeFor', 'tplFor', 'extThemes'] },
-    { id: 'macros', lib: ['macros', 'fileMacros'] },
+    { id: 'macros', lib: ['macros', 'fileMacros', 'fileCuts'] },
     { id: 'screens', lib: ['screens', 'scenes', 'scenePresets', 'scenesLive', 'timers', 'scBlocks', 'stMics', 'stEnd'], ls: ['cp.sceneEditor'] },
     { id: 'monitors', lib: ['pcOut'], set: PC_SET }, // выходы экранов и монитор зала — свои у каждого компьютера (sync/pcpart.js)
     { id: 'bibles' },
@@ -2267,11 +2323,12 @@ app.whenReady().then(() => {
       const ds = Object.fromEntries(Object.entries(d.set || {}).filter(([k]) => repoOwner('set', k) !== 'monitors'));
       const dls = d.ls || {};
       if (replace) {
-        for (const k of Object.keys(cur)) if (repoOwner('lib', k) === id && !(k in dl)) delete cur[k];
+        for (const k of Object.keys(cur)) if (repoOwner('lib', k) === id && !(k in dl) && k !== 'songHist') delete cur[k]; // история песен не теряется и при замене
         for (const k of Object.keys(curSet)) if (repoOwner('set', k) === id && !(k in ds) && !REPO_NO_SET.includes(k)) dropSet.push(k);
         for (const k of Object.keys(curLs)) if (k !== 'cp.settings' && k !== 'cp.repoLast' && repoOwner('ls', k) === id && !(k in dls)) dropLs.push(k);
       }
       for (const [k, v] of Object.entries(dl)) {
+        if (k === 'songHist') { cur[k] = joinHist(cur[k], v); continue; } // когда пели песни: дни из копии добавляются к своим
         // Выходы экранов и сцен остаются здешние: из копии — только их вид
         const was = PC_FIELDS[k] && Array.isArray(v) ? new Map((Array.isArray(cur[k]) ? cur[k] : []).map((x) => [x.id, x])) : null;
         const nv = was ? v.map((x) => keepPc(k, x, was.get(x.id))) : v;
@@ -2570,7 +2627,7 @@ app.whenReady().then(() => {
 
   const SONG_EXT = ['txt', 'text', 'md', 'cho', 'chopro', 'chordpro', 'crd', 'pro', 'json'];
   // Из других программ: OpenLP (songs.sqlite, OpenLyrics .xml), EasyWorship 6/7 (Songs.db + SongWords.db),
-  // ProPresenter (.pro 5/6 — XML, 7 — двоичный), SongSelect (.usr, .txt). Разбор текста — songimport.js в окне
+  // .pro (.pro 5/6 — XML, 7 — двоичный), SongSelect (.usr, .txt). Разбор текста — songimport.js в окне
   const OTHER_EXT = ['sqlite', 'db', 'xml', 'usr', 'pro', 'pro6', 'pro5'];
 
   // Базы SQLite других программ → строки таблиц (без разбора текста)
@@ -2603,7 +2660,7 @@ app.whenReady().then(() => {
     const res = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
       title: other ? 'Импорт песен из других программ' : 'Импорт песен', properties: ['openFile', 'multiSelections'],
       filters: other
-        ? [{ name: 'OpenLP, EasyWorship, ProPresenter, SongSelect', extensions: [...OTHER_EXT, 'txt'] }, { name: 'Все файлы', extensions: ['*'] }]
+        ? [{ name: 'OpenLP, EasyWorship, .pro, SongSelect', extensions: [...OTHER_EXT, 'txt'] }, { name: 'Все файлы', extensions: ['*'] }]
         : [{ name: 'Песни (текст, ChordPro, JSON)', extensions: SONG_EXT }, { name: 'Все файлы', extensions: ['*'] }],
     });
     if (res.canceled) return [];
@@ -2621,7 +2678,7 @@ app.whenReady().then(() => {
     } catch { return { name, ext, error: true }; }
   }
 
-  /* «Добавить…» (меню «＋», перетаскивание из Проводника): одно окно для всего. Фото, видео, музыка, PowerPoint —
+  /* «Добавить…» (меню «＋», перетаскивание из Проводника): одно окно для всего. Фото, видео, музыка, PowerPoint, PDF —
      как файлы (describeFiles); остальное (песни любых форматов, файлы презентаций и тем multiplayerSHOW — JSON)
      читается байтами, а что это — решает окно (playlist.js: addAnything) */
   async function addRead(paths, opts) {
@@ -2638,9 +2695,9 @@ app.whenReady().then(() => {
         { name: 'Фото и SVG', extensions: EXT.image },
         { name: 'Видео', extensions: EXT.video },
         { name: 'Музыка', extensions: EXT.audio },
-        { name: 'Презентации PowerPoint', extensions: EXT.presentation },
+        { name: 'Презентации (PowerPoint, PDF)', extensions: EXT.presentation },
         { name: 'Песни (текст, ChordPro, JSON)', extensions: SONG_EXT },
-        { name: 'OpenLP, EasyWorship, ProPresenter, SongSelect', extensions: [...OTHER_EXT, 'txt'] },
+        { name: 'OpenLP, EasyWorship, .pro, SongSelect', extensions: [...OTHER_EXT, 'txt'] },
         { name: 'Презентация или тема multiplayerSHOW', extensions: ['json'] },
         { name: 'Все файлы', extensions: ['*'] },
       ],
@@ -2648,6 +2705,64 @@ app.whenReady().then(() => {
     return res.canceled ? null : addRead(res.filePaths, opts);
   });
   ipcMain.handle('add:read', (_e, paths, opts) => addRead(Array.isArray(paths) ? paths.map(String) : [], opts));
+
+  // Что за файлы бросили в окно (dropin.js) — по расширению и началу содержимого
+  function dropKind(p) {
+    const k = kindOf(p);
+    if (k) return k;
+    const ext = path.extname(p).slice(1).toLowerCase();
+    if (/^(usfm|sfm|osis|zefania|mybible|bblx|zip)$/.test(ext)) return 'bible';
+    if (!/^(xml|json|txt|csv|tsv|sqlite3?|db)$/.test(ext)) return 'other';
+    try {
+      const size = fs.statSync(p).size;
+      const fd = fs.openSync(p, 'r');
+      const buf = Buffer.alloc(Math.min(size, 65536));
+      try { fs.readSync(fd, buf, 0, buf.length, 0); } finally { fs.closeSync(fd); }
+      if (buf.toString('latin1', 0, 15) === 'SQLite format 3') return /CREATE TABLE\s+["'`[]?(verses|bible)\b/i.test(buf.toString('latin1')) ? 'bible' : 'other';
+      const t = decodeText(buf);
+      if (ext === 'xml') return /<(\w+:)?(xmlbible|osis|zefania|usfx|bible)\b/i.test(t) ? 'bible' : 'other';
+      if (ext === 'json') {
+        if (/"kind"\s*:\s*"theme"/.test(t.slice(0, 400))) return 'theme';
+        if (/"(kind|type)"\s*:\s*"(presentation|songs?)"/.test(t.slice(0, 400))) return 'other';
+        if (/"kind"\s*:\s*"settings-preset"/.test(t.slice(0, 400))) return 'preset';
+        return size > 20000 && /"(verses|chapters)"\s*:/i.test(t) ? 'bible' : 'other';
+      }
+      return size > 1500000 ? 'bible' : 'other'; // текстом такого размера бывает только Библия
+    } catch { return 'other'; }
+  }
+  ipcMain.handle('add:kinds', (_e, paths) => (Array.isArray(paths) ? paths : []).map((p) => dropKind(String(p))));
+  // Все папки медиапула с вложенными — для выбора в «Куда добавить?» (dropin.js): [{ path, name, lvl }]
+  ipcMain.handle('pool:dirs', async (_e, roots) => {
+    const out = [];
+    const walk = async (dir, lvl) => {
+      if (out.length >= 400) return;
+      out.push({ path: dir, name: path.basename(dir) || dir, lvl });
+      if (lvl >= 4) return;
+      let l = [];
+      try { l = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { /* нет доступа — без вложенных */ }
+      const sub = l.filter((d) => d.isDirectory() && !/^[.$]/.test(d.name)).map((d) => d.name).sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+      for (const n of sub) await walk(path.join(dir, n), lvl + 1);
+    };
+    for (const r of (Array.isArray(roots) ? roots : []).map(String)) if (fs.existsSync(r)) await walk(r, 0);
+    return out;
+  });
+  // Копии в папку медиапула; занятое имя — «… (2)», чужие файлы не перезаписываем
+  ipcMain.handle('pool:copy', async (_e, paths, dir) => {
+    const files = {};
+    const errors = [];
+    for (const src of (Array.isArray(paths) ? paths : []).map(String)) {
+      const ext = path.extname(src);
+      const base = path.basename(src, ext);
+      try {
+        if (path.resolve(path.dirname(src)).toLowerCase() === path.resolve(String(dir)).toLowerCase()) continue; // уже там
+        for (let n = 1; ; n++) {
+          const to = path.join(String(dir), n > 1 ? `${base} (${n})${ext}` : base + ext);
+          try { await fs.promises.copyFile(src, to, fs.constants.COPYFILE_EXCL); files[src] = { path: to, url: pathToFileURL(to).href }; break; } catch (err) { if (err.code !== 'EEXIST' || n > 200) throw err; }
+        }
+      } catch (err) { errors.push(`${base + ext}: ${err.message}`); }
+    }
+    return { files, errors };
+  });
 
   // Проверка перед служением (service.js): есть ли файлы на диске
   ipcMain.handle('files:check', (_e, paths) => (Array.isArray(paths) ? paths.map((p) => { try { return !!p && fs.existsSync(String(p)); } catch { return false; } }) : []));

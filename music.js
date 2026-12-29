@@ -518,7 +518,8 @@ function watchPreviewVideo(content) {
       ['play', 'pause', 'timeupdate', 'loadedmetadata', 'ended'].forEach((ev) => pv.addEventListener(ev, updateAudioUi));
       // Макросы: пуск, пауза, конец видео (macros.js); пауза в самом конце — это «закончилось», не «пауза»
       const v = pv;
-      ['play', 'pause', 'ended'].forEach((ev) => v.addEventListener(ev, () => { if (typeof mcVideoEvt === 'function' && v === pv && !(ev === 'pause' && v.ended)) mcVideoEvt(ev); }));
+      ['play', 'pause', 'ended'].forEach((ev) => v.addEventListener(ev, () => { if (typeof mcVideoEvt === 'function' && v === pv && !(ev === 'pause' && (v.ended || v._cutEnd))) mcVideoEvt(ev); }));
+      VideoCut.watch(v); // метки: макросы и кнопки под проигрывателем (videocut.js)
       sendVideoAudio(); // громкость, Mute, устройство — и для нового видео
     }
   }
@@ -544,10 +545,12 @@ function updateAudioUi() {
   $('muPrev').disabled = !list.length;
   $('muNext').disabled = !list.length;
   $('muPick').disabled = !list.length;
-  const d = m ? m.duration : NaN;
-  $('time').textContent = fmt(m ? m.currentTime : 0);
+  const k = m && m === pv ? Scene.cutOf(pv) : null; // у видео — время внутри выбранного куска
+  const d = k ? k.d || NaN : m ? m.duration : NaN;
+  const at = k ? k.t : m ? m.currentTime : 0;
+  $('time').textContent = fmt(at);
   $('timeEnd').textContent = fmt(d);
-  if (document.activeElement !== $('seek')) $('seek').value = Number.isFinite(d) && d > 0 ? String(Math.round((m.currentTime / d) * 1000)) : '0';
+  if (document.activeElement !== $('seek')) $('seek').value = Number.isFinite(d) && d > 0 ? String(Math.round((at / d) * 1000)) : '0';
   if (document.activeElement !== $('volume')) $('volume').value = String(Math.round((mode === 'video' ? videoVol : settings.musicVol) * 100));
   // Mute: у видео и у музыки свой
   const muted = mode === 'audio' ? settings.musicMute : settings.videoMute;
@@ -556,6 +559,7 @@ function updateAudioUi() {
   $('muteBtn').title = (mode === 'audio' ? 'Музыка' : 'Видео') + (muted ? ': звук выключен — включить' : ': выключить звук (Mute)');
   $('player').classList.toggle('muted', !!muted);
   updateVideoPlayer();
+  VideoCut.bar(mode);
   auSync();
   muPush();
 }
@@ -582,10 +586,10 @@ function updateVideoPlayer() {
   box.classList.toggle('idle', pv.paused);
   $('vPlay').textContent = pv.paused ? '▶' : '❚❚';
   $('vPlay').title = pv.paused ? 'Видео: играть' : 'Видео: пауза';
-  const d = pv.duration;
-  $('vTime').textContent = fmt(pv.currentTime);
-  $('vTimeEnd').textContent = fmt(d);
-  if (document.activeElement !== $('vSeek')) $('vSeek').value = Number.isFinite(d) && d > 0 ? String(Math.round((pv.currentTime / d) * 1000)) : '0';
+  const { d, t } = Scene.cutOf(pv);
+  $('vTime').textContent = fmt(t);
+  $('vTimeEnd').textContent = fmt(d || NaN);
+  if (document.activeElement !== $('vSeek')) $('vSeek').value = Number.isFinite(d) && d > 0 ? String(Math.round((t / d) * 1000)) : '0';
   if (document.activeElement !== $('vVolume')) $('vVolume').value = String(Math.round(videoVol * 100));
   const muted = !!settings.videoMute;
   $('vMute').classList.toggle('on', muted);
@@ -597,7 +601,7 @@ function updateVideoPlayer() {
 $('vPlay').addEventListener('click', () => { if (pv) videoCtl(pv.paused ? 'play' : 'pause'); });
 $('vStop').addEventListener('click', () => { if (pv) { videoCtl('pause'); videoCtl('seek', 0); } });
 $('vSeek').addEventListener('input', (e) => {
-  if (pv && Number.isFinite(pv.duration)) videoCtl('seek', (pv.duration * e.target.value) / 1000);
+  if (pv && Number.isFinite(pv.duration)) { const k = Scene.cutOf(pv); videoCtl('seek', k.a + (k.d * e.target.value) / 1000); }
 });
 $('vVolume').addEventListener('input', (e) => { settings.videoMute = false; videoCtl('volume', e.target.value / 100); });
 $('vVolume').addEventListener('change', saveSettings);
@@ -638,7 +642,8 @@ $('muPick').addEventListener('click', (e) => {
 $('seek').addEventListener('input', (e) => {
   const m = playerMode() === 'video' ? pv : muMedia();
   if (!m || !Number.isFinite(m.duration)) return;
-  const t = (m.duration * e.target.value) / 1000;
+  const k = m === pv ? Scene.cutOf(pv) : { a: 0, d: m.duration };
+  const t = k.a + (k.d * e.target.value) / 1000;
   if (m === pv) videoCtl('seek', t);
   else if (m === muProxy) { muR.t = t; muR.at = Date.now(); muSend({ c: 'seek', t }); }
   else audio.currentTime = t;

@@ -44,6 +44,9 @@ function stTextOf(c) {
   return '';
 }
 
+// Второй язык песни: сцена сама решает, какой показать (compose.js: textIn)
+const stText2 = (c) => (c && c.type === 'text' && c.text2 ? { text2: Scene.richPlain(c.text2).trim() } : {});
+
 // Следующий слайд повторяет то, что в этой песне уже было (второй припев): его подпись (или '') — иначе null
 function stRepOf(item, slide) {
   if (!item || !slide || slide.k !== 'text') return null;
@@ -76,8 +79,8 @@ function stCollect() {
   const nx = entries[ki + 1];
   const t0 = { run: false, base: 0, at: 0 };
   const st = {
-    cur: cur ? { text: stTextOf(cur), label: shown && shown.slide.k !== 'audio' ? shown.slide.label || '' : '' } : null,
-    next: next ? { text: stTextOf(next), label: nextSlide.label || '', rep: stRepOf(nextItem, nextSlide) } : null,
+    cur: cur ? { text: stTextOf(cur), ...stText2(cur), label: shown && shown.slide.k !== 'audio' ? shown.slide.label || '' : '' } : null,
+    next: next ? { text: stTextOf(next), ...stText2(next), label: nextSlide.label || '', rep: stRepOf(nextItem, nextSlide) } : null,
     nextName: nextEnd && nextItem ? nextItem.name || '' : '', // «Далее: …» вместо пустоты (endName)
     nextEnd, // блоки «Следующий слайд» с галочкой «Пусто после последнего слайда» (endBlank) — пустые
     notes: (shown && shown.slide.notes) || '',
@@ -150,7 +153,7 @@ function stScripOf(cur, shown, entries, ki) {
 function stLyricsOf(shown) {
   if (!shown || shown.slide.k !== 'text') return null;
   const sl = shown.item.slides.filter((s) => s.k === 'text').slice(0, 80);
-  return { name: shown.item.name || '', at: sl.indexOf(shown.slide), lines: sl.map((s) => ({ t: Scene.richPlain(s.text).trim(), lb: s.label || '' })) };
+  return { name: shown.item.name || '', at: sl.indexOf(shown.slide), lines: sl.map((s) => ({ t: Scene.richPlain(s.text).trim(), ...(s.text2 ? { t2: Scene.richPlain(s.text2).trim() } : {}), lb: s.label || '' })) };
 }
 // Ноты песни (song.sheets — листы-картинки): ссылки и какой лист сейчас (по месту в песне)
 function stSheetOf(shown) {
@@ -284,7 +287,8 @@ function stSend() {
 setInterval(() => {
   const v = typeof pv !== 'undefined' && pv && pv.isConnected ? pv : null;
   const now = Date.now();
-  const cur = v && Number.isFinite(v.duration) && v.duration > 0 ? { t: v.currentTime, d: v.duration, playing: !v.paused && !v.ended } : null;
+  const k = v && Number.isFinite(v.duration) && v.duration > 0 ? Scene.cutOf(v) : null; // время — внутри выбранного куска (videocut.js)
+  const cur = k && k.d > 0 ? { t: k.t, d: k.d, playing: !v.paused && !v.ended } : null;
   const was = stVideo;
   let changed = !!cur !== !!was;
   if (cur && was) {

@@ -16,7 +16,7 @@
               fx: { blur, invert, sat, bright } — эффекты того, что ПОД объектом (backdrop-filter),
               anim: { in: { type: none|fade|move|scale|blur, by: all|lines|words|chars, ms, delay, dir, trigger: slide|cmd, order }, out: { type, ms, delay, dir } } }
      kind: text | rect | ellipse | line | arrow | poly | image | video
-     text: { bind: content|ref|title|ccli|translation|label|number|static, text, font, size, color, weight, italic, underline, strike, upper, case: ''|upper|lower|title,
+     text: { bind: content|content2|ref|title|ccli|translation|label|number|static, text, font, size, color, weight, italic, underline, strike, upper, case: ''|upper|lower|title,
              align: left|center|right|justify, valign, lh, ls, pad, fit: none|shrink|grow|both|box, min, max,
              tfill: { type: color|gradient|media|cut, a, b, angle, url, op }, tstroke, tshadow, scroll: { on, dir: left|up, speed, fade },
              plate: { on, mode: block|lines|fixed|wide, full — во всю ширину блока (block, lines), color, op, blur, pad, gap — зазор между полосами во всю ширину (lines + full), radius, w, h, dx, dy, stroke, shadow: { …, spread — «Размер» } } }
@@ -29,7 +29,7 @@ const Themes = (() => {
 
   const USES = { song: 'Текст песни', bible: 'Библия', ref: 'Ссылка на отрывок', title: 'Заголовок', any: 'Любой слайд' };
   const BINDS = {
-    content: 'Текст слайда (песня или стих)', ref: 'Ссылка Писания (Ин 3:16)', title: 'Название песни или презентации',
+    content: 'Текст слайда (песня или стих)', content2: 'Второй язык песни', ref: 'Ссылка Писания (Ин 3:16)', title: 'Название песни или презентации',
     ccli: 'CCLI и авторы', translation: 'Перевод Библии', label: 'Подпись слайда (Куплет 1…)', number: 'Номер песни', timer: 'Таймер (отсчёт, секундомер, до времени)', static: 'Свой текст',
   };
   const KINDS = { text: 'Текст', rect: 'Прямоугольник', ellipse: 'Эллипс', line: 'Линия', arrow: 'Стрелка', poly: 'Фигура', image: 'Картинка', video: 'Видео' };

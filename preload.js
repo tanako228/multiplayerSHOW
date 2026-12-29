@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const on = (channel, cb) => ipcRenderer.on(channel, (_e, data) => cb(data));
 let lsFlush = () => {}; // записать настройки окна в файл профиля сейчас (только окно оператора)
-let wpRemote = false; // окно управляет другим компьютером (workplace.js): перетащенные файлы — туда
+let wpRemote = false; // окно управляет другим компьютером (workplace.js): перетащенные файлы — туда; память о показе (lastShown) — не наша
 
 // Запасная копия настроек (только окно оператора): localStorage «cp.*» ↔ settings-backup.json (main.js).
 // Хранилище пропало (нет cp.settings) — до запуска скриптов окна возвращаем всё из файла.
@@ -56,6 +56,9 @@ contextBridge.exposeInMainWorld('api', {
   pickMedia: (opts) => ipcRenderer.invoke('media:pick', opts),
   describeFiles: (paths, opts) => ipcRenderer.invoke('media:describe', paths, opts),
   addPick: (opts) => ipcRenderer.invoke('add:pick', opts), // «Добавить…»: одно окно для файлов, песен, презентаций, тем
+  addKinds: (paths) => ipcRenderer.invoke('add:kinds', paths), // что за файлы: image | video | audio | presentation | bible | theme | other
+  poolCopy: (paths, dir) => ipcRenderer.invoke('pool:copy', paths, dir), // копии в папку медиапула: { files: { путь: { path, url } }, errors }
+  poolDirs: (roots) => ipcRenderer.invoke('pool:dirs', roots),
   addRead: (paths, opts) => ipcRenderer.invoke('add:read', paths, opts),
   // Перетащенный файл. Окно управляет другим компьютером — путь, где файл будет там (он уже едет туда, workplace.js)
   pathForFile: (file) => { const p = webUtils.getPathForFile(file); return wpRemote && p ? ipcRenderer.sendSync('wp:upmap', p) : p; },
@@ -198,6 +201,9 @@ contextBridge.exposeInMainWorld('api', {
   songsOpen: (opts) => ipcRenderer.invoke('songs:open', opts), // opts.other — базы и файлы других программ
   mapsPick: (opts) => ipcRenderer.invoke('maps:pick', opts), // карты (maps.js): PNG/JPEG → { maps: [{ name, w, h, img, t, p, b }], errors }; opts.small — картинки к точке
   mapsImport: (opts) => ipcRenderer.invoke('maps:import', opts), // то же для брошенных файлов: { paths, small }
+  // Последний показанный слайд — для восстановления после сбоя (session.js); null — закрыли сами
+  lastShown: (x) => { if (!wpRemote) ipcRenderer.send('app:lastShown', x); },
+  lastShownGet: () => (wpRemote ? null : ipcRenderer.sendSync('app:lastShownGet')),
   sheetsPick: () => ipcRenderer.invoke('sheets:pick'), // ноты песни: фото/PDF → { sheets: [{ file, name, w, h }], errors }
   songSave: (opts) => ipcRenderer.invoke('songs:save', opts),
   songsSaveMany: (songs) => ipcRenderer.invoke('songs:saveMany', songs),

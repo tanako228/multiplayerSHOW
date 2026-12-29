@@ -143,7 +143,7 @@ function addEmptyBlock(before) {
 function blockMenuItems(e, item) {
   return [
     { label: 'Переименовать блок…', fn: () => renamePres(item) },
-    { label: 'Добавить файлы в блок…', title: 'Фото, видео, музыка, PowerPoint, песни, презентации — с компьютера прямо в блок, в библиотеку не попадают. Ещё их можно перетащить на блок из Проводника', fn: () => blockPickFiles(item) },
+    { label: 'Добавить файлы в блок…', title: 'Фото, видео, музыка, PowerPoint, PDF, песни, презентации — с компьютера прямо в блок, в библиотеку не попадают. Ещё их можно перетащить на блок из Проводника', fn: () => blockPickFiles(item) },
     { label: 'Цвет блока', colors: BLOCK_COLORS, value: item.color, fn: (c) => setMark(item, c) },
     { label: 'Свой цвет…', fn: () => blockColorPick(e, item) },
     { label: 'Иконка', icons: true, value: (blkIconOwn(item.blk.icon) || BLOCK_ICONS[item.blk.icon]) ? item.blk.icon : 'block', fn: (k) => { item.blk.icon = k === 'block' ? '' : k; saveLib(); renderService(); }, add: () => blockIconAdd(item), remove: (k) => blockIconRemove(k) },

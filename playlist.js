@@ -15,6 +15,10 @@ let openKey = null;          // пункт рабочего списка, отк
 // Показанный слайд в ленте уже другой (сменили перевод у пункта «Библия»), а на экране — прежний: тот же объект,
 // что plShown, пока на экран ничего не выводили. Рамка такого слайда — обратного цвета (.sl.live.stale); щелчок — вывести
 let plStale = null;
+// После сбоя программы: слайд, который был на экране последним { view, key, sid } (session.js). На экран не выводится,
+// только подсвечен тем же обратным цветом (.sl.last-live); показали любой слайд — подсветка ушла
+let plLast = null;
+const LAST_TIP = 'Этот слайд был на экране последним перед сбоем. Щёлкните, чтобы показать его';
 // Одной лентой — только плейлист; в библиотеке песен много, открывается один пункт
 const feedAll = () => !!settings.plFeed && !!work && work.kind === 'pl';
 
@@ -67,7 +71,7 @@ const kindOfItem = (item) => ({ deck: 'media', media: 'media' })[item.kind] || i
 // meta — данные для полей шаблона темы (название, CCLI, номер песни)
 // sid — какой это слайд: у одинаковых слайдов (повторы припева) рисунки и анимация свои (tools.js: slideKey)
 const contentOf = (item, slide) => ({ ...Slides.content(slide, styleFor(Slides.themeKind(slide), item, slide),
-  { fit: settings.fit, sound: settings.videoSound, loop: settings.videoLoop, meta: { title: item.name, ccli: item.song && item.song.ccli, number: item.song && item.song.number, tm: tmMapOf(item) } }), sid: slide.id });
+  { fit: settings.fit, sound: settings.videoSound, loop: settings.videoLoop, cut: slide.k === 'video' ? fileCut(slide.path) : null, meta: { title: item.name, ccli: item.song && item.song.ccli, number: item.song && item.song.number, tm: tmMapOf(item) } }), sid: slide.id });
 // Таймеры, выведенные в текстовые поля этой презентации (stage.js: t.out) → { id объекта шаблона: id таймера }
 function tmMapOf(item) {
   let m = null;
@@ -92,7 +96,7 @@ function flushLib() {
 
 /* ----- Отмена и повтор (Ctrl+Z, Ctrl+Shift+Z): снимки содержимого при каждом сохранении ----- */
 // Правки за 0,3 с до сохранения — один шаг. Открытый список (view) не входит: отмена не переключает вид.
-const HIST_KEYS = ['items', 'libraries', 'playlists', 'themes', 'themeFor', 'tplFor', 'themesLive', 'macros', 'fileMacros', 'screens', 'scenes', 'scenePresets', 'scenesLive', 'timers', 'verseSplits', 'lowerThirds', 'maps', 'blkIcons'];
+const HIST_KEYS = ['items', 'libraries', 'playlists', 'themes', 'themeFor', 'tplFor', 'themesLive', 'macros', 'fileMacros', 'fileCuts', 'plTpls', 'screens', 'scenes', 'scenePresets', 'scenesLive', 'timers', 'verseSplits', 'lowerThirds', 'maps', 'blkIcons'];
 const HIST_MAX = 30;           // шагов назад
 const HIST_CHARS = 80e6;       // и не больше ~80 млн символов на всю историю (большие библиотеки), но не меньше 5 шагов
 let histCur = null;            // снимок того, что сохранено сейчас
@@ -1294,6 +1298,8 @@ function renderService() {
 let livePopped = ''; // какой слайд уже «прыгнул», уйдя на экран
 function updatePlaylistLive() {
   if (!lib) return;
+  if (plShown) plLast = null;
+  if (typeof sessShown === 'function') sessShown();
   const on = plShown && plShown.view === workKey();      // лента — рабочий список
   const same = workIsView();
   const stale = !!on && plStale === plShown; // на экране — прежний вид этого слайда (сменили перевод)
@@ -1305,6 +1311,8 @@ function updatePlaylistLive() {
     if (isLive && !wasLive && window.UiMotion) { const id = plShown.key + '/' + plShown.sid; if (id !== livePopped) { livePopped = id; UiMotion.slidePop(el); } }
     if (el.classList.toggle('stale', isLive && stale)) el.title = 'На экране — прежний перевод этого слайда. Щёлкните, чтобы показать новый';
     else if (el.title.startsWith('На экране — прежний')) el.title = Slides.SLIDE_NAMES.bible;
+    const isLast = !!plLast && plLast.view === workKey() && el.dataset.key === plLast.key && el.dataset.sid === plLast.sid;
+    if (el.classList.toggle('last-live', isLast)) { if (el._tip0 == null) el._tip0 = el.title; el.title = LAST_TIP; } else if (el._tip0 != null) { el.title = el._tip0; el._tip0 = null; }
     el.classList.toggle('live-ov', Object.values(ovShown).some((o) => o.view === workKey() && o.key === el.dataset.key && o.sid === el.dataset.sid));
     el.classList.toggle('sel', isSelected(el.dataset.key, el.dataset.sid));
   });
@@ -1533,6 +1541,8 @@ function plStep(d) {
   const flat = flatSlides();
   if (!flat.length) return;
   const from = plLastOv && ovShown[plLastOv] ? ovShown[plLastOv] : plShown;
+  // После сбоя «Дальше» и «Назад» сначала возвращают последний слайд, а не прыгают в начало
+  if (!from && plLast && plLast.view === workKey() && flat.some((x) => x.key === plLast.key && x.sid === plLast.sid)) { showSlide(plLast.key, plLast.sid); return; }
   const cur = from && from.view === workKey() ? flat.findIndex((x) => x.key === from.key && x.sid === from.sid) : -1;
   const next = cur < 0 ? (d > 0 ? 0 : flat.length - 1) : Math.max(0, Math.min(flat.length - 1, cur + d));
   if (next === cur) return;
@@ -2040,6 +2050,7 @@ function slideMenu(e, key, sid) {
     // Текст, Библия, свой слайд — в редакторе тем (свой вид слайда)
     ...(['text', 'bible', 'custom'].includes(slide.k) ? [{ label: 'Изменить в редакторе' + (slide.look ? ' (свой вид)' : ''), fn: () => openSlideLook(entry.item, sid) }] : []),
     ...(slide.k === 'audio' && slide.path ? [{ label: 'Открыть в аудиоредакторе', fn: () => openAudioEditor({ name: slide.name || entry.item.name, path: slide.path, url: slide.url }, { kind: 'item', itemId: entry.item.id, slideId: sid }) }] : []),
+    ...(slide.k === 'video' ? [{ label: 'Начало, конец и метки…' + (slide.cut || fileCut(slide.path) ? ' ✓' : ''), icon: 'video', fn: () => VideoCut.open({ name: slide.name || entry.item.name, url: slide.url, cut: slide.cut || fileCut(slide.path), save: (c) => { slide.cut = c || (fileCut(slide.path) ? { in: 0, out: 0, marks: [] } : undefined); if (!slide.cut) delete slide.cut; saveLib(); renderService(); } }) }] : []),
     ...(slide.k === 'image' ? [{ label: 'Изменить картинку…', fn: () => openImageEditor({ url: slide.url, path: slide.path, name: slide.name || entry.item.name }, { itemId: entry.item.id, slideId: sid }) }] : []),
     ...(slide.path ? [{ label: 'Показать в проводнике', fn: () => revealFile(slide.path) }] : []),
     { label: 'Удалить' + many, key: 'Delete', fn: svcDelete },
@@ -2839,6 +2850,7 @@ function viewMenu(e, kind, x) {
     { label: 'Открыть', fn: () => setView(kind, x.id) },
     { label: 'Переименовать…', fn: () => renameView(kind, x.id) },
     { label: `Копировать ${what}`, fn: () => copyView(kind, x.id) },
+    ...(kind === 'pl' ? PlTpl.menuItems(x) : []),
     '-',
     { label: 'Выше', disabled: i <= 0, fn: () => moveView(kind, x.id, list[i - 1].id, false) },
     { label: 'Ниже', disabled: i < 0 || i >= list.length - 1, fn: () => moveView(kind, x.id, list[i + 1].id, true) },
@@ -2884,7 +2896,7 @@ $('contentFold').addEventListener('click', () => toggleFold('contentFold'));
 // Правая кнопка по пустому месту «Содержания» — режим задач
 $('contentBox').addEventListener('contextmenu', (e) => { if (e.target.closest('.svc-sub')) return; e.preventDefault(); contentMenu(e); });
 $('tileContent').addEventListener('click', () => toggleFold('contentFold'));
-$('plNew').addEventListener('click', () => createView('pl'));
+$('plNew').addEventListener('click', (e) => PlTpl.newMenu(e));
 $('libNew').addEventListener('click', () => createView('lib'));
 // Одна кнопка «＋» в верхней строке вместо отдельных кнопок добавления
 function inLists(fn) {
@@ -2903,7 +2915,7 @@ function openAddMenu() {
     ...(noNew ? [{ label: 'Открыт плейлист: новое — в библиотеке, сюда — перетащить', disabled: true, fn() {} }, '-'] : []),
     { head: 'Добавить' },
     { label: 'Добавить…', key: 'Ctrl+O', icon: 'add',
-      title: 'Одно окно для всего: фото, видео, музыка, PowerPoint, песни (текст, ChordPro, OpenLP, EasyWorship, ProPresenter, SongSelect), презентации и темы multiplayerSHOW. Всё — в открытую библиотеку' + (where && !isPl ? ` «${where.name}»` : '') + ', темы — в свои темы',
+      title: 'Одно окно для всего: фото, видео, музыка, PowerPoint, PDF, песни (текст, ChordPro, OpenLP, EasyWorship, .pro, SongSelect), презентации и темы multiplayerSHOW. Всё — в открытую библиотеку' + (where && !isPl ? ` «${where.name}»` : '') + ', темы — в свои темы',
       fn: () => addAll() },
     { label: 'Live-источник', icon: 'sources', fn: () => { if (!settings.poolOpen) togglePool(); setSrcMode(true); } },
     { label: 'Перевод Библии…', icon: 'bible', fn: () => pickBibles() },
@@ -2980,7 +2992,7 @@ function presFromData(d) {
 }
 
 /* ---------- «Добавить…»: одно окно для всего ----------
-   Фото, видео, музыка, PowerPoint, песни (текст, ChordPro, JSON, OpenLP, EasyWorship, ProPresenter, SongSelect),
+   Фото, видео, музыка, PowerPoint, PDF, песни (текст, ChordPro, JSON, OpenLP, EasyWorship, .pro, SongSelect),
    файлы презентаций и тем multiplayerSHOW. Что это — по файлу; всё, кроме тем, — в открытую библиотеку
    (плейлист, медиапул и т. п. не важны: открыта библиотека — туда), темы — в свои темы. */
 async function addAll() {
@@ -2988,7 +3000,8 @@ async function addAll() {
   await addAnything(await window.api.addPick({ slideWidth: slideWidth(), groupDecks: true }));
 }
 // res — main.js add:pick / add:read: { media: { items, errors }, files: [{ name, ext, bytes | db | error }] }
-async function addAnything(res, fromDrop) {
+// place(items) — куда положить (dropin.js); без него — в открытую библиотеку
+async function addAnything(res, fromDrop, place) {
   if (!res) return;
   const bad = [...(res.media.errors || [])];
   const songFiles = [];
@@ -3009,11 +3022,12 @@ async function addAnything(res, fromDrop) {
   bad.push(...sr.bad);
   const n = { media: 0, songs: 0, pres: 0, ext: 0 };
   if (media.length || sr.items.length || presData.length) {
-    if (!findView()) showNotice('Сначала создайте плейлист или библиотеку', true);
-    else if (!plNoCreate()) { // новое — только в библиотеку
+    if (!place && !findView()) showNotice('Сначала создайте плейлист или библиотеку', true);
+    else if (place || !plNoCreate()) { // новое — только в библиотеку
       const pres = [];
       for (const d of presData) { const r = presFromData(d); pres.push(...r.items); n.ext += r.ext; }
-      addItems([...media.map(fromFileItem), ...sr.items, ...pres], true);
+      const all = [...media.map(fromFileItem), ...sr.items, ...pres];
+      if (place) place(all); else addItems(all, true);
       Object.assign(n, { media: media.length, songs: sr.items.length, pres: pres.length });
     }
   }
@@ -3023,7 +3037,7 @@ async function addAnything(res, fromDrop) {
     themes.length && `тем: ${themes.length}`, n.ext && `тем из презентаций: ${n.ext}`,
   ].filter(Boolean);
   if (bad.length) showNotice((parts.length ? 'Добавлено — ' + parts.join(', ') + '. ' : '') + 'Не получилось: ' + bad.join('; '), true);
-  else if (parts.length) flashStatus('Добавлено — ' + parts.join(', ') + (themes.length ? ' · темы — в редакторе тем' : ''));
+  else if (parts.length && !(place && !themes.length)) flashStatus('Добавлено — ' + parts.join(', ') + (themes.length ? ' · темы — в редакторе тем' : ''));
 }
 
 // «Экспорт темы» в меню «＋»: то, что открыто в редакторе тем (выбирать заново не нужно). Открыт свой вид слайда

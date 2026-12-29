@@ -2,7 +2,7 @@
    Презентация: { id, type: 'pres', kind, name, theme?, slides: [слайд] }
      kind — только подпись в списке: song | bible | media | deck | audio | custom | mixed.
    Слайд: { id, k, label?, theme?, ... } — вид слайда k:
-     text   { text }                       — песня или любой текст
+     text   { text, text2?, view2? }       — песня или любой текст; text2 — то же на втором языке (songs.js)
      bible  { ref, verses: [{n, t}], translation, trs?, extra? }
                                            — trs: тот же стих во всех переводах на экране [{ ref, verses, translation }],
                                              основной первым (куда каждый — settings.bSlots); у слайдов 04.11.2026 — par (второй);
@@ -40,11 +40,11 @@ const Slides = (() => {
       th.tpl = slide.look.id;
     }
     switch (slide.k) {
-      case 'text': return { type: 'text', text: slide.text || ' ', style, ...th };
+      case 'text': return { type: 'text', text: slide.text || ' ', ...(slide.text2 ? { text2: slide.text2, view2: slide.view2 || '' } : {}), style, ...th };
       case 'bible': return { type: 'text', verses: slide.verses || [], ref: slide.ref || '', translation: slide.translation, trs: slide.trs || undefined, par: slide.par || undefined, style, ...th };
       case 'custom': return { type: 'custom', elements: slide.elements || [], style, ...th };
       case 'image': return { type: 'image', url: slide.url, fit: slide.fit || opt.fit, style };
-      case 'video': return { type: 'video', url: slide.url, fit: slide.fit || opt.fit, sound: opt.sound, loop: opt.loop, style };
+      case 'video': return { type: 'video', url: slide.url, fit: slide.fit || opt.fit, sound: opt.sound, loop: opt.loop, ...(slide.cut || opt.cut ? { cut: slide.cut || opt.cut } : {}), style };
       // Звук источника слышен на выводе только у звуковых источников (у камеры — нет, чтобы не было эха)
       case 'live': return { type: 'live', src: slide.src || {}, fit: slide.fit || opt.fit, sound: !!(slide.src && ['mic', 'ndi'].includes(slide.src.type)), style };
       // Музыку на экран не выводим; эта картинка — только для редактора

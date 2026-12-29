@@ -8,6 +8,9 @@
    item.slides собираются из текста и аранжировки (Songs.build), поэтому плейлисты, вывод и копирование
    работают как раньше. Слайды поправили в обход песни: текст возвращается в песню (Songs.absorb),
    а если менялся порядок слайдов — song.loose, пока песню не пересоберут.
+   Второй язык (28.12.2026): text2 — тот же текст с теми же частями на другом языке, view2 — как показать оба на одном
+   экране ('' друг под другом | cols рядом | lines строка под строкой). Слайд получает slide.text2 (та же часть, тот же слайд
+   части). Какой язык на каком экране — songLang у экрана и сцены ('' оба | '1' | '2'; screens.js, compose.js: withLang).
    Типы частей (название, цвет, клавиша, нумерация) — lib.partTypes, отдельно от песен. */
 
 const Songs = (() => {
@@ -17,6 +20,7 @@ const Songs = (() => {
   const TITLE_RE = /^(?:@@|title\s*:)\s*(.+)$/i;
   const ARR_RE = /^(?:arrangement|аранжировка)\s*:\s*(.+?)\s*=\s*(.*)$/i;
   const GENRE_RE = /^(?:genre|жанр)\s*:\s*(.+)$/i;
+  const TEXT2_RE = /^={2,}\s*(?:2|язык 2|language 2)\s*={2,}$/i; // в файле: дальше — текст на втором языке
   const CCLI_RE = /^(?:ccli|авторы)\s*:\s*(.+)$/i; // CCLI и авторы — для поля шаблона темы
   // Тональность, темп, размер (для телефонов группы и сцены): строки «key: G», «tempo: 72», «time: 4/4» или ChordPro {key: G}
   const META_RE = /^\{?\s*(key|тональность|tempo|темп|time|размер)\s*:\s*([^}]+?)\s*\}?$/i;
@@ -63,6 +67,31 @@ const Songs = (() => {
     return { blocks, groups, seq: blocks.filter((b) => groups.has(b.label)).map((b) => b.label), warnings };
   }
 
+  /* Второй язык без обозначений частей: строфы по порядку ложатся на слайды первого — и получают те же обозначения */
+  function alignText2(text, text2) {
+    const t2 = String(text2 || '').replace(/\r\n?/g, '\n').trim();
+    if (!t2 || t2.split('\n').some((l) => MARK_RE.test(l.trim()))) return t2;
+    const blocks = [...parse(text).groups.values()];
+    if (!blocks.length || !blocks.some((b) => b.label)) return t2;
+    const st = t2.split(/\n[ \t]*\n+/).filter((s) => s.trim());
+    const out = blocks.map((b) => ({ label: b.label, slides: st.splice(0, b.slides.length) })).filter((b) => b.slides.length);
+    if (st.length && out.length) out[out.length - 1].slides.push(...st); // лишнее не теряем
+    return serialize(out);
+  }
+  // Что во втором языке не совпало с первым
+  function check2(p, text2) {
+    if (!String(text2 || '').trim()) return [];
+    const p2 = parse(text2);
+    const out = [];
+    for (const [label, b] of p.groups) {
+      const x = p2.groups.get(label);
+      if (!x) out.push(`Во втором языке нет части «${label || 'без обозначения'}».`);
+      else if (x.slides.length !== b.slides.length) out.push(`«${label || 'без обозначения'}»: слайдов ${b.slides.length}, во втором языке — ${x.slides.length}.`);
+    }
+    for (const label of p2.groups.keys()) if (!p.groups.has(label)) out.push(`Часть «${label || 'без обозначения'}» есть только во втором языке.`);
+    return out;
+  }
+
   const serialize = (blocks) => blocks.map((b) => (b.label ? `[${b.label}]` + (b.slides.length ? '\n' : '') : '') + b.slides.join('\n\n')).join('\n\n');
 
   const arrOf = (song) => (song.arrangements || []).find((a) => a.id === song.arr) || null;
@@ -72,6 +101,7 @@ const Songs = (() => {
   // byIndex — песня из старых слайдов, сопоставляем по порядку
   function build(song, oldSlides = [], byIndex = false, p = parse(song.text)) {
     const old = new Map(oldSlides.filter((s) => s.part !== undefined).map((s) => [s.part + '|' + s.occ + '|' + s.pi, s]));
+    const p2 = song.text2 ? parse(song.text2) : null;
     const occ = {};
     const out = [];
     for (const label of order(song, p)) {
@@ -79,6 +109,8 @@ const Songs = (() => {
       p.groups.get(label).slides.forEach((text, pi) => {
         const was = byIndex ? oldSlides[out.length] : old.get(label + '|' + n + '|' + pi);
         const s = { id: was ? was.id : Slides.newId(), k: 'text', label, text, part: label, occ: n, pi };
+        const two = p2 && p2.groups.get(label);
+        if (two && two.slides[pi]) { s.text2 = two.slides[pi]; if (song.view2) s.view2 = song.view2; }
         if (was && was.theme) s.theme = was.theme;
         if (was && was.look) s.look = was.look; // свой вид слайда (редактор тем)
         if (was && was.notes) s.notes = was.notes; // заметка к слайду и сценический макет (stage.js)
@@ -111,8 +143,17 @@ const Songs = (() => {
       const t = String(x.text || '').trim();
       if (t && t !== expect[i].text) { p.groups.get(x.part).slides[x.pi] = t; changed = true; }
     });
-    if (!changed) return '';
-    song.text = serialize(p.blocks);
+    // Второй язык поправили на слайде («Быстрая правка»)
+    const p2 = song.text2 ? parse(song.text2) : null;
+    let ch2 = false;
+    if (p2) item.slides.forEach((x, i) => {
+      const t = String(x.text2 || '').trim();
+      const g = p2.groups.get(x.part);
+      if (t && g && expect[i].text2 && t !== expect[i].text2) { g.slides[x.pi] = t; ch2 = true; }
+    });
+    if (!changed && !ch2) return '';
+    if (ch2) song.text2 = serialize(p2.blocks);
+    if (changed) song.text = serialize(p.blocks);
     // Те же объекты слайдов, только с новым содержимым: на слайд могут ссылаться открытые окна
     // (поле «Текст слайда» в редакторе тем, «Быстрая правка») — с новыми объектами их следующие правки уходили в никуда
     const was = new Map(item.slides.map((x) => [x.id, x]));
@@ -238,11 +279,14 @@ const Songs = (() => {
         if (a) arrangements.push({ id: Slides.newId(), name: a[1], order: a[2].split(a[2].includes('|') ? '|' : ',').map((x) => x.trim()).filter(Boolean).map(normPart) });
         return !a;
       }).map((l) => { const k = l.trim().match(MARK_RE); return k ? `[${normPart(k[1])}]` : l; });
+      const cut2 = lines.findIndex((l) => TEXT2_RE.test(l.trim())); // дальше — второй язык
+      const body2 = cut2 >= 0 ? lines.splice(cut2).slice(1).join('\n').trim() : '';
       const body = lines.join('\n').replace(/^\s*\n/, '').trim();
       if (!body) continue;
       const tt = part.title !== null ? splitTitle(part.title) : null;
       const name = tt ? (tt.number ? `${tt.number}. ${tt.title}` : tt.title) : fileName || 'Песня';
       const song = { text: body, arrangements, arr: '' };
+      if (body2) song.text2 = body2;
       if (tt && tt.number) song.number = tt.number;
       if (genre) song.genre = genre;
       if (ccli) song.ccli = ccli;
@@ -260,6 +304,7 @@ const Songs = (() => {
       const arrangements = (Array.isArray(s.arrangements) ? s.arrangements : []).filter((a) => a && Array.isArray(a.order))
         .map((a) => ({ id: String(a.id || Slides.newId()), name: String(a.name || 'Аранжировка'), order: a.order.map(String) }));
       const song = { text: s.text, arrangements, arr: arrangements.some((a) => a.id === s.arr) ? s.arr : '' };
+      if (s.text2) { song.text2 = String(s.text2); if (s.view2) song.view2 = String(s.view2); }
       if (s.number) song.number = String(s.number);
       if (s.genre) song.genre = String(s.genre);
       if (s.ccli) song.ccli = String(s.ccli);
@@ -277,15 +322,18 @@ const Songs = (() => {
     const arr = (s.arrangements || []).map((a) => `arrangement: ${a.name} = ${a.order.join(' | ')}`);
     const tail = [...(s.genre ? [`genre: ${s.genre}`] : []), ...(s.ccli ? [`ccli: ${s.ccli}`] : []),
       ...(s.key ? [`key: ${s.key}`] : []), ...(s.tempo ? [`tempo: ${s.tempo}`] : []), ...(s.time ? [`time: ${s.time}`] : []), ...arr];
-    return [`@@ ${item.name}`, '', s.text.trim(), ...(tail.length ? ['', ...tail] : [])].join('\n') + '\n';
+    return [`@@ ${item.name}`, '', s.text.trim(), ...(s.text2 ? ['', '=== 2 ===', '', s.text2.trim()] : []), ...(tail.length ? ['', ...tail] : [])].join('\n') + '\n';
   }
 
   const toJson = (items) => ({
     app: 'church-presenter', type: 'songs', version: 1,
-    songs: items.map((it) => { const s = songOf(it); return { name: it.name, number: s.number || '', genre: s.genre || '', ccli: s.ccli || '', text: s.text, arrangements: s.arrangements || [], arr: s.arr || '', ...(s.chords ? { chords: s.chords } : {}), ...(s.key ? { key: s.key } : {}), ...(s.tempo ? { tempo: s.tempo } : {}), ...(s.time ? { time: s.time } : {}) }; }),
+    songs: items.map((it) => { const s = songOf(it); return { name: it.name, number: s.number || '', genre: s.genre || '', ccli: s.ccli || '', text: s.text, ...(s.text2 ? { text2: s.text2, view2: s.view2 || '' } : {}), arrangements: s.arrangements || [], arr: s.arr || '', ...(s.chords ? { chords: s.chords } : {}), ...(s.key ? { key: s.key } : {}), ...(s.tempo ? { tempo: s.tempo } : {}), ...(s.time ? { time: s.time } : {}) }; }),
   });
 
-  return { MARK_RE, parse, serialize, build, absorb, fromSlides, typeOf, nextLabel, fromText, fromJson, toText, toJson, arrOf, songMeta };
+  // Части переименовали в первом языке — то же во втором
+  const relabel = (text2, map) => (map && map.size && text2 ? String(text2).split('\n').map((l) => { const m = l.trim().match(MARK_RE); return m && map.has(m[1].trim()) ? `[${map.get(m[1].trim())}]` : l; }).join('\n') : text2);
+
+  return { alignText2, check2, relabel, MARK_RE, parse, serialize, build, absorb, fromSlides, typeOf, nextLabel, fromText, fromJson, toText, toJson, arrOf, songMeta };
 })();
 
 /* ===== Типы частей песни (lib.partTypes) ===== */
@@ -351,6 +399,9 @@ function openSongDialog(item) {
   const genres = [...new Set(Object.values(lib.items).map((x) => x.song && x.song.genre).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
   $('songGenres').replaceChildren(...genres.map((g) => Object.assign(document.createElement('option'), { value: g })));
   $('songText').value = s ? s.text : item ? Songs.fromSlides(item.slides) : '';
+  $('songText2').value = (s && s.text2) || '';
+  $('songView2').value = (s && s.view2) || '';
+  songTwo(!!(s && s.text2));
   $('songChords').value = (s && s.chords) || '';
   $('songChordsBox').open = !!(s && s.chords);
   $('songKeyIn').value = (s && s.key) || '';
@@ -365,6 +416,15 @@ function openSongDialog(item) {
   (item ? $('songText') : $('songName')).focus();
   syncSongBack(); // ширина поля известна только в открытом окне
 }
+
+// Второй язык рядом с первым
+function songTwo(on) {
+  $('songTwoOn').checked = on;
+  $('songView2Row').hidden = !on;
+  $('songText2Box').hidden = !on;
+  $('songDialog').classList.toggle('two', on);
+}
+const songText2Now = () => ($('songTwoOn').checked ? Songs.alignText2($('songText').value, songMarkHeads($('songText2').value).text).replace(/\s+$/, '') : '');
 
 // Кнопки типов над текстом: щелчок или клавиша — обозначить выделенную часть
 function renderPartBar() {
@@ -511,11 +571,13 @@ function renderArr(p) {
 function updateSongView() {
   const text = $('songText').value;
   const p = Songs.parse(text);
-  const slides = Songs.build({ text, arrangements: songDraft.arrangements, arr: songDraft.arr }, songEditing ? songEditing.slides : [], false, p);
+  const text2 = songText2Now();
+  const slides = Songs.build({ text, text2, view2: $('songView2').value, arrangements: songDraft.arrangements, arr: songDraft.arr }, songEditing ? songEditing.slides : [], false, p);
   const a = curArr();
   $('songCount').textContent = slides.length ? `Слайдов: ${slides.length}` + (a ? ` — «${a.name}»` : '') : 'Здесь появятся слайды';
-  $('songWarn').textContent = p.warnings.join(' ');
-  $('songWarn').hidden = !p.warnings.length;
+  const warn = [...p.warnings, ...Songs.check2(p, text2)];
+  $('songWarn').textContent = warn.join(' ');
+  $('songWarn').hidden = !warn.length;
   renderArr(p);
   const fake = { type: 'pres', theme: songEditing && songEditing.theme, slides };
   $('songPreview').replaceChildren(...slides.map((s) => {
@@ -637,11 +699,13 @@ async function arrDelete() {
 function followRenames(oldText, newText, arrangements) {
   const a = Songs.parse(oldText).blocks;
   const b = Songs.parse(newText).blocks;
+  followRenames.last = null;
   if (a.length !== b.length) return;
   const was = new Set(a.map((x) => x.label));
   const now = new Set(b.map((x) => x.label));
   const map = new Map();
   a.forEach((x, i) => { const y = b[i].label; if (x.label !== y && !now.has(x.label) && !was.has(y)) map.set(x.label, y); });
+  followRenames.last = map; // тем же именам следует второй язык (Songs.relabel)
   if (map.size) arrangements.forEach((ar) => { ar.order = ar.order.map((l) => (map.has(l) ? map.get(l) : l)); });
 }
 
@@ -651,6 +715,8 @@ function songSave() {
   if (!name) { $('songName').focus(); return; }
   if (!Songs.parse(text).groups.size) { $('songText').focus(); return; }
   const song = { text, arrangements: songDraft.arrangements, arr: curArr() ? songDraft.arr : '' };
+  const text2 = songText2Now();
+  if (text2) { song.text2 = text2; if ($('songView2').value) song.view2 = $('songView2').value; }
   if (songDraft.number) song.number = songDraft.number;
   const genre = $('songGenre').value.trim();
   if (genre) song.genre = genre;
@@ -662,7 +728,7 @@ function songSave() {
   if (songDraft.sheets.length) song.sheets = songDraft.sheets; // ноты для телефонов группы
   if (songEditing) {
     const first = !songEditing.song;
-    if (!first) followRenames(songEditing.song.text, text, song.arrangements);
+    if (!first) { followRenames(songEditing.song.text, text, song.arrangements); if (song.text2) song.text2 = Songs.relabel(song.text2, followRenames.last); }
     songEditing.song = song;
     songEditing.name = name;
     songEditing.slides = Songs.build(song, songEditing.slides, first);
@@ -683,6 +749,7 @@ async function songLoadFile() {
   const s = songs[0];
   if (!$('songName').value.trim() || !songEditing) $('songName').value = s.name;
   $('songText').value = s.song.text;
+  if (s.song.text2) { $('songText2').value = s.song.text2; $('songView2').value = s.song.view2 || ''; songTwo(true); }
   if (s.song.genre) $('songGenre').value = s.song.genre;
   if (s.song.ccli) $('songCcli').value = s.song.ccli;
   if (s.song.chords) { $('songChords').value = s.song.chords; $('songChordsBox').open = true; }
@@ -696,7 +763,7 @@ async function songLoadFile() {
 
 // Экспорт того, что сейчас в окне (ещё не сохранённое тоже)
 function songExportDraft() {
-  const item = { name: $('songName').value.trim() || 'Песня', song: { text: $('songText').value, arrangements: songDraft.arrangements, arr: songDraft.arr, number: songDraft.number, genre: $('songGenre').value.trim(), ccli: $('songCcli').value.trim(), chords: $('songChords').value.trim() || undefined } };
+  const item = { name: $('songName').value.trim() || 'Песня', song: { text: $('songText').value, ...(songText2Now() ? { text2: songText2Now(), view2: $('songView2').value } : {}), arrangements: songDraft.arrangements, arr: songDraft.arr, number: songDraft.number, genre: $('songGenre').value.trim(), ccli: $('songCcli').value.trim(), chords: $('songChords').value.trim() || undefined } };
   exportSongs([item]);
 }
 
@@ -729,6 +796,35 @@ $('songSheetsAdd').addEventListener('click', async () => {
 });
 
 $('songText').addEventListener('input', updateSongView);
+$('songText2').addEventListener('input', updateSongView);
+$('songView2').addEventListener('change', updateSongView);
+$('songTwoOn').addEventListener('change', async () => {
+  const on = $('songTwoOn').checked;
+  if (!on && $('songText2').value.trim()) {
+    $('songTwoOn').checked = true;
+    if (!(await askYes('Убрать второй язык? Его текст удалится из песни, когда вы её сохраните.', 'Убрать', true))) return;
+    $('songText2').value = '';
+  }
+  songTwo(on);
+  updateSongView();
+  if (on) $('songText2').focus();
+});
+// Вставили перевод без обозначений — ушли из поля, и части встали по порядку первого языка
+$('songText2').addEventListener('blur', () => {
+  const t = songText2Now();
+  if (t && t !== $('songText2').value.trim()) { $('songText2').value = t; updateSongView(); }
+});
+// Поля прокручиваются вместе
+let songScrollBy = 0;
+for (const [a, b] of [['songText', 'songText2'], ['songText2', 'songText']]) $(a).addEventListener('scroll', () => {
+  if (!$('songTwoOn').checked || Date.now() < songScrollBy) return;
+  const x = $(a);
+  const y = $(b);
+  const max = x.scrollHeight - x.clientHeight;
+  songScrollBy = Date.now() + 60;
+  y.scrollTop = max > 0 ? (x.scrollTop / max) * (y.scrollHeight - y.clientHeight) : 0;
+  syncSongBack();
+});
 // Вставили текст песни с сайта («Куплет 1:», «Припев») — обозначения частей сразу в скобки
 $('songText').addEventListener('paste', (e) => {
   const t = e.clipboardData && e.clipboardData.getData('text/plain');
