@@ -2,7 +2,7 @@
    Компьютером A управляют сразу два окна: окно A и окно B (ноутбук или планшет «MP Планшет»). Библиотеку сводит
    libmerge.js, показ — wp:live (renderer.js: liveFollow). Но часть того, что идёт на выходы, жила только в памяти
    окна или в его настройках — и окно A при следующей своей отправке возвращало старое:
-     • настройки вывода (переход, разрешение, слои, Библия на экране, заставка, монитор зала…) — settings;
+     • настройки вывода (переход, разрешение, слои, Библия на экране, заставка…) — settings;
      • сценические экраны: таймеры (пуск/пауза), сообщение и сигнал на сцену, «только на сцену», запись/эфир,
        временный макет сцены (scAuto) — stage.js, screens.js.
    Здесь окна сообщают это друг другу: wpSyncPut → workplace.js → wp:sync другого окна. Сведения сценам (screens:stage)
@@ -14,10 +14,10 @@
 
   // Настройки, общие для двух окон: всё, что меняет картинку и звук на выходах компьютера A.
   // Своё у каждого окна: оформление программы, размеры панелей, открытые разделы, клавиши, папки медиапула, устройства звука
-  const SET_KEYS = ['fit', 'transType', 'transMs', 'res', 'resW', 'resH', 'outFit', 'outDisplay', 'outDisplayKey', 'outAutoOn',
+  const SET_KEYS = ['fit', 'transType', 'transMs', 'outAutoOn',
     'videoSound', 'videoLoop', 'videoMute', 'videoVol', 'textFont', 'textScale', 'textColor', 'textBg', 'showTr', 'trShort', 'refShort',
-    'bSlots', 'vSplit', 'vMinFont', 'vMaxChars', 'vMaxParts', 'layers', 'auLayer', 'fadeOut', 'fadeIn', 'autoNext',
-    'ssOn', 'ssMin', 'ssKind', 'guardCursor', 'poolFit', 'poolTrIn', 'poolTrOut', 'poolTrSync'];
+    'bSlots', 'vSplit', 'vMinFont', 'vMaxChars', 'vMaxParts', 'layers', 'auLayer', 'fadeOut', 'fadeIn', 'autoNext', 'oneMusic',
+    'ssOn', 'ssMin', 'ssKind', 'guardCursor', 'poolFit', 'srcFit', 'castSound', 'poolTrIn', 'poolTrOut', 'poolTrSync'];
   const isClient = () => !!(window.wpIsClient && window.wpIsClient());
   const hasPeer = () => !!(window.wpHasPeer && window.wpHasPeer());
   const linked = () => isClient() || hasPeer();

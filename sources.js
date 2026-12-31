@@ -28,13 +28,16 @@ async function findCast(again) {
   return [
     {
       type: 'cast', id: 'airplay', label: 'AirPlay — iPhone, iPad, Mac',
-      kind: !a.found ? 'Не установлен UxPlay' : a.error ? 'Ошибка: ' + a.error : a.ready ? `Показывает: ${a.name || 'устройство Apple'}` : `Ждём: «Повтор экрана» → ${st.name}`,
-      noAdd: a.found ? '' : st.mac ? 'Для AirPlay установите UxPlay: в Терминале brew install uxplay, затем «↻ Найти»'
+      need: api.castInstall ? st.need || '' : '', // чего не хватает — ставит сама программа (airOpen)
+      kind: st.installing ? 'Идёт установка…' : st.need ? 'Нужно дополнение для AirPlay' : !a.found ? 'Не установлен UxPlay' : a.error ? 'Ошибка: ' + a.error : a.ready ? `Показывает: ${a.name || 'устройство Apple'}` : a.pw ? `Ждём: «Повтор экрана» → ${st.airName || st.name}, пароль ${a.pw}` : `Ждём: «Повтор экрана» → ${st.airName || st.name}`,
+      noAdd: st.need ? 'Чтобы принимать экран по AirPlay, установите дополнение: кнопка «Установить…» в «Источниках»' : a.found ? '' : st.mac ? 'Для AirPlay установите UxPlay: в Терминале brew install uxplay, затем «↻ Найти»'
         : 'Для AirPlay положите UxPlay (uxplay.exe) в папку программы → uxplay\\ и установите Bonjour от Apple, затем «↻ Найти»',
     },
     ...st.mac ? [] : [{
       type: 'cast', id: 'miracast', label: 'Miracast — Android, Windows (Win+K)',
-      kind: !m.found ? 'Не включён «Беспроводной дисплей» Windows' : m.ready ? 'Показывает экран' : 'Ждём: «Трансляция»/Smart View → имя этого компьютера',
+      kind: !m.found ? 'Не включён «Беспроводной дисплей» Windows' : m.ready ? (m.name ? `Показывает: ${m.name}` : 'Показывает экран') : m.pin ? `Код для подключения: ${m.pin}`
+        : m.own && !m.wait ? 'Щёлкните, чтобы начать приём' : 'Ждём: «Трансляция»/Smart View → имя этого компьютера',
+      live: m.ready || m.wait, // приём включён — есть что выключить
       noAdd: m.found ? '' : 'Включите в Windows: Параметры → Система → Дополнительные компоненты → «Беспроводной дисплей», затем Параметры → Система → «Проецирование на этот компьютер» → «Доступно везде», и «↻ Найти»',
     }],
   ];
@@ -43,12 +46,104 @@ async function findCast(again) {
 // Телефон подключился/отключился: уведомление (системное — в cast.js), список обновляется
 if (window.api.onCastEvent) {
   window.api.onCastEvent((m) => {
+    if (m.install) { airStep(m.install); return; }
     if (m.notice) flashStatus(m.notice);
     if (!$('srcPane').hidden && !$('pool').hidden && (m.ready || m.on === false || m.state)) {
-      findCast().then((list) => { srcFound.cast = list; renderSrcList(); }, () => {});
+      findCast().then((list) => {
+        srcFound.cast = list;
+        const s = srcSel && srcSel.type === 'cast' && list.find((x) => x.id === srcSel.id);
+        if (s && s.kind !== srcSel.kind) { srcSel = s; if (/^Показывает|^Код/.test(s.kind)) $('srcInfo').textContent = `${s.kind}: ${s.label}`; }
+        renderSrcList();
+      }, () => {});
     }
   });
 }
+/* ----- Окно «Подключить AirPlay»: дополнение скачивает и ставит программа (airplay-setup.js) ----- */
+const AIR_STEPS = { download: 'Скачиваю…', unpack: 'Распаковываю…', service: 'Ответьте «Да» на вопрос Windows' };
+let airBusy = false;
+
+function airOpen(need) {
+  if (!airBusy) {
+    $('airText').textContent = need === 'service'
+      ? 'Осталось установить службу Bonjour — по ней iPhone, iPad и Mac находят этот компьютер.'
+      : 'Чтобы показывать экран iPhone, iPad или Mac, нужно бесплатное дополнение UxPlay. Программа скачает его (около 113 МБ) и установит сама.';
+    $('airHint').textContent = 'Windows один раз попросит разрешение: на службу Bonjour и доступ из локальной сети. Подпись издателя у дополнения отсутствует, поэтому программа сверяет контрольную сумму файла.';
+    $('airGo').textContent = need === 'service' ? 'Продолжить' : 'Скачать и установить';
+    $('airErr').hidden = true;
+  }
+  if (!$('airDlg').open) $('airDlg').showModal();
+}
+
+function airStep(o) {
+  $('airStep').textContent = o.step === 'download' && o.pct != null ? `Скачиваю: ${o.pct} %` : AIR_STEPS[o.step] || '';
+  $('airBar').firstElementChild.style.transform = `scaleX(${o.step === 'download' ? (o.pct || 0) / 100 : 1})`;
+  $('airStop').hidden = o.step !== 'download'; // дальше прерывать нечего: секунды
+}
+
+async function airInstall() {
+  if (airBusy) return;
+  airBusy = true;
+  $('airErr').hidden = true;
+  $('airRun').hidden = false;
+  $('airGo').hidden = true;
+  airStep({ step: 'download' });
+  let r;
+  try { r = await window.api.castInstall(); } catch (err) { r = { error: String(err.message || err) }; }
+  airBusy = false;
+  $('airRun').hidden = true;
+  $('airStop').hidden = true;
+  $('airGo').hidden = false;
+  const list = await findCast().catch(() => null);
+  if (list) { srcFound.cast = list; renderSrcList(); }
+  const row = list && list.find((s) => s.id === 'airplay');
+  if (srcSel && srcSel.id === 'airplay' && row) srcPick(row);
+  if (r.ok) {
+    $('airDlg').close();
+    Notify.show({ kind: 'ok', title: 'AirPlay готов', text: `На iPhone: Пункт управления → «Повтор экрана» → ${r.name}`, id: 'airplay' });
+  } else if (r.error) {
+    if (row && row.need) airOpenText(row.need);
+    $('airErr').textContent = r.error;
+    $('airErr').hidden = false;
+    if (!$('airDlg').open) Notify.show({ kind: 'error', title: 'AirPlay не установлен', text: r.error, id: 'airplay' });
+  }
+}
+// Скачано, а служба не встала: дальше — только она
+const airOpenText = (need) => { if (need === 'service') $('airGo').textContent = 'Продолжить'; };
+
+$('airGo').addEventListener('click', airInstall);
+$('airStop').addEventListener('click', () => window.api.castInstallStop());
+$('airDlg').querySelector('.dlg-x').addEventListener('click', () => $('airDlg').close()); // установка идёт дальше, в конце — уведомление
+
+/* ----- Пароль AirPlay: постоянный, пока его не сменят здесь (cast.js: setPw) ----- */
+async function pwOpen() {
+  const st = await window.api.castState(false).catch(() => null);
+  $('airPw').value = (st && st.airplay.pw) || '';
+  $('airPwOff').hidden = !$('airPw').value;
+  pwCheck();
+  $('airPwDlg').showModal();
+  $('airPw').select();
+}
+// Короче четырёх знаков — не пароль
+const pwCheck = () => { $('airPwOk').disabled = $('airPw').value.length < 4; };
+async function pwSave(v) {
+  const r = await window.api.castPw(v).catch((err) => ({ error: String(err.message || err) }));
+  if (r.error) { Notify.show({ kind: 'error', title: 'Пароль AirPlay не сохранён', text: r.error, id: 'airplay' }); return; }
+  $('airPwDlg').close();
+  Notify.show({ kind: 'ok', title: r.pw ? `Пароль AirPlay: ${r.pw}` : 'AirPlay без пароля', text: r.later ? 'Начнёт действовать, когда закончится нынешняя трансляция' : '', id: 'airplay' });
+}
+if (window.api.castPw) {
+  $('airPw').addEventListener('input', () => {
+    const v = $('airPw').value.replace(/[^A-Za-z0-9]/g, '');
+    if (v !== $('airPw').value) $('airPw').value = v;
+    pwCheck();
+  });
+  $('airPw').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('airPwOk').disabled) { e.preventDefault(); pwSave($('airPw').value); } });
+  $('airPwOk').addEventListener('click', () => pwSave($('airPw').value));
+  $('airPwOff').addEventListener('click', () => pwSave(''));
+  $('airPwDlg').querySelector('.dlg-x').addEventListener('click', () => $('airPwDlg').close());
+  $('airPwSet').addEventListener('click', pwOpen);
+}
+
 // Щелчок по уведомлению Windows — открыть Медиапул → Источники
 if (window.api.onCastOpen) {
   window.api.onCastOpen(() => {
@@ -142,7 +237,7 @@ function renderSrcList() {
 function srcRow(s, icon) {
   const canUse = !s.noAdd && s.type !== 'system';
   const row = Object.assign(document.createElement('div'), {
-    className: 'src-row' + (s.noAdd ? ' off' : ''), tabIndex: 0, draggable: canUse,
+    className: 'src-row' + (s.noAdd ? ' off' : '') + (s.need ? ' need' : ''), tabIndex: 0, draggable: canUse,
     title: s.noAdd || `${s.label}\nДвойной щелчок — на экран, перетащите — в плейлист`,
   });
   row.classList.toggle('cur', !!srcSel && srcKey(srcSel) === srcKey(s));
@@ -150,8 +245,29 @@ function srcRow(s, icon) {
   const t = Object.assign(document.createElement('div'), { className: 't' });
   t.append(Object.assign(document.createElement('b'), { textContent: s.label }), Object.assign(document.createElement('small'), { textContent: s.kind }));
   row.append(t);
+  if (s.need) {
+    const b = Object.assign(document.createElement('button'), { className: 'primary', textContent: 'Установить…', title: 'Скачать и установить дополнение для AirPlay' });
+    b.addEventListener('click', (e) => { e.stopPropagation(); airOpen(s.need); });
+    b.addEventListener('dblclick', (e) => e.stopPropagation());
+    b.addEventListener('keydown', (e) => e.stopPropagation());
+    row.append(b);
+  }
   row.addEventListener('click', () => srcPick(s));
   row.addEventListener('dblclick', () => srcShow(s));
+  row.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (!canUse) return;
+    const again = () => { if (srcSel && srcKey(srcSel) === srcKey(s)) Scene.show($('srcView'), { type: 'live', src: s, fit: fitSrc(s), sound: false }); };
+    showMenu(e, [
+      { label: 'Предпросмотр', fn: () => srcPopup(s, e) },
+      { label: 'Показать на экране', fn: () => srcShow(s) },
+      { label: 'Добавить в открытый список', fn: () => srcAdd(s) },
+      ...(s.type === 'mic' ? [] : ['-', fitSrcItem(e, s, again)]),
+      ...(s.type === 'cast' ? CastPlayer.menuItem(s.id) : []),
+      ...(s.type === 'cast' && s.id === 'airplay' && window.api.castPw ? ['-', { label: 'Пароль AirPlay…', title: 'Без пароля подключиться может любой, кто в той же сети', fn: pwOpen }] : []),
+      ...(s.type === 'cast' && s.id === 'miracast' && s.live && window.api.castMiracastClose ? ['-', { label: 'Отключить Miracast', title: 'Закончить приём: телефон отключится, а компьютер пропадёт из его списка. Чтобы снова принимать экран, щёлкните эту строку', fn: () => { if (srcSel && srcKey(srcSel) === srcKey(s)) srcPick(null); window.api.castMiracastClose(); } }] : []),
+    ]);
+  });
   row.addEventListener('keydown', (e) => { if (e.key === 'Enter') srcShow(s); });
   // Перетащить в плейлист, библиотеку или ленту — встанет туда, куда бросили (playlist.js: dropList)
   row.addEventListener('dragstart', (e) => {
@@ -190,12 +306,16 @@ function srcPick(s) {
   $('srcShow').disabled = $('srcAdd').disabled = !s || !!s.noAdd || s.type === 'system';
   $('srcInfo').textContent = !s ? 'Выберите источник слева' : s.noAdd || `${s.kind}: ${s.label}`;
   if (!s) return;
-  // Miracast: Windows 11 принимает, только пока открыт «Беспроводной дисплей» — открываем
+  // Miracast: приём включается щелчком по строке (cast.js); свой приёмник не запустился — открывается «Беспроводной дисплей»
   if (s.type === 'cast' && s.id === 'miracast' && !s.noAdd && !/Показывает/.test(s.kind) && window.api.castMiracast) {
-    window.api.castMiracast();
-    $('srcInfo').textContent = 'Открыт «Беспроводной дисплей» — на телефоне: «Трансляция»/Smart View → имя этого компьютера';
+    $('srcInfo').textContent = 'Включаю приём…';
+    window.api.castMiracast().then((r) => {
+      if (srcSel !== s) return;
+      $('srcInfo').textContent = r === 'own' ? 'Приём включён. На телефоне: «Трансляция»/Smart View, на компьютере: Win+K → имя этого компьютера'
+        : r ? 'Открыт «Беспроводной дисплей» — на телефоне: «Трансляция»/Smart View → имя этого компьютера' : 'Не удалось включить приём Miracast — проверьте, что на компьютере включён Wi-Fi';
+    }, () => {});
   }
-  if (s.type !== 'system') Scene.show($('srcView'), { type: 'live', src: s, fit: 'contain', sound: false });
+  if (s.type !== 'system') Scene.show($('srcView'), { type: 'live', src: s, fit: fitSrc(s), sound: false });
   if (s.audio) startMeter(s);
 }
 
@@ -236,12 +356,13 @@ function startMeter(s) {
 const srcSlide = (s) => ({ id: newId(), k: 'live', src: { type: s.type, id: s.id, label: s.label }, name: s.label });
 
 function srcShow(s) {
+  if (s && s.need) { airOpen(s.need); return; }
   if (!s || s.noAdd || s.type === 'system') { if (s && s.noAdd) flashStatus(s.noAdd); return; }
   const slide = srcSlide(s);
   live = -1;
   bShown = null;
   plShown = null;
-  const id = present(() => Slides.content(slide, styleOf('media'), { fit: settings.fit }), s.label, false, undefined, mediaTr(null, slide)); // переход медиапула
+  const id = present(() => Slides.content(slide, styleOf('media'), { fit: fitSrc(s) }), s.label, false, undefined, mediaTr(null, slide)); // переход медиапула
   mediaTrOut(id, null, slide);
 }
 
@@ -269,7 +390,7 @@ function srcAdd(s) {
 
 function srcPopup(src, e) {
   if (!src) return;
-  popOpen('src:' + srcKey(src), src.label || 'Источник', { type: 'live', src, fit: 'contain', sound: false }, e);
+  popOpen('src:' + srcKey(src), src.label || 'Источник', { type: 'live', src, fit: fitSrc(src), sound: false }, e);
 }
 
 // То же окошко для любого содержимого (файл из медиапула); key — что показано, acts — кнопки [{ text, title, fn }]

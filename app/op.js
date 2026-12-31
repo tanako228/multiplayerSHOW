@@ -22,7 +22,7 @@ const Op = (() => {
   let preload = ls.get(LS + 'pre', '1') === '1';       // подкачивать картинки всего плейлиста заранее
   let lvMode = ls.get(LS + 'lv', 'auto');             // auto | eco | hq | off
   let tOffOp = 0;                                       // поправка часов для таймеров (время программы − своё)
-  let scr = ls.get(LS + 'scr', 'main');                // какой экран смотреть (Основной, другой экран, сцена 'scene:id')
+  let scr = ls.get(LS + 'scr', 'main');                // какой экран смотреть ('main' — экран зала, другой экран, сцена 'scene:id')
   let stab = ls.get(LS + 'stab', 'ly');                // вкладка под экраном: ly слои, tm таймеры, pl плашки, mc макросы
   let playerAt = 0;                                     // когда пришло состояние проигрывателя (время между — считаем сами)
   let phMode = ls.get(LS + 'ph', 'auto');             // вид: auto (телефон — по ширине) | ph (всегда телефон) | tab (как на планшете)
@@ -1281,8 +1281,8 @@ const Op = (() => {
     if (!d.open) d.showModal();
   }
 
-  /* ===== Какой экран смотреть: Основной, другие экраны, сцены (как выбор в «Предпросмотре» программы) ===== */
-  const scrList = () => (S.live && S.live.screens) || [{ id: 'main', name: 'Основной' }];
+  /* ===== Какой экран смотреть: экран зала, другие экраны, сцены (как выбор в «Предпросмотре» программы) ===== */
+  const scrList = () => (S.live && S.live.screens) || [{ id: 'main', name: 'Программа' }];
   function paintScr() {
     const l = scrList();
     if (!l.some((s) => s.id === scr)) scr = 'main';

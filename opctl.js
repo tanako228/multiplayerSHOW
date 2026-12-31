@@ -33,7 +33,7 @@ function opFnv(s) {
 const opVerCache = new Map(); // id → [строка, отпечаток]
 let opLook = { hist: null, key: '', h: '' };
 function opLookSig() {
-  const key = JSON.stringify([textStyle(), settings.fit, outputSize(), settings.showTr, settings.refShort]);
+  const key = JSON.stringify([textStyle(), settings.fit, settings.srcFit, outputSize(), settings.showTr, settings.refShort]);
   if (opLook.hist !== histCur || opLook.key !== key) opLook = { hist: histCur, key, h: opFnv(key + '|' + (histCur ? histCur.rest : '')) };
   return opLook.h;
 }
@@ -87,9 +87,9 @@ function opLiveSec() {
 }
 // Что можно смотреть на пульте: экраны и сцены (как выбор в «Предпросмотре»)
 function opScreens() {
-  const sc = (lib.screens || []).map((s) => ({ id: s.id, name: s.name || (s.id === 'main' ? 'Основной' : 'Экран') }));
-  if (!sc.some((s) => s.id === 'main')) sc.unshift({ id: 'main', name: 'Основной' });
-  sc.sort((a, b) => (a.id === 'main' ? -1 : b.id === 'main' ? 1 : 0));
+  // Первый — id 'main': экран зала (screens.js: scConfig) — на пульте выбран по умолчанию
+  const h = progScreen();
+  const sc = [{ id: 'main', name: h ? h.name || 'Экран' : 'Программа' }, ...(lib.screens || []).filter((s) => s !== h).map((s) => ({ id: s.id, name: s.name || 'Экран' }))];
   return [...sc, ...(lib.scenes || []).map((s) => ({ id: 'scene:' + s.id, name: s.name || 'Сцена', scene: true }))];
 }
 // Встроенный проигрыватель (music.js): музыка и видео на экране; время — до секунды (раздел шлётся раз в секунду, пока играет)

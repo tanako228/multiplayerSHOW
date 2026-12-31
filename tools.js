@@ -1718,13 +1718,10 @@ function poolSelSet(paths) {
 const poolSelPaths = () => poolTiles().map((t) => t.dataset.path).filter((p) => poolSel.has(p));
 const poolSelFiles = () => { const ps = new Set(poolSelPaths()); return poolData.files.filter((f) => ps.has(f.path)); };
 
-// Как показывать файлы из медиапула (Настройки → Общие); пусто — как общий «Размер картинки»
-const poolFitValue = () => settings.poolFit || settings.fit;
-
 // Если среди добавленных файлов есть тот, что перетащили из медиапула, — запомнить ему способ вписывания
 function markPoolFit(items) {
   if (!poolDrag || Date.now() > poolDrag.until || !items) return;
-  for (const i of items) if (poolDrag.paths.includes(i.path) && (i.type === 'image' || i.type === 'video')) i.fit = poolFitValue();
+  for (const i of items) if (poolDrag.paths.includes(i.path) && (i.type === 'image' || i.type === 'video')) i.fit = fitPool(i.path);
   poolDrag = null;
 }
 
@@ -1878,6 +1875,7 @@ function drawPoolGrid(msg) {
       if (many) {
         showMenu(e, [
           { label: `Добавить в открытый список (${many.length})`, fn: () => poolAddMany(many) },
+          ...fitFileItem(e, many),
           { label: 'Снять выделение', key: 'Esc', fn: () => poolSelSet([]) },
         ]);
         return;
@@ -1886,6 +1884,7 @@ function drawPoolGrid(msg) {
         ...(vis ? [{ label: 'Предпросмотр', fn: () => poolPopup(f, e) }] : []),
         { label: f.type === 'audio' ? 'Включить музыку' : 'Показать на экране', key: 'Enter', fn: () => poolShow(f) },
         { label: 'Добавить в открытый список', fn: () => poolAdd(f) },
+        ...fitFileItem(e, [f]),
         ...(f.type === 'video' ? [{ label: 'Начало, конец и метки…' + (fileCut(f.path) ? ' ✓' : ''), icon: 'video', fn: () => VideoCut.open({ name: f.name, url: f.url, cut: fileCut(f.path), save: (c) => fileCutSet(f.path, c) }) }] : []),
         ...(f.type === 'audio' ? [{ label: 'Открыть в аудиоредакторе', fn: () => openAudioEditor(f, { kind: 'file' }) }] : []), '-']);
     });
@@ -1973,7 +1972,7 @@ function poolPopup(f, e) {
   ]);
 }
 
-const poolContent = (f) => ({ type: f.type, url: f.url, fit: poolFitValue(), sound: settings.videoSound, loop: settings.videoLoop, ...(f.type === 'video' && fileCut(f.path) ? { cut: fileCut(f.path) } : {}), style: styleOf('media', f) });
+const poolContent = (f) => ({ type: f.type, url: f.url, fit: fitPool(f.path), sound: settings.videoSound, loop: settings.videoLoop, ...(f.type === 'video' && fileCut(f.path) ? { cut: fileCut(f.path) } : {}), style: styleOf('media', f) });
 
 // Фото и видео — в слой «Медиа», под презентацией: текст на экране и лента остаются
 function poolShow(f) {

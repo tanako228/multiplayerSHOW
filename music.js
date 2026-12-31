@@ -519,12 +519,18 @@ function watchPreviewVideo(content) {
       // Макросы: пуск, пауза, конец видео (macros.js); пауза в самом конце — это «закончилось», не «пауза»
       const v = pv;
       ['play', 'pause', 'ended'].forEach((ev) => v.addEventListener(ev, () => { if (typeof mcVideoEvt === 'function' && v === pv && !(ev === 'pause' && (v.ended || v._cutEnd))) mcVideoEvt(ev); }));
+      v.addEventListener('play', () => { if (typeof SysPlayer !== 'undefined' && v === pv) SysPlayer.videoOn(v); }); // «Играет только один плеер»
+      if (!v.paused && typeof SysPlayer !== 'undefined') SysPlayer.videoOn(v);
       VideoCut.watch(v); // метки: макросы и кнопки под проигрывателем (videocut.js)
       sendVideoAudio(); // громкость, Mute, устройство — и для нового видео
     }
   }
   updateAudioUi(); // и обложку: экран пустой — во весь предпросмотр, иначе в углу
 }
+
+// Волна перемотки (.pm-seek): место бегунка — для пройденной части
+function pmSeek(r) { r.parentElement.style.setProperty('--p', (r.value / (r.max || 1000)).toFixed(4)); }
+for (const id of ['seek', 'vSeek', 'xSeek']) $(id).addEventListener('input', (e) => pmSeek(e.target));
 
 // Проигрыватель виден всегда; когда ничего не играет — тусклее
 function updateAudioUi() {
@@ -551,6 +557,7 @@ function updateAudioUi() {
   $('time').textContent = fmt(at);
   $('timeEnd').textContent = fmt(d);
   if (document.activeElement !== $('seek')) $('seek').value = Number.isFinite(d) && d > 0 ? String(Math.round((at / d) * 1000)) : '0';
+  pmSeek($('seek'));
   if (document.activeElement !== $('volume')) $('volume').value = String(Math.round((mode === 'video' ? videoVol : settings.musicVol) * 100));
   // Mute: у видео и у музыки свой
   const muted = mode === 'audio' ? settings.musicMute : settings.videoMute;
@@ -590,6 +597,7 @@ function updateVideoPlayer() {
   $('vTime').textContent = fmt(t);
   $('vTimeEnd').textContent = fmt(d || NaN);
   if (document.activeElement !== $('vSeek')) $('vSeek').value = Number.isFinite(d) && d > 0 ? String(Math.round((t / d) * 1000)) : '0';
+  pmSeek($('vSeek'));
   if (document.activeElement !== $('vVolume')) $('vVolume').value = String(Math.round(videoVol * 100));
   const muted = !!settings.videoMute;
   $('vMute').classList.toggle('on', muted);

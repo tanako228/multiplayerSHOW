@@ -972,7 +972,7 @@ if (typeof Macros === 'object') {
     sum: (p) => (mcOptName(layoutOpts, p.layout || '') || 'не выбран') + (p.mode === 'toggle' ? ' ↔ ' + (p.layout2 ? mcOptName(layoutOpts, p.layout2) || '?' : 'свой') : ''),
   });
   // Цель: id экрана или 'scene:id' сцены
-  const outTargets = () => [['', '— выберите —'], ...lib.screens.filter((s) => s.id !== 'main').map((s) => [s.id, 'Экран: ' + s.name]), ...lib.scenes.map((sc) => ['scene:' + sc.id, 'Сцена: ' + sc.name])];
+  const outTargets = () => [['', '— выберите —'], ...lib.screens.map((s) => [s.id, 'Экран: ' + s.name]), ...lib.scenes.map((sc) => ['scene:' + sc.id, 'Сцена: ' + sc.name])];
   R2('act.screenShow', {
     cat: 'action', name: 'Вывод экрана / сцены', icon: 'screens', help: 'Включить или выключить выходы экрана или сцены — как кнопка «Вывод» в Редакторе сцен.',
     params: [

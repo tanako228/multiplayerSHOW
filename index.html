@@ -865,7 +865,7 @@
     /* Галочка вывода: бледная — вывод выключен, яркая с зелёной рамкой — идёт на внешний экран */
     .prev-head button.out-toggle { line-height: 1.2; padding: 2px 8px 2px 4px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
     .prev-head button.out-toggle.on { color: var(--text); }
-    .prev-head button.out-toggle:disabled { opacity: .45; }
+    .prev-head button.out-toggle:disabled, .prev-head button.out-toggle.no-out { opacity: .45; }
     .out-toggle .mp-icon { filter: saturate(.55); opacity: .5; }
     .out-toggle.on { border-color: #22c55e; box-shadow: 0 0 0 1px #22c55e, 0 0 8px rgba(34, 197, 94, .45); }
     .out-toggle.on .mp-icon { filter: none; opacity: 1; }
@@ -1102,6 +1102,23 @@
     .src-row .t b { font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .src-row .t small { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .src-row.off { opacity: .6; }
+    .src-row > button { flex: none; margin-left: auto; padding: 3px 10px; font-size: 12px; }
+    .src-row.need { opacity: 1; }
+    /* Окно «Подключить AirPlay» (sources.js: airDlg…) */
+    #airDlg, #airPwDlg { width: min(460px, 92vw); }
+    #airPwDlg .dlg-body p { margin: 0 0 10px; line-height: 1.45; }
+    #airPwDlg .dlg-body .hint { margin: 8px 0 0; }
+    #airPw { width: 100%; box-sizing: border-box; font-size: 18px; }
+    #airPwDlg .dlg-foot { justify-content: flex-end; }
+    #airPwDlg .dlg-foot button[hidden] { display: none; }
+    #airDlg .dlg-body p { margin: 0 0 10px; line-height: 1.45; }
+    #airDlg .dlg-foot { justify-content: flex-end; }
+    #airDlg .dlg-foot button[hidden] { display: none; }
+    #airRun { margin: 12px 0; }
+    #airRun[hidden], #airErr[hidden] { display: none; }
+    #airBar { height: 6px; margin-top: 6px; overflow: hidden; background: var(--field); border-radius: calc(3px * var(--rk, 1)); }
+    #airBar i { display: block; width: 100%; height: 100%; background: var(--live); transform-origin: left; transform: scaleX(0); transition: transform .3s; }
+    #airErr { color: var(--warn); }
     .src-empty { grid-column: 1 / -1; color: var(--muted); font-size: 12px; padding: 2px 8px; }
     .src-prev { width: 250px; flex: none; display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
     #srcView { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--line); border-radius: calc(6px * var(--rk, 1)); overflow: hidden; }
@@ -1340,35 +1357,61 @@
     .bible-body[hidden] { display: none; }
     body.dragging main { outline: 2px solid var(--live); outline-offset: -6px; }
 
-    /* Проигрыватель под предпросмотром: видео или музыка */
-    #player, #vplayer { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); background: var(--field); }
-    #player.idle, #vplayer.idle { opacity: .5; transition: opacity .2s; }
-    #player.idle:hover, #vplayer.idle:hover:hover { opacity: .8; }
-    #player button svg, #vplayer button svg svg { width: 11px; height: 11px; display: block; margin: auto; }
-    #muPick { width: 26px !important; height: 22px !important; }
-    .pl-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
-    #playerKind, #vKind { flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink); background: var(--muted); border-radius: calc(4px * var(--rk, 1)); padding: 1px 6px; }
-    #player.video #playerKind, #vKind { background: #8a5cc9; color: #fff; }
-    #player.audio #playerKind { background: #30b3a6; color: #fff; }
-    #trackName, #vName { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #player button, #vplayer button { width: 30px; height: 28px; flex: none; padding: 0; font-size: 12px; }
-    #seek, #vSeek { width: 100%; margin: 2px 0 0; }
-    .pl-ctl { justify-content: space-between; }
-    .pl-btns { display: flex; gap: 6px; }
-    #time, #timeEnd, #vTime, #vTimeEnd { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; flex: 1; }
-    #timeEnd, #vTimeEnd { text-align: right; }
+    /* Проигрыватели под предпросмотром — одна компактная карточка .pmc на всех трёх: музыка или видео (#player), видео рядом
+       с музыкой (#vplayer), музыка других программ (#xplayer, sysplayer.js). Сверху название и «играть», снизу волна и кнопки.
+       Волна: пройденная часть; бежит, пока играет, на паузе — ровная линия. Место — --p (0…1), ставит pmSeek() в music.js */
+    .pmc { position: relative; isolation: isolate; overflow: hidden; margin-top: 6px; display: flex; flex-direction: column; gap: 4px; padding: 8px 8px 6px 12px; border: 1px solid var(--line); border-radius: min(20px, calc(16px * var(--rk, 1))); background: var(--field); }
+    .pmc[hidden], .pmc [hidden] { display: none !important; }
+    #player.idle { opacity: .6; transition: opacity .2s; }
+    #player.idle:hover { opacity: 1; }
+    .pm-art { position: absolute; z-index: -1; right: 0; top: 0; width: 70%; height: 100%; object-fit: cover; opacity: .5; -webkit-mask: linear-gradient(90deg, transparent, #000 85%); pointer-events: none; }
+    .pm-top, .pm-ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .pm-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .pm-name { min-height: 18px; line-height: 18px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pm-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--muted); }
+    .pm-kind { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 14px; color: var(--live-ink); background: var(--live); border-radius: 999px; corner-shape: round; padding: 0 7px; }
+    #player:not(.audio, .video) .pm-kind { color: var(--ink); background: var(--muted); }
+    #player.video .pm-kind, #vKind { background: #8a5cc9; color: #fff; }
+    #player.audio .pm-kind { background: #30b3a6; color: #fff; }
+    .pm-by { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pm-time { flex: none; font-variant-numeric: tabular-nums; }
+    #musicBox .pmc .pm-play { flex: none; width: 40px; height: 40px; padding: 0; font-size: 14px; border-radius: 13px; corner-shape: round; transition: border-radius .25s; }
+    #musicBox .pmc.idle .pm-play { border-radius: 50%; }
+    html:not([data-ui-deco]) #musicBox .pm-play, html[data-ui-deco=""] #musicBox .pm-play { background: var(--live); color: var(--live-ink); border-color: transparent; }
+    #musicBox .pmc button.pm-b, #musicBox .pmc button.blk-x { flex: none; width: 24px; height: 24px; padding: 0; font-size: 12px; line-height: 1; background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; color: var(--text); }
+    #musicBox .pmc button.blk-x { width: 18px; font-size: 15px; color: var(--muted); }
+    #musicBox .pmc button.pm-b:hover, #musicBox .pmc button.blk-x:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+    #musicBox .pmc button:disabled { opacity: .35; }
+    .pmc button svg { width: 11px; height: 11px; display: block; margin: auto; }
+    .pmc button.mute-btn svg { width: 14px; height: 12px; color: inherit; }
+    .pmc.muted :is(#volume, #vVolume, #xVolume) { opacity: .4; }
+    /* Звук трансляций AirPlay и Miracast (castplayer.js): только «без звука» и громкость во всю ширину */
+    #musicBox .cast-pl .pm-ctl input[type=range] { flex: 1; min-width: 60px; margin: 0 4px 0 0; }
+    #musicBox .cast-pl.muted .pm-ctl input[type=range] { opacity: .4; }
+    .cast-pl .pm-kind { background: #2f86d6; color: #fff; }
+    #musicBox :is(#volume, #vVolume, #xVolume) { flex: 0 1 58px; width: 58px; min-width: 34px; margin: 0; }
+    .pm-seek { --p: 0; position: relative; flex: 1; min-width: 60px; height: 24px; }
+    .pm-seek::after, .pm-wave::before { content: ''; position: absolute; top: 11px; height: 2.5px; border-radius: 2px; }
+    .pm-seek::after { left: calc((100% - 4px) * var(--p) + 7px); right: 0; background: color-mix(in srgb, var(--text) 28%, transparent); }
+    .pm-wave { position: absolute; left: 0; top: 0; height: 100%; width: calc((100% - 4px) * var(--p) - 2px); overflow: hidden; }
+    .pm-wave::before { left: 0; right: 0; background: var(--live); opacity: 0; transition: opacity .2s; }
+    .pm-wave > i { position: absolute; left: -20px; top: 7px; width: 1000px; height: 10px; background: var(--live); transition: opacity .2s; animation: pmWave 1.6s steps(20) infinite;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='10'%3E%3Cpath d='M-5 5Q0-1.5 5 5T15 5T25 5' fill='none' stroke='%23000' stroke-width='2.5'/%3E%3C/svg%3E") 0 0 / 20px 10px repeat-x; }
+    @keyframes pmWave { to { transform: translateX(20px); } }
+    .pmc.idle .pm-wave > i { opacity: 0; animation-play-state: paused; }
+    .pmc.idle .pm-wave::before { opacity: 1; }
+    html.perf-lite .pm-wave > i { animation: none; }
+    @media (prefers-reduced-motion: reduce) { .pm-wave > i { animation: none; } }
+    #musicBox .pm-seek input[type=range] { -webkit-appearance: none; appearance: none; position: absolute; z-index: 1; inset: 0; width: 100%; height: 24px; margin: 0; background: none; filter: none; cursor: pointer; }
+    #musicBox .pm-seek input[type=range]::-webkit-slider-runnable-track { height: 24px; background: none; box-shadow: none; border: 0; }
+    #musicBox .pm-seek input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 16px; margin: 4px 0 0; border: 0; border-radius: 2px; corner-shape: round; background: var(--live); box-shadow: none; }
+    #musicBox .pm-seek input[type=range]:disabled { opacity: .35; cursor: default; }
     .vol-ico { width: 14px; height: 12px; flex: none; color: var(--muted); }
-    #player button.mute-btn, #vplayer button.mute-btn { width: 26px; height: 22px; background: none; border-color: transparent; }
-    #player button.mute-btn:hover, #vplayer button.mute-btn:hover:hover { border-color: var(--line); }
-    #player button.mute-btn svg, #vplayer button.mute-btn svg svg { width: 14px; height: 12px; }
     .mute-btn .slash { display: none; }
     .mute-btn.on { border-color: var(--warn) !important; }
-    .mute-btn.on .vol-ico { color: var(--warn); }
+    .mute-btn.on .vol-ico { color: var(--warn) !important; }
     .mute-btn.on .slash { display: inline; }
     .mute-btn.on .waves { display: none; }
-    #player.muted #volume, #vplayer.muted #vVolume { opacity: .4; }
-    #musicBox > #vplayer { margin-top: 6px; }
-    #vplayer[hidden] { display: none; }
     /* Панель «Слои» свёрнута: только шапка «Слои» и сколько занято */
     .ly-head button.ly-fold { flex: 1; display: flex; align-items: center; gap: 6px; padding: 2px 4px; background: none; border: 1px solid transparent; text-align: left; font-size: 11px; color: var(--muted); }
     .ly-head button.ly-fold:hover { border-color: var(--line); color: var(--text); }
@@ -1379,7 +1422,6 @@
     #layersBox.fold .chev { transform: rotate(-90deg); }
     #layersBox.fold #lyRows, #layersBox.fold #lyAdd, #layersBox.fold #lyClearAll { display: none; }
     #layersBox.fold .ly-head { padding-bottom: 2px; }
-    #volume { flex: 1; min-width: 0; }
 
     /* Fade In / Fade Out под проигрывателем */
     #fadeBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
@@ -1388,6 +1430,11 @@
     .fade-btn output { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
     .fade-btn.open { border-color: var(--live); }
     .fade-btn.open svg, .fade-btn.open output { color: var(--live); }
+    .fade-auto.one-music { margin-left: 0; }
+    /* Узкая колонка: четвёртое в ряду помещается за счёт значков в Fade In / Fade Out */
+    #fadeBar { container-type: inline-size; }
+    @container (max-width: 370px) { #fadeBar:has(.one-music:not([hidden])) .fade-btn svg { display: none; } #fadeBar:has(.one-music:not([hidden])) .fade-btn { padding-inline: 7px; gap: 4px; letter-spacing: 0; } #fadeBar:has(.one-music:not([hidden])) .fade-btn output { font-family: inherit; letter-spacing: 0; } }
+    .fade-auto.one-music[hidden] { display: none; }
     .fade-auto { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
     .fade-box { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); background: var(--field); font-size: 12px; }
     .fade-box[hidden] { display: none; }
@@ -1920,7 +1967,7 @@
     #asBar > button.busy::after { content: ''; position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; border-radius: 50%; corner-shape: round; background: #22c55e; }
     #asBar > #prevPick { order: 99; background: none; border-color: transparent; }
     #asBar > #prevPick:hover { border-color: var(--line); background: var(--field); }
-    #asBar > #prevPick.on { border-color: var(--live); } /* в предпросмотре не «Основной» */
+    #asBar > #prevPick.on { border-color: var(--live); } /* в предпросмотре не экран зала */
     #asBlks { display: flex; flex-direction: column; gap: 16px; }
     #asBlks[hidden], .as-blk[hidden] { display: none !important; }
     /* Предпросмотр на месте: прокручиваются только разделы (поля — чтобы ⠿ слева и рамки не обрезались) */
@@ -1930,8 +1977,8 @@
     aside.as-pin > #asBlks::-webkit-scrollbar { width: 10px; }
     #asBlks > .as-blk { flex: none; }
     aside.as-one .blk-grip, aside.as-one .blk-x { display: none; }
-    .ly-head button.blk-x, #player button.blk-x { flex: none; width: 22px; height: 22px; padding: 0; line-height: 1; font-size: 15px; background: none; border-color: transparent; color: var(--muted); }
-    .ly-head button.blk-x:hover, #player button.blk-x:hover { color: var(--text); border-color: var(--line); }
+    .ly-head button.blk-x { flex: none; width: 22px; height: 22px; padding: 0; line-height: 1; font-size: 15px; background: none; border-color: transparent; color: var(--muted); }
+    .ly-head button.blk-x:hover { color: var(--text); border-color: var(--line); }
     #ltbRows { display: flex; flex-direction: column; gap: 4px; padding: 0 2px 2px; }
     .ltb-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 8px; border: 1px solid var(--line); border-radius: calc(6px * var(--rk, 1)); background: var(--field); }
     .ltb-row.on { border-color: var(--live); }
@@ -2786,19 +2833,14 @@
     html[data-ui-deco=aura] input[type=range]:not(.cpk *):hover::-webkit-slider-thumb { box-shadow: 0 0 0 5px color-mix(in srgb, var(--live) 40%, transparent), 0 0 16px var(--live); }
     html[data-ui-deco=aura] input[type=range]:not(.cpk *):disabled { opacity: .4; }
     /* Перемотка: потолще, ручка — маленькая точка */
-    html[data-ui-deco=aura] :is(#seek, #vSeek)::-webkit-slider-runnable-track { height: 5px; box-shadow: 0 0 10px -2px color-mix(in srgb, var(--live) 60%, transparent); }
-    html[data-ui-deco=aura] :is(#seek, #vSeek)::-webkit-slider-thumb { width: 11px; height: 11px; margin-top: -3px; }
     /* Громкость — полосками, как «Progress Indicator»: белые полосы до значения, дальше тусклые */
-    html[data-ui-deco=aura] :is(#volume, #vVolume) { height: 14px; -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); }
-    html[data-ui-deco=aura] :is(#volume, #vVolume)::-webkit-slider-runnable-track { height: 14px; border-radius: 2px;
+    html[data-ui-deco=aura] :is(#volume, #vVolume, #xVolume) { height: 14px; -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); }
+    html[data-ui-deco=aura] :is(#volume, #vVolume, #xVolume)::-webkit-slider-runnable-track { height: 14px; border-radius: 2px;
       background: linear-gradient(90deg, #fff var(--pct, 0%), color-mix(in srgb, #fff 20%, transparent) var(--pct, 0%)); }
-    html[data-ui-deco=aura] :is(#volume, #vVolume)::-webkit-slider-thumb { width: 2px; height: 14px; margin-top: 0; opacity: 0; box-shadow: none; }
-    html[data-ui-deco=aura] :is(#player, #vplayer).muted :is(#volume, #vVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), color-mix(in srgb, #fff 12%, transparent) var(--pct, 0%)); }
+    html[data-ui-deco=aura] :is(#volume, #vVolume, #xVolume)::-webkit-slider-thumb { width: 2px; height: 14px; margin-top: 0; opacity: 0; box-shadow: none; }
+    html[data-ui-deco=aura] :is(#player, #vplayer, #xplayer).muted :is(#volume, #vVolume, #xVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), color-mix(in srgb, #fff 12%, transparent) var(--pct, 0%)); }
     /* Кнопки проигрывателя: «играть» — круглая светящаяся кнопка акцента, остальные — просто значки */
-    html[data-ui-deco=aura] :is(#playPause, #vPlay) { width: 34px; height: 34px; border-radius: 50%; corner-shape: round; border-color: transparent; background: var(--live); color: var(--live-ink); font-size: 13px; box-shadow: 0 0 16px -2px color-mix(in srgb, var(--live) 75%, transparent); }
-    html[data-ui-deco=aura] :is(#muPrev, #muNext, #stop, #vStop) { background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; background-image: none; color: var(--muted); }
-    html[data-ui-deco=aura] :is(#muPrev, #muNext, #stop, #vStop):hover { color: var(--text); }
-    html[data-ui-deco=aura] .pl-btns { align-items: center; }
+    html[data-ui-deco=aura] :is(#playPause, #vPlay, #xPlay) { width: 34px; height: 34px; border-radius: 50%; corner-shape: round; border-color: transparent; background: var(--live); color: var(--live-ink); font-size: 13px; box-shadow: 0 0 16px -2px color-mix(in srgb, var(--live) 75%, transparent); }
     /* Переключатели: галочки — «ролики» (таблетка с кружком), включено — градиент акцента со свечением */
     html[data-ui-deco=aura] input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 28px; height: 16px; margin: 0 2px; vertical-align: middle; border-radius: 999px; corner-shape: round; cursor: pointer;
       background: color-mix(in srgb, var(--line) 75%, #fff 12%); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .45); filter: none; }
@@ -2831,22 +2873,15 @@
     html[data-ui-deco=amber] input[type=range]:not(.cpk *):hover::-webkit-slider-thumb { box-shadow: 0 0 0 2px #141518, 0 0 18px 7px color-mix(in srgb, var(--live) 55%, transparent), 0 3px 6px rgba(0, 0, 0, .6); }
     html[data-ui-deco=amber] input[type=range]:not(.cpk *):disabled { opacity: .4; }
     /* Перемотка (как «20 Seconds»): толстая «таблетка» в чёрной оправе, заливка оранжевый → жёлтый */
-    html[data-ui-deco=amber] :is(#seek, #vSeek) { height: 18px; background: none; }
-    html[data-ui-deco=amber] :is(#seek, #vSeek)::-webkit-slider-runnable-track { height: 7px; border-radius: 999px; corner-shape: round; box-shadow: 0 0 0 3px #0d0e10;
-      background: linear-gradient(90deg, var(--brown), var(--live) var(--pct, 0%), #3a3b41 var(--pct, 0%)); }
-    html[data-ui-deco=amber] :is(#seek, #vSeek)::-webkit-slider-thumb { width: 7px; height: 7px; margin-top: 0; border: 0; background: #fff; box-shadow: 0 0 6px #fff; }
     /* Громкость (как «20% processing»): ряд рисок, горят до значения оранжевым → жёлтым, дальше серые */
-    html[data-ui-deco=amber] :is(#volume, #vVolume) { height: 16px; background: none; -webkit-mask: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 5px); }
-    html[data-ui-deco=amber] :is(#volume, #vVolume)::-webkit-slider-runnable-track { height: 16px; border-radius: 0;
+    html[data-ui-deco=amber] :is(#volume, #vVolume, #xVolume) { height: 16px; background: none; -webkit-mask: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 5px); }
+    html[data-ui-deco=amber] :is(#volume, #vVolume, #xVolume)::-webkit-slider-runnable-track { height: 16px; border-radius: 0;
       background: linear-gradient(90deg, var(--brown), var(--live) var(--pct, 0%), color-mix(in srgb, var(--text) 28%, transparent) var(--pct, 0%)); }
-    html[data-ui-deco=amber] :is(#volume, #vVolume)::-webkit-slider-thumb { width: 2px; height: 16px; margin-top: 0; opacity: 0; box-shadow: none; }
-    html[data-ui-deco=amber] :is(#player, #vplayer).muted :is(#volume, #vVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), color-mix(in srgb, var(--text) 15%, transparent) var(--pct, 0%)); }
+    html[data-ui-deco=amber] :is(#volume, #vVolume, #xVolume)::-webkit-slider-thumb { width: 2px; height: 16px; margin-top: 0; opacity: 0; box-shadow: none; }
+    html[data-ui-deco=amber] :is(#player, #vplayer, #xplayer).muted :is(#volume, #vVolume, #xVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), color-mix(in srgb, var(--text) 15%, transparent) var(--pct, 0%)); }
     /* Проигрыватель: «играть» — тёмная шайба с жёлтым значком в ореоле, как ручка шкалы; остальные — просто значки */
-    html[data-ui-deco=amber] :is(#playPause, #vPlay) { width: 34px; height: 34px; border-radius: 50%; corner-shape: round; border: 1px solid rgba(255, 255, 255, .1); color: var(--live); font-size: 13px;
+    html[data-ui-deco=amber] :is(#playPause, #vPlay, #xPlay) { width: 34px; height: 34px; border-radius: 50%; corner-shape: round; border: 1px solid rgba(255, 255, 255, .1); color: var(--live); font-size: 13px;
       background: linear-gradient(180deg, #45464c, #18191c); box-shadow: 0 0 0 2px #141518, 0 0 18px 2px color-mix(in srgb, var(--live) 40%, transparent); }
-    html[data-ui-deco=amber] :is(#muPrev, #muNext, #stop, #vStop) { background: none; border-color: transparent; box-shadow: none; color: var(--muted); }
-    html[data-ui-deco=amber] :is(#muPrev, #muNext, #stop, #vStop):hover { color: var(--text); }
-    html[data-ui-deco=amber] .pl-btns { align-items: center; }
     /* Переключатели (как «Workflow plan»): выключен — тёмная таблетка, включён — белая с тёмным кружком */
     html[data-ui-deco=amber] input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 28px; height: 16px; margin: 0 2px; vertical-align: middle; border-radius: 999px; corner-shape: round; cursor: pointer;
       background: #18191c; border: 1px solid rgba(255, 255, 255, .07); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .6); filter: none; }
@@ -2893,16 +2928,10 @@
     html[data-ui-deco=sunset] input[type=range]:not(.cpk *):hover::-webkit-slider-thumb { box-shadow: 0 0 8px #fff, 0 0 20px 5px rgba(255, 140, 110, .9); }
     html[data-ui-deco=sunset] input[type=range]:not(.cpk *):disabled { opacity: .4; }
     /* Перемотка — потолще, как на фото */
-    html[data-ui-deco=sunset] :is(#seek, #vSeek) { height: 24px; }
-    html[data-ui-deco=sunset] :is(#seek, #vSeek)::-webkit-slider-runnable-track { height: 12px; }
-    html[data-ui-deco=sunset] :is(#seek, #vSeek)::-webkit-slider-thumb { width: 12px; height: 12px; }
-    html[data-ui-deco=sunset] :is(#player, #vplayer).muted :is(#volume, #vVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), #3b3c57 var(--pct, 0%)); }
+    html[data-ui-deco=sunset] :is(#player, #vplayer, #xplayer).muted :is(#volume, #vVolume, #xVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), #3b3c57 var(--pct, 0%)); }
     /* Проигрыватель: «играть» — светящаяся персиковая кнопка, остальные — просто значки */
-    html[data-ui-deco=sunset] :is(#playPause, #vPlay) { width: 34px; height: 34px; border-radius: 50%; corner-shape: round; border-color: transparent; font-size: 13px;
+    html[data-ui-deco=sunset] :is(#playPause, #vPlay, #xPlay) { width: 34px; height: 34px; border-radius: 50%; corner-shape: round; border-color: transparent; font-size: 13px;
       background: radial-gradient(circle at 50% 35%, #fffaf4, #ffd9c4); color: #c8604a; box-shadow: 0 0 8px #fff, 0 0 22px rgba(255, 140, 110, .8); }
-    html[data-ui-deco=sunset] :is(#muPrev, #muNext, #stop, #vStop) { background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; color: var(--muted); }
-    html[data-ui-deco=sunset] :is(#muPrev, #muNext, #stop, #vStop):hover { color: var(--text); }
-    html[data-ui-deco=sunset] .pl-btns { align-items: center; }
     /* Переключатели: выключен — утопленная тёмная таблетка, включён — светящаяся белая с коралловым кружком */
     html[data-ui-deco=sunset] input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 30px; height: 16px; margin: 0 2px; vertical-align: middle; border-radius: 999px; corner-shape: round; cursor: pointer;
       background: #3b3c57; border: 0; box-shadow: inset 0 1px 3px rgba(0, 0, 0, .5), 0 1px 0 rgba(255, 255, 255, .15); filter: none; }
@@ -2974,15 +3003,10 @@
     html[data-ui-deco=azure] input[type=range]:not(.cpk *):hover::-webkit-slider-thumb { box-shadow: 0 0 0 5px color-mix(in srgb, var(--live) 30%, transparent), 0 2px 6px rgba(0, 0, 0, .5); }
     html[data-ui-deco=azure] input[type=range]:not(.cpk *):disabled { opacity: .4; }
     /* Перемотка (как полоска под «Бог есть любовь»): тоньше, ручка — маленькая точка */
-    html[data-ui-deco=azure] :is(#seek, #vSeek)::-webkit-slider-runnable-track { height: 5px; }
-    html[data-ui-deco=azure] :is(#seek, #vSeek)::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -3.5px; }
-    html[data-ui-deco=azure] :is(#player, #vplayer).muted :is(#volume, #vVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), var(--line) var(--pct, 0%)); }
+    html[data-ui-deco=azure] :is(#player, #vplayer, #xplayer).muted :is(#volume, #vVolume, #xVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), var(--line) var(--pct, 0%)); }
     /* Проигрыватель: «играть» — большой синий круг, остальные — просто значки */
-    html[data-ui-deco=azure] :is(#playPause, #vPlay) { width: 38px; height: 38px; border-radius: 50%; corner-shape: round; border-color: transparent; background: var(--az-blue); color: #fff; font-size: 14px;
+    html[data-ui-deco=azure] :is(#playPause, #vPlay, #xPlay) { width: 38px; height: 38px; border-radius: 50%; corner-shape: round; border-color: transparent; background: var(--az-blue); color: #fff; font-size: 14px;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 6px 18px -4px color-mix(in srgb, var(--live) 80%, transparent); }
-    html[data-ui-deco=azure] :is(#muPrev, #muNext, #stop, #vStop) { background: none; border-color: transparent; box-shadow: none; color: var(--muted); }
-    html[data-ui-deco=azure] :is(#muPrev, #muNext, #stop, #vStop):hover { background: none; color: var(--text); }
-    html[data-ui-deco=azure] .pl-btns { align-items: center; }
     /* Галочки (как «Чекбокс»): скруглённый квадрат, отмечено — синий с белой галкой */
     html[data-ui-deco=azure] input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 17px; height: 17px; margin: 0 2px; vertical-align: middle; cursor: pointer;
       border-radius: 5px; border: 1.5px solid color-mix(in srgb, var(--muted) 70%, transparent); background: color-mix(in srgb, var(--field) 70%, transparent); filter: none; }
@@ -3109,15 +3133,10 @@
     html[data-ui-deco=spectral] input[type=range]:not(.cpk *):hover::-webkit-slider-thumb { box-shadow: 0 0 0 6px rgba(255, 255, 255, .16), 0 0 14px #fff; }
     html[data-ui-deco=spectral] input[type=range]:not(.cpk *):disabled { opacity: .35; }
     /* Перемотка — та же линия, но залита тёплым спектром */
-    html[data-ui-deco=spectral] :is(#seek, #vSeek)::-webkit-slider-runnable-track { height: 3px;
-      background: linear-gradient(90deg, var(--brown), var(--live) var(--pct, 0%), rgba(255, 255, 255, .18) var(--pct, 0%)); box-shadow: 0 0 10px -2px color-mix(in srgb, var(--live) 70%, transparent); }
-    html[data-ui-deco=spectral] :is(#player, #vplayer).muted :is(#volume, #vVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), rgba(255, 255, 255, .12) var(--pct, 0%)); }
+    html[data-ui-deco=spectral] :is(#player, #vplayer, #xplayer).muted :is(#volume, #vVolume, #xVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), rgba(255, 255, 255, .12) var(--pct, 0%)); }
     /* Проигрыватель: «играть» — тёплый светящийся круг, остальные — тонкие значки */
-    html[data-ui-deco=spectral] :is(#playPause, #vPlay) { width: 36px; height: 36px; border-radius: 50%; corner-shape: round; border-color: transparent; background: var(--sp-hot); color: #fff; font-size: 13px;
+    html[data-ui-deco=spectral] :is(#playPause, #vPlay, #xPlay) { width: 36px; height: 36px; border-radius: 50%; corner-shape: round; border-color: transparent; background: var(--sp-hot); color: #fff; font-size: 13px;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 24px -2px color-mix(in srgb, var(--live) 90%, transparent); }
-    html[data-ui-deco=spectral] :is(#muPrev, #muNext, #stop, #vStop) { background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; color: var(--muted); }
-    html[data-ui-deco=spectral] :is(#muPrev, #muNext, #stop, #vStop):hover { background: none; color: #fff; }
-    html[data-ui-deco=spectral] .pl-btns { align-items: center; }
     /* Переключатели: выключен — прозрачная «таблетка» с тонкой кромкой, включён — тёплый спектр с белым кружком */
     html[data-ui-deco=spectral] input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 30px; height: 16px; margin: 0 2px; vertical-align: middle; border-radius: 999px; corner-shape: round; cursor: pointer;
       background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .28); box-shadow: none; filter: none; }
@@ -3209,15 +3228,11 @@
       background: radial-gradient(circle at 50% 40%, #fff 0 38%, var(--co-pale) 40%); box-shadow: 0 0 0 3px var(--co-soft), 0 0 12px var(--live); }
     html[data-ui-deco=coral] input[type=range]:not(.cpk *):hover::-webkit-slider-thumb { box-shadow: 0 0 0 5px var(--co-soft), 0 0 16px var(--live); }
     html[data-ui-deco=coral] input[type=range]:not(.cpk *):disabled { opacity: .35; }
-    html[data-ui-deco=coral] :is(#seek, #vSeek)::-webkit-slider-runnable-track { height: 5px; }
-    html[data-ui-deco=coral] :is(#player, #vplayer).muted :is(#volume, #vVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), rgba(255, 255, 255, .12) var(--pct, 0%)); }
+    html[data-ui-deco=coral] :is(#player, #vplayer, #xplayer).muted :is(#volume, #vVolume, #xVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), rgba(255, 255, 255, .12) var(--pct, 0%)); }
     /* Проигрыватель: «играть» — светящийся круг подсветки, остальные — значки */
-    html[data-ui-deco=coral] :is(#playPause, #vPlay) { width: 36px; height: 36px; border-radius: 50%; corner-shape: round; border-color: color-mix(in srgb, var(--live) 50%, #fff);
+    html[data-ui-deco=coral] :is(#playPause, #vPlay, #xPlay) { width: 36px; height: 36px; border-radius: 50%; corner-shape: round; border-color: color-mix(in srgb, var(--live) 50%, #fff);
       background: linear-gradient(180deg, color-mix(in srgb, var(--live) 75%, #fff), var(--live)); color: #fff; font-size: 13px;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 20px -2px var(--co-glow); }
-    html[data-ui-deco=coral] :is(#muPrev, #muNext, #stop, #vStop) { background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; color: var(--muted); }
-    html[data-ui-deco=coral] :is(#muPrev, #muNext, #stop, #vStop):hover { background: none; color: #fff; }
-    html[data-ui-deco=coral] .pl-btns { align-items: center; }
     /* Ролики («Smooth animations»): выключен — тёмный утопленный, включён — подсветка со свечением и белым кружком */
     html[data-ui-deco=coral] input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 34px; height: 18px; margin: 0 2px; vertical-align: middle; border-radius: 999px; corner-shape: round; cursor: pointer;
       background: #3a3f48; border: 1px solid rgba(255, 255, 255, .08); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .55); filter: none; transition: background-color .2s, box-shadow .2s; }
@@ -3301,13 +3316,10 @@
     html[data-ui-deco=flare] input[type=range]:not(.cpk *)::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%; corner-shape: round;
       background: #fff; box-shadow: 0 0 0 3px var(--fl-soft), 0 2px 6px rgba(0, 0, 0, .5); }
     html[data-ui-deco=flare] input[type=range]:not(.cpk *):disabled { opacity: .35; }
-    html[data-ui-deco=flare] :is(#player, #vplayer).muted :is(#volume, #vVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), rgba(255, 255, 255, .12) var(--pct, 0%)); }
+    html[data-ui-deco=flare] :is(#player, #vplayer, #xplayer).muted :is(#volume, #vVolume, #xVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), rgba(255, 255, 255, .12) var(--pct, 0%)); }
     /* Проигрыватель: «играть» — круг-градиент, остальные — просто значки */
-    html[data-ui-deco=flare] :is(#playPause, #vPlay) { width: 36px; height: 36px; border-radius: 50%; corner-shape: round; border-color: transparent; background: var(--fl-grad); color: #fff; font-size: 13px;
+    html[data-ui-deco=flare] :is(#playPause, #vPlay, #xPlay) { width: 36px; height: 36px; border-radius: 50%; corner-shape: round; border-color: transparent; background: var(--fl-grad); color: #fff; font-size: 13px;
       box-shadow: 0 6px 16px -6px var(--fl-glow); }
-    html[data-ui-deco=flare] :is(#muPrev, #muNext, #stop, #vStop) { background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; color: var(--muted); }
-    html[data-ui-deco=flare] :is(#muPrev, #muNext, #stop, #vStop):hover { background: none; color: #fff; }
-    html[data-ui-deco=flare] .pl-btns { align-items: center; }
     /* Ролики: выключен — тёмный утопленный, включён — градиент подсветки */
     html[data-ui-deco=flare] input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 34px; height: 18px; margin: 0 2px; vertical-align: middle; border-radius: 999px; corner-shape: round; cursor: pointer;
       background: rgba(0, 0, 0, .35); border: 0; box-shadow: inset 0 1px 3px rgba(0, 0, 0, .5); filter: none; transition: background-color .2s, box-shadow .2s; }
@@ -4282,7 +4294,7 @@
       <div>
         <div class="prev-head">
           <!-- Только иконки: галочка — вывод на внешний экран, карандаш — рисование, крестик — выйти из рисования -->
-          <button id="outToggle" class="out-toggle" data-icon="done" aria-pressed="false" title="Зал: включить вывод на монитор «Основного» (монитор — в Редакторе сцен)">Зал</button>
+          <button id="outToggle" class="out-toggle" data-icon="done" aria-pressed="false" title="Зал: включить вывод экранов зала">Зал</button>
           <button id="stageToggle" class="out-toggle" data-icon="done" aria-pressed="false" title="Сцена: включить вывод сцен с выходами">Сцена</button>
           <!-- Стоп-кадр в зале (renderer.js: frzSync): экраны «Зала» замирают, листать можно дальше; включают и отменяют ещё телефон (QR) и планшет -->
           <button id="frzToggle" class="out-toggle frz-toggle" data-icon="freeze" aria-pressed="false" title="Стоп-кадр: экраны зала замрут на том, что сейчас видно, — листайте дальше, после отмены покажется текущий слайд">Стоп-кадр</button>
@@ -4342,43 +4354,68 @@
         </div>
         <!-- Проигрыватель: видео на экране или музыка — что включили последним; виден всегда. Есть и то и другое — видео во втором (#vplayer) -->
         <div id="musicBox" class="as-blk" data-blk="music">
-        <div id="player" class="idle">
-          <div class="pl-line"><span id="playerKind"></span><span id="trackName"></span><button id="muPick" title="Выбрать песню из списка, который играет">☰</button></div>
-          <!-- Шкала на всю ширину, под ней время и кнопки -->
-          <input type="range" id="seek" data-nodef min="0" max="1000" value="0" aria-label="Перемотка">
-          <div class="vc-chips" id="plMarks" hidden></div>
-          <div class="pl-line pl-ctl">
-            <span id="time">0:00</span>
-            <span class="pl-btns">
-              <button id="muPrev" title="Предыдущая песня"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2v8M10 2.2v7.6L4 6z" stroke="currentColor" stroke-width="1.4" fill="currentColor" stroke-linejoin="round"/></svg></button>
-              <button id="playPause" title="Играть / пауза">▶</button>
-              <button id="stop" title="Стоп">■</button>
-              <button id="muNext" title="Следующая песня"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M9.5 2v8M2 2.2v7.6L8 6z" stroke="currentColor" stroke-width="1.4" fill="currentColor" stroke-linejoin="round"/></svg></button>
-            </span>
-            <span id="timeEnd">0:00</span>
+        <div id="player" class="pmc idle">
+          <div class="pm-top">
+            <div class="pm-txt">
+              <span id="trackName" class="pm-name"></span>
+              <div class="pm-sub"><span id="playerKind" class="pm-kind"></span><span class="pm-time"><span id="time">0:00</span> / <span id="timeEnd">0:00</span></span></div>
+            </div>
+            <button id="muPick" class="pm-b" title="Выбрать песню из списка, который играет">☰</button>
+            <button id="playPause" class="pm-play" title="Играть / пауза">▶</button>
           </div>
-          <div class="pl-line"><button id="muteBtn" class="mute-btn" aria-label="Выключить звук" aria-pressed="false"><svg class="vol-ico" viewBox="0 0 14 12" aria-hidden="true"><path d="M1.5 4.2h2.6L7.5 1.5v9L4.1 7.8H1.5z" fill="currentColor"/><path class="waves" d="M9.6 3.6a3.4 3.4 0 0 1 0 4.8M11.4 2a5.6 5.6 0 0 1 0 8" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round"/><path class="slash" d="M9 3.6l4 4.8M13 3.6l-4 4.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg></button><input type="range" id="volume" min="0" max="100" value="80" aria-label="Громкость"></div>
+          <div class="vc-chips" id="plMarks" hidden></div>
+          <div class="pm-ctl">
+            <button id="muPrev" class="pm-b" title="Предыдущая песня"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2v8M10 2.2v7.6L4 6z" stroke="currentColor" stroke-width="1.4" fill="currentColor" stroke-linejoin="round"/></svg></button>
+            <span class="pm-seek"><i class="pm-wave"><i></i></i><input type="range" id="seek" data-nodef min="0" max="1000" value="0" aria-label="Перемотка"></span>
+            <button id="muNext" class="pm-b" title="Следующая песня"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M9.5 2v8M2 2.2v7.6L8 6z" stroke="currentColor" stroke-width="1.4" fill="currentColor" stroke-linejoin="round"/></svg></button>
+            <button id="stop" class="pm-b" title="Стоп">■</button>
+            <button id="muteBtn" class="pm-b mute-btn" aria-label="Выключить звук" aria-pressed="false"><svg class="vol-ico" viewBox="0 0 14 12" aria-hidden="true"><path d="M1.5 4.2h2.6L7.5 1.5v9L4.1 7.8H1.5z" fill="currentColor"/><path class="waves" d="M9.6 3.6a3.4 3.4 0 0 1 0 4.8M11.4 2a5.6 5.6 0 0 1 0 8" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round"/><path class="slash" d="M9 3.6l4 4.8M13 3.6l-4 4.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg></button>
+            <input type="range" id="volume" min="0" max="100" value="80" aria-label="Громкость">
+          </div>
         </div>
         <!-- Второй проигрыватель — видео, когда открыта и музыка (тогда верхний — только музыка) -->
-        <div id="vplayer" class="video idle" hidden>
-          <div class="pl-line"><span id="vKind">Видео</span><span id="vName"></span></div>
-          <input type="range" id="vSeek" data-nodef min="0" max="1000" value="0" aria-label="Перемотка видео">
-          <div class="vc-chips" id="vMarks" hidden></div>
-          <div class="pl-line pl-ctl">
-            <span id="vTime">0:00</span>
-            <span class="pl-btns">
-              <button id="vPlay" title="Видео: играть / пауза">▶</button>
-              <button id="vStop" title="Видео: стоп (в начало)">■</button>
-            </span>
-            <span id="vTimeEnd">0:00</span>
+        <div id="vplayer" class="pmc video idle" hidden>
+          <div class="pm-top">
+            <div class="pm-txt">
+              <span id="vName" class="pm-name"></span>
+              <div class="pm-sub"><span id="vKind" class="pm-kind">Видео</span><span class="pm-time"><span id="vTime">0:00</span> / <span id="vTimeEnd">0:00</span></span></div>
+            </div>
+            <button id="vPlay" class="pm-play" title="Видео: играть / пауза">▶</button>
           </div>
-          <div class="pl-line"><button id="vMute" class="mute-btn" aria-label="Выключить звук видео" aria-pressed="false"><svg class="vol-ico" viewBox="0 0 14 12" aria-hidden="true"><path d="M1.5 4.2h2.6L7.5 1.5v9L4.1 7.8H1.5z" fill="currentColor"/><path class="waves" d="M9.6 3.6a3.4 3.4 0 0 1 0 4.8M11.4 2a5.6 5.6 0 0 1 0 8" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round"/><path class="slash" d="M9 3.6l4 4.8M13 3.6l-4 4.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg></button><input type="range" id="vVolume" min="0" max="100" value="80" aria-label="Громкость видео"></div>
+          <div class="vc-chips" id="vMarks" hidden></div>
+          <div class="pm-ctl">
+            <span class="pm-seek"><i class="pm-wave"><i></i></i><input type="range" id="vSeek" data-nodef min="0" max="1000" value="0" aria-label="Перемотка видео"></span>
+            <button id="vStop" class="pm-b" title="Видео: стоп (в начало)">■</button>
+            <button id="vMute" class="pm-b mute-btn" aria-label="Выключить звук видео" aria-pressed="false"><svg class="vol-ico" viewBox="0 0 14 12" aria-hidden="true"><path d="M1.5 4.2h2.6L7.5 1.5v9L4.1 7.8H1.5z" fill="currentColor"/><path class="waves" d="M9.6 3.6a3.4 3.4 0 0 1 0 4.8M11.4 2a5.6 5.6 0 0 1 0 8" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round"/><path class="slash" d="M9 3.6l4 4.8M13 3.6l-4 4.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg></button>
+            <input type="range" id="vVolume" min="0" max="100" value="80" aria-label="Громкость видео">
+          </div>
+        </div>
+        <!-- Музыка других программ — YouTube, Spotify… (sysplayer.js): появляется сам, пока она есть -->
+        <div id="xplayer" class="pmc idle" hidden>
+          <img id="xArt" class="pm-art" alt="" hidden>
+          <div class="pm-top">
+            <div class="pm-txt">
+              <span id="xName" class="pm-name"></span>
+              <div class="pm-sub"><span id="xKind" class="pm-kind"></span><span id="xBy" class="pm-by"></span><span class="pm-time"><span id="xTime">0:00</span> / <span id="xTimeEnd">0:00</span></span></div>
+            </div>
+            <button id="xMenu" class="pm-b" title="Откуда музыка" hidden>☰</button>
+            <button id="xPlay" class="pm-play" title="Играть">▶</button>
+          </div>
+          <div class="pm-ctl">
+            <button id="xPrev" class="pm-b" title="Предыдущая"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2v8M10 2.2v7.6L4 6z" stroke="currentColor" stroke-width="1.4" fill="currentColor" stroke-linejoin="round"/></svg></button>
+            <span class="pm-seek"><i class="pm-wave"><i></i></i><input type="range" id="xSeek" data-nodef min="0" max="1000" value="0" aria-label="Перемотка музыки с компьютера"></span>
+            <button id="xNext" class="pm-b" title="Следующая"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M9.5 2v8M2 2.2v7.6L8 6z" stroke="currentColor" stroke-width="1.4" fill="currentColor" stroke-linejoin="round"/></svg></button>
+            <button id="xMute" class="pm-b mute-btn" aria-label="Выключить звук программы" aria-pressed="false"><svg class="vol-ico" viewBox="0 0 14 12" aria-hidden="true"><path d="M1.5 4.2h2.6L7.5 1.5v9L4.1 7.8H1.5z" fill="currentColor"/><path class="waves" d="M9.6 3.6a3.4 3.4 0 0 1 0 4.8M11.4 2a5.6 5.6 0 0 1 0 8" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round"/><path class="slash" d="M9 3.6l4 4.8M13 3.6l-4 4.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg></button>
+            <input type="range" id="xVolume" data-nodef min="0" max="100" value="100" aria-label="Громкость программы">
+          </div>
         </div>
         <!-- Плавность музыки: каждая кнопка открывает свою шкалу -->
         <div id="fadeBar">
           <button id="fadeInBtn" class="fade-btn" title="Fade In — плавное начало песни"><svg viewBox="0 0 16 12" aria-hidden="true"><path d="M1.5 10.5L9 2.5h5.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Fade In <output id="fadeInVal"></output></button>
           <button id="fadeOutBtn" class="fade-btn" title="Fade Out — плавное затухание песни"><svg viewBox="0 0 16 12" aria-hidden="true"><path d="M1.5 2.5H7l7.5 8" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Fade Out <output id="fadeOutVal"></output></button>
           <label class="fade-auto" title="Авто: когда песня закончится, сама включится следующая"><input type="checkbox" id="autoNext"> Авто</label>
+          <!-- Только один плеер (sysplayer.js): программа и музыка с компьютера не звучат вместе -->
+          <label id="oneMusicBox" class="fade-auto one-music" title="Играет только один плеер&#10;&#10;Включили музыку или видео со звуком в программе — музыка с компьютера (YouTube, Spotify) встаёт на паузу.&#10;&#10;Включили музыку с компьютера — на паузу встаёт музыка в программе. Видео на экране не останавливается." hidden><input type="checkbox" id="oneMusic" aria-label="Играет только один плеер"></label>
         </div>
         <div class="fade-box" id="fadeInBox" hidden>
           <span>Fade In</span><input type="range" id="fadeIn" min="0" max="10" step="0.5" aria-label="Длительность Fade In, секунд"><output id="fadeInVal2"></output>
@@ -4556,6 +4593,8 @@
             <h2 data-icon="image">Картинки и видео</h2>
             <div class="field"><span>Размер картинки <span class="info-i" title="Для слайдов PowerPoint и файлов, у которых не выбран свой размер.">?</span></span><select id="fit"><option value="contain">Вписать целиком</option><option value="cover">Заполнить экран</option><option value="fill">Растянуть на весь экран</option><option value="none">Реальный размер</option></select></div>
             <div class="field"><span>Файлы из медиапула <span class="info-i" title="Как показывать фото и видео, которые выводите или добавляете из медиапула. «Растянуть» может исказить пропорции.">?</span></span><select id="poolFit"><option value="contain">Вписать целиком (с полями)</option><option value="cover">Заполнить экран (края обрежутся)</option><option value="fill">Растянуть на весь экран</option><option value="none">Реальный размер (пиксель в пиксель)</option><option value="">Как в «Размер картинки»</option></select></div>
+            <div class="field"><span>Источники <span class="info-i" title="Камеры, экраны, NDI, AirPlay и Miracast. Для одного файла, источника или слайда размер выбирается правой кнопкой мыши.">?</span></span><select id="srcFit"><option value="contain">Вписать целиком (с полями)</option><option value="cover">Заполнить экран (края обрежутся)</option><option value="fill">Растянуть на весь экран</option><option value="none">Реальный размер (пиксель в пиксель)</option><option value="">Как в «Размер картинки»</option></select></div>
+            <div class="field"><span>Пароль AirPlay <span class="info-i" title="iPhone, iPad и Mac спросят его при подключении. У Miracast своего пароля задать нельзя: код каждый раз придумывает Windows.">?</span></span><span class="set-ctl"><button id="airPwSet">Изменить…</button></span></div>
             <label class="field"><span>Повтор видео</span><input type="checkbox" class="sw" id="videoLoop"></label>
           </div>
           <div class="set-group set-rows">
@@ -5321,6 +5360,37 @@
   </dialog>
 
   <!-- Начало, конец и метки видео (videocut.js) -->
+  <dialog id="airDlg">
+    <div class="dlg-head">
+      <h2 data-icon="cast">Подключить AirPlay</h2>
+      <button class="dlg-x" title="Закрыть">×</button>
+    </div>
+    <div class="dlg-body">
+      <p id="airText"></p>
+      <p class="hint" id="airHint"></p>
+      <div id="airRun" hidden><span id="airStep"></span><div id="airBar"><i></i></div></div>
+      <p id="airErr" hidden></p>
+    </div>
+    <div class="dlg-foot">
+      <button id="airStop" hidden>Отменить</button>
+      <button id="airGo" class="primary">Скачать и установить</button>
+    </div>
+  </dialog>
+  <dialog id="airPwDlg">
+    <div class="dlg-head">
+      <h2 data-icon="cast">Пароль AirPlay</h2>
+      <button class="dlg-x" title="Закрыть без сохранения">×</button>
+    </div>
+    <div class="dlg-body">
+      <p>iPhone, iPad или Mac спросит этот пароль при подключении. Он не меняется, пока вы сами его не смените.</p>
+      <input type="text" id="airPw" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Например: 1234" aria-label="Пароль AirPlay">
+      <p class="hint">Латинские буквы и цифры, от 4 до 20 знаков.</p>
+    </div>
+    <div class="dlg-foot">
+      <button id="airPwOff">Убрать пароль</button>
+      <button id="airPwOk" class="primary">Сохранить</button>
+    </div>
+  </dialog>
   <dialog id="cutDlg">
     <div class="dlg-head">
       <h2 data-icon="video">Начало, конец и метки</h2>
@@ -5718,6 +5788,8 @@
   <script src="profpanel.js"></script>
   <script src="cloud.js"></script>
   <script src="music.js"></script>
+  <script src="sysplayer.js"></script>
+  <script src="castplayer.js"></script>
   <script src="sources.js"></script>
   <script src="plblock.js"></script>
   <script src="vbpick.js"></script>
@@ -5758,6 +5830,7 @@
   <script src="session.js"></script>
   <script src="dropin.js"></script>
   <script src="videocut.js"></script>
+  <script src="mediafit.js"></script>
   <script src="show2.js"></script>
   <script src="songhist.js"></script>
   <script src="pltpl.js"></script>

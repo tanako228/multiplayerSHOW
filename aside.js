@@ -106,7 +106,7 @@ function asSetMode(mode) {
 // Точка у значка — в разделе что-то идёт, даже если он убран
 const asBusy = {
   layers: () => Object.values(layerOn).some(Boolean),
-  music: () => { const a = typeof auState === 'function' && auState(); return !!a && !a.paused; },
+  music: () => { const a = typeof auState === 'function' && auState(); return (!!a && !a.paused) || (typeof SysPlayer !== 'undefined' && SysPlayer.playing()) || (typeof CastPlayer !== 'undefined' && CastPlayer.busy()); },
   macros: () => typeof mcRuns !== 'undefined' && mcRuns.size > 0,
   timers: () => typeof stRun !== 'undefined' && (lib.timers || []).some((t) => (stRun[t.id] || {}).run),
   lower: () => layerDefs().some((l) => l.kind === 'lower' && layerOn[l.id]),
@@ -224,12 +224,12 @@ asideBlocks().forEach((b) => {
   b.prepend(g);
   // × — убрать раздел в значок; у «Библии по голосу» он свой (voice.js), у проигрывателя шапки нет — в первой строке
   const head = b.querySelector(':scope > .ly-head');
-  const line = head || (key === 'music' ? $('player').querySelector('.pl-line') : null);
+  const line = head || (key === 'music' ? $('player').querySelector('.pm-top') : null);
   if (line) {
     const x = Object.assign(document.createElement('button'), { className: 'blk-x', textContent: '×', title: 'Убрать в значок. Открыть снова — щелчок по значку под предпросмотром' });
     x.setAttribute('aria-label', 'Убрать в значок');
     x.addEventListener('click', () => asHide(key));
-    line.append(x);
+    if (head) line.append(x); else line.lastElementChild.before(x); // у проигрывателя последняя — «играть»
   }
   if (head) head.addEventListener('contextmenu', (e) => { if (e.defaultPrevented) return; e.preventDefault(); blkMenu(e, key); });
   b.addEventListener('dragover', (e) => {
@@ -359,6 +359,9 @@ function asForm(box) {
     s.addEventListener('change', () => { settings[k] = Number(s.value); saveSettings(); asMcFit(); again(); });
     return s;
   };
+  // Музыка других программ — только Windows (sysplayer.js); выключатель вида .sw, как в остальных строках
+  const sys = Object.assign(el('input', 'sw'), { type: 'checkbox', checked: settings.sysPlayer !== false });
+  sys.addEventListener('change', () => SysPlayer.set(sys.checked));
   const back = el('button', '', 'Вернуть');
   back.type = 'button';
   back.addEventListener('click', () => {
@@ -374,6 +377,7 @@ function asForm(box) {
       field('Рядов макросов: сеткой', 'Блок «Макросы» сам растёт с их числом, но не выше этого. Остальные макросы — прокруткой внутри блока.', rows('mcRowsG'), 'label'),
       field('Рядов макросов: списком', 'Блок «Макросы» сам растёт с их числом, но не выше этого. Остальные макросы — прокруткой внутри блока.', rows('mcRowsL'), 'label'),
     ]),
+    ...(window.api.sysMediaWatch && /Windows/.test(navigator.userAgent) ? [field('Музыка с компьютера', 'YouTube в браузере, YouTube Music, Spotify и другие программы: пока там играет музыка, под «Предпросмотром» есть её плеер — пауза, перемотка, дальше, громкость. Играет несколько программ — выбор в ☰.\n\nЗвук идёт из самой программы. Очередь «что дальше» программы не сообщают, есть только «Следующая»', sys, 'label')] : []),
     field('Рабочая область как было', 'Все разделы открыты, плашки и «Библия по голосу» — значками, порядок обычный.', back),
   ];
   const head = box.querySelector(':scope > h2');

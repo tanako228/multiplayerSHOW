@@ -206,15 +206,13 @@ async function svcCheck() {
   const gm = grp('Мониторы и вывод', 'output');
   const ext = displays.filter((x) => !x.here);
   if (displays.length < 2) note(gm, 'bad', 'Подключён только один монитор — выводить в зал некуда. Проверьте кабель проектора/телевизора и «Расширить» в Windows (Win+P).');
-  const md = mainAssigned(); // не назначен — null: зал не включается
-  if (displays.length >= 2) {
-    if (!md) note(gm, 'bad', 'Монитор зала («Основной») не назначен или не найден. Выберите его: Редактор → Редактор сцен → «Основной».', { text: 'Открыть', fn: () => { d.close(); if (typeof openScreensTab === 'function') openScreensTab(); } });
-    else if (md.here) note(gm, 'bad', `Для зала выбран монитор с окном программы (${escapeHtml(md.label)}). Выберите другой.`);
-    else note(gm, 'ok', `Зал: <b>${escapeHtml(md.label)}</b>`);
-  }
-  if (!mainOutOn()) note(gm, 'warn', 'Вывод в зал выключен — включите галочку «Зал» над «Предпросмотром» (F9).');
+  const hall = outGroupMembers('hall');
+  const openEd = { text: 'Настроить экраны', fn: () => { d.close(); ScreensWizard.open(); } };
+  if (!hall.length) note(gm, 'bad', 'Экран зала не создан или у него нет выхода — в зале ничего не будет видно.', openEd);
+  else if (!hall.some((x) => outReady(x.src))) note(gm, 'bad', 'Экран зала выводить некуда: монитор не подключён, выход снят или на этом мониторе окно программы.', openEd);
+  else if (!hallOn()) note(gm, 'warn', 'Вывод в зал выключен — включите галочку «Зал» над «Предпросмотром» (F9).');
   for (const z of [...(lib.screens || []), ...(lib.scenes || [])]) {
-    const on = z.id === 'main' ? mainOutOn() : (lib.scenes || []).includes(z) ? !!z.on : !!z.enabled;
+    const on = (lib.scenes || []).includes(z) ? !!z.on : !!z.enabled;
     for (const o of z.outputs || []) {
       if (!o || o.off || o.kind !== 'display' || !on) continue;
       const dd = dispFind(o.display, o.dkey);

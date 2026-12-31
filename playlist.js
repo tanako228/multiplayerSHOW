@@ -71,7 +71,7 @@ const kindOfItem = (item) => ({ deck: 'media', media: 'media' })[item.kind] || i
 // meta — данные для полей шаблона темы (название, CCLI, номер песни)
 // sid — какой это слайд: у одинаковых слайдов (повторы припева) рисунки и анимация свои (tools.js: slideKey)
 const contentOf = (item, slide) => ({ ...Slides.content(slide, styleFor(Slides.themeKind(slide), item, slide),
-  { fmt: item.fmt, fit: settings.fit, sound: settings.videoSound, loop: settings.videoLoop, cut: slide.k === 'video' ? fileCut(slide.path) : null, meta: { title: item.name, ccli: item.song && item.song.ccli, number: item.song && item.song.number, tm: tmMapOf(item) } }), sid: slide.id });
+  { fmt: item.fmt, fit: fitSlide(slide), sound: settings.videoSound, loop: settings.videoLoop, cut: slide.k === 'video' ? fileCut(slide.path) : null, meta: { title: item.name, ccli: item.song && item.song.ccli, number: item.song && item.song.number, tm: tmMapOf(item) } }), sid: slide.id });
 // Таймеры, выведенные в текстовые поля этой презентации (stage.js: t.out) → { id объекта шаблона: id таймера }
 function tmMapOf(item) {
   let m = null;
@@ -96,7 +96,7 @@ function flushLib() {
 
 /* ----- Отмена и повтор (Ctrl+Z, Ctrl+Shift+Z): снимки содержимого при каждом сохранении ----- */
 // Правки за 0,3 с до сохранения — один шаг. Открытый список (view) не входит: отмена не переключает вид.
-const HIST_KEYS = ['items', 'libraries', 'playlists', 'themes', 'themeFor', 'tplFor', 'themesLive', 'macros', 'fileMacros', 'fileCuts', 'plTpls', 'screens', 'scenes', 'scenePresets', 'scenesLive', 'timers', 'verseSplits', 'lowerThirds', 'maps', 'blkIcons'];
+const HIST_KEYS = ['items', 'libraries', 'playlists', 'themes', 'themeFor', 'tplFor', 'themesLive', 'macros', 'fileMacros', 'fileCuts', 'fits', 'plTpls', 'screens', 'scenes', 'scenePresets', 'scenesLive', 'timers', 'verseSplits', 'lowerThirds', 'maps', 'blkIcons'];
 const HIST_MAX = 30;           // шагов назад
 const HIST_CHARS = 80e6;       // и не больше ~80 млн символов на всю историю (большие библиотеки), но не меньше 5 шагов
 let histCur = null;            // снимок того, что сохранено сейчас
@@ -2076,6 +2076,7 @@ function slideMenu(e, key, sid) {
     }] : []),
     ...(SlideFmt.can(slide) ? [{ label: 'Быстрое оформление' + many, icon: 'text', key: Looks.key('quickFmt'), title: 'Размер, шрифт, цвет, контур и тень. Зал не меняется, пока слайд не покажут снова', fn: () => SlideFmt.open({ x: e.clientX, y: e.clientY }) }] : []),
     ...(slide.k === 'live' ? [{ label: 'Предпросмотр', fn: () => srcPopup(slide.src, e) }] : []),
+    ...fitSlidesItem(e, selectedSlides().map((x) => x.slide)),
     '-',
     { label: 'Копировать' + many, key: 'Ctrl+C', fn: () => svcCopy(false) },
     { label: 'Вырезать' + many, key: 'Ctrl+X', fn: () => svcCopy(true) },
@@ -2117,6 +2118,7 @@ function presMenu(e, key, item, isPl) {
     ...(inFeed ? [] : [{ label: 'Открыть в ленте', key: 'Enter', fn: () => openEntry(key) }, '-']),
     ...(blk ? blockMenuItems(e, item) : []),
     ...(liveSl ? [{ label: 'Предпросмотр', fn: () => srcPopup(liveSl.src, e) }, '-'] : []),
+    ...fitSlidesItem(e, (n > 1 ? selectedItems().map((y) => y.item) : [item]).flatMap((y) => y.slides)),
     ...(n > 1 ? [{ label: `Тема для выделенных (${n})…`, fn: () => openThemeForSelected() }, '-'] : []),
     ...songMenuItems(item, selectedItems().map((x) => x.item)),
     { label: 'Вставить слайды в конец', key: 'Ctrl+V', fn: () => svcPaste({ item, after: item.slides.length ? item.slides[item.slides.length - 1].id : null }) },
@@ -2406,7 +2408,7 @@ async function svcAddPaths(paths, fromPool, before) {
   // Из Проводника — как «Добавить…» (песни, презентации и темы тоже); в плейлист — нельзя, из медиапула — можно
   if (!fromPool) { await addAnything(await window.api.addRead(paths, { slideWidth: slideWidth(), groupDecks: true }), true); return; }
   const res = await window.api.describeFiles(paths, { slideWidth: slideWidth(), groupDecks: true });
-  if (fromPool) res.items.forEach((i) => { if (i.type === 'image' || i.type === 'video') i.fit = poolFitValue(); });
+  if (fromPool) res.items.forEach((i) => { if (i.type === 'image' || i.type === 'video') i.fit = fitPool(i.path); });
   else markPoolFit(res.items);
   addFileResult(res, fromPool, before);
 }

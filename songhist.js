@@ -10,8 +10,8 @@ const SongHist = (() => {
   const nice = (s) => s.split('-').reverse().join('.');
   let wait = null; // { id, t }
 
-  // Зал видит: «Основной» или другой экран-программа с выходом; сцена — нет (на ней и репетируют)
-  const inHall = () => !!outputOpen || lib.screens.some((s) => s.id !== 'main' && s.channel !== '2' && s.enabled && (s.outputs || []).length);
+  // Зал видит: экран-программа с выходом; сцена — нет (на ней и репетируют)
+  const inHall = () => lib.screens.some((s) => s.channel !== '2' && s.enabled && (s.outputs || []).length);
   function add(item, d = day()) {
     const all = lib.songHist || (lib.songHist = {});
     const h = all[item.id] || (all[item.id] = { n: item.name, d: [] });

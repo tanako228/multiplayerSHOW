@@ -47,6 +47,7 @@
       "!companion-src/**",
       "!streamdeck-src/**",
       "!touchportal-src/**",
+      "!miracast-src/**",
       "!.claude/**",
       "!*.md",
       "GUIDE-*.md",
@@ -59,7 +60,8 @@
       "companion/**",
       "streamdeck/**",
       "streamdock/**",
-      "touchportal/**"
+      "touchportal/**",
+      "miracast/**"
     ],
     "win": {
       "target": "nsis",

@@ -287,7 +287,7 @@ R('sen.video', {
     return { playing: !!v && !v.paused && !v.ended, ended: !!v && (v.ended || !!v._cutEnd), time: v ? Math.round(Scene.cutOf(v).t * 10) / 10 : 0, dur: v && Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : 0, name: vl ? vl.label || '' : '' };
   },
 });
-R('sen.output', { cat: 'sensor', name: 'Внешний экран включён?', icon: 'output', help: 'Идёт ли вывод на внешний экран.', outs: [{ id: 'on', name: 'Включён', t: 'bool' }], eval: () => ({ on: !!outputOpen }) });
+R('sen.output', { cat: 'sensor', name: 'Внешний экран включён?', icon: 'output', help: 'Идёт ли вывод на внешний экран.', outs: [{ id: 'on', name: 'Включён', t: 'bool' }], eval: () => ({ on: hallOn() }) });
 R('sen.file', {
   cat: 'sensor', name: 'Что на экране', icon: 'screen', help: 'Подпись того, что на верхнем слое, и имя файла (для фото и видео).',
   outs: [{ id: 'label', name: 'Подпись', t: 'str' }, { id: 'file', name: 'Файл', t: 'str' }, { id: 'type', name: 'Вид', t: 'str' }],
@@ -726,7 +726,7 @@ R('act.plAdd', {
 R('act.output', {
   cat: 'action', name: 'Внешний экран', icon: 'output', help: 'Включить или выключить вывод на внешний экран (как F9).',
   params: [{ id: 'mode', name: 'Что', t: 'select', opts: [['on', 'Включить'], ['off', 'Выключить'], ['toggle', 'Переключить']], def: 'on' }], ins: EXEC_IN, outs: EXEC_OUT,
-  run(c, p) { const m = p.mode || 'on'; if (m === 'toggle' || (m === 'on') !== outputOpen) toggleOutput(); return 'out'; },
+  run(c, p) { const m = p.mode || 'on'; if (m === 'toggle' || (m === 'on') !== hallOn()) outGroupSet('hall', !hallOn()); return 'out'; },
   sum: (p) => ({ on: 'включить', off: 'выключить', toggle: 'переключить' })[p.mode || 'on'],
 });
 R('act.command', {

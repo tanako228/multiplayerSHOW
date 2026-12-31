@@ -1,6 +1,6 @@
 /* ---------- Мастер экранов: «Настроить экраны» ----------
-   Картинка мониторов, как они стоят; каждому — роль. «Зал» — то, что видят люди (экран «Основной»; второй монитор зала —
-   его дополнительный выход). «Эфир» — сцена из готовых макетов: музыкантам, ведущему, на трансляцию.
+   Картинка мониторов, как они стоят; каждому — роль. «Зал» — то, что видят люди (первый экран группы «Зал»; его ещё нет —
+   создаётся здесь; второй монитор зала — ещё один выход того же экрана). Другие свои экраны — плитками по именам. «Эфир» — сцена из готовых макетов: музыкантам, ведущему, на трансляцию.
    Меняется только то, что поменяли здесь, и только по «Готово». Вывод сам не включается. */
 const ScreensWizard = (() => {
   let dlg = null;
@@ -13,17 +13,16 @@ const ScreensWizard = (() => {
     ['st-host', 'Ведущему', 'Заметки и таймер'], ['st-timer', 'С таймером', 'Слайды и таймер'],
     ['broadcast', 'Трансляция', 'Камера и текст песни'], ['st-multi', 'Все экраны сразу', 'Оператору'],
   ];
-  const main = () => lib.screens.find((s) => s.id === 'main');
   const hasD = (o, id) => o.kind === 'display' && Number(o.display) === id;
   function read() {
     const m = {};
     for (const d of displays) {
       if (d.here) { m[d.id] = { role: 'here' }; continue; }
       const sc = (lib.scenes || []).find((x) => (x.outputs || []).some((o) => hasD(o, d.id)));
-      const z = lib.screens.find((x) => x.id !== 'main' && (x.outputs || []).some((o) => hasD(o, d.id)));
-      if (Number(displaySel.value) === d.id || (main() && (main().outputs || []).some((o) => hasD(o, d.id)))) m[d.id] = { role: 'hall' };
+      const z = lib.screens.find((x) => (x.outputs || []).some((o) => hasD(o, d.id)));
+      if (z && z === hallScreen()) m[d.id] = { role: 'hall' };
       else if (sc) m[d.id] = { role: 'air', sid: sc.id, name: sc.name };
-      else if (z) m[d.id] = { role: 'own', name: z.name };
+      else if (z) m[d.id] = { role: 'own', sid: z.id, name: z.name };
       else m[d.id] = { role: 'none' };
     }
     return m;
@@ -99,7 +98,7 @@ const ScreensWizard = (() => {
     const g = el('div', 'sw-grid');
     g.append(tile('Зал', 'Слайды, видео и Библия для людей', 'show', r.role === 'hall', set({ role: 'hall' })),
       tile('Не использовать', 'Монитор остаётся свободным', 'close', r.role === 'none', set({ role: 'none' })));
-    if (was[cur].role === 'own') g.append(tile(was[cur].name, 'Как настроено сейчас', 'screens', r.role === 'own', set(was[cur]), true));
+    for (const s of lib.screens) if (s !== hallScreen()) g.append(tile(s.name, 'Ваш экран', 'screens', r.role === 'own' && r.sid === s.id, set({ role: 'own', sid: s.id, name: s.name }), true));
     box.append(g, el('h3', null, 'Эфир: свои сцены'));
     const a = el('div', 'sw-grid');
     for (const sc of lib.scenes || []) a.append(tile(sc.name, 'Уже есть', 'stage', r.role === 'air' && r.sid === sc.id, set({ role: 'air', sid: sc.id, name: sc.name }), true));
@@ -117,13 +116,19 @@ const ScreensWizard = (() => {
     // Снять прежние назначения только у мониторов, которые поменяли
     lib.screens.forEach(without);
     (lib.scenes || []).forEach(without);
-    let hall = Number(displaySel.value) || 0;
-    if (ids.has(hall)) hall = 0;
     for (const d of changed) {
       const r = now[d.id];
       if (r.role === 'hall') {
-        if (!hall) hall = d.id;
-        else { const m = main(); m.outputs = [...(m.outputs || []), out(d)]; }
+        let h = hallScreen();
+        if (!h) { // экрана зала ещё нет — создать, в разрешении этого монитора
+          const max = displayMax(d);
+          h = scNewScreen({ name: I18n.t('Зал'), w: max.W, h: max.H, sound: !lib.screens.some((s) => s.sound) });
+          lib.screens.unshift(h);
+        }
+        h.outputs = [...(h.outputs || []), out(d)];
+      } else if (r.role === 'own') {
+        const s = lib.screens.find((x) => x.id === r.sid);
+        if (s) s.outputs = [...(s.outputs || []), out(d)];
       } else if (r.role === 'air') {
         let sc = r.sid && lib.scenes.find((x) => x.id === r.sid);
         if (!sc) {
@@ -135,10 +140,9 @@ const ScreensWizard = (() => {
         sc.outputs = [...(sc.outputs || []), out(d)];
       }
     }
-    if ((Number(displaySel.value) || 0) !== hall) { displaySel.value = hall ? String(hall) : ''; displaySel.dispatchEvent(new Event('change')); }
     saveLib();
     scSend();
-    if (typeof scOutputChanged === 'function') scOutputChanged();
+    if (scTabOn) scRenderAll(true);
     outGroupsSync();
     dlg.close();
     const air = displays.some((d) => now[d.id] && now[d.id].role === 'air');

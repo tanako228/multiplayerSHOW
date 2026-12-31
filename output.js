@@ -1,9 +1,9 @@
-// Окно вывода — один экран (Screens, compose.js): ?screen=id (без него — «Основной»), &win=1 — обычное окно с рамкой
+// Окно вывода — один экран (Screens, compose.js): ?screen=id (без него — 'main': экран зала под общим именем), &win=1 — обычное окно с рамкой
 const params = new URLSearchParams(location.search);
 const SID = params.get('screen') || 'main';
 if (params.get('win')) document.body.classList.add('win');
 const stage = document.getElementById('stage');
-let size = { w: 0, h: 0 }; // «Основной»: 0 = разрешение монитора
+let size = { w: 0, h: 0 }; // 'main': размер программы (main.js); 0 — по окну
 
 // &alpha=1 — NDI с альфа-каналом (main.js): фон прозрачный
 const ALPHA = !!params.get('alpha');
@@ -19,7 +19,7 @@ function layout() {
     const c = Compose.config;
     const W = size.w || iw;
     const H = size.h || ih;
-    // размер «Основного» знает только это окно — сцены и экраны-программы подстраиваются под него
+    // размер задан этому окну отдельно — сцены и экраны-программы подстраиваются под него
     if (c.main.w !== W || c.main.h !== H) Compose.setConfig({ ...c, main: { w: W, h: H } });
   }
   const { w: W, h: H } = Compose.screenSize(SID);
@@ -43,7 +43,7 @@ layout();
 window.api.onSettings((s) => { size = { w: s.resW | 0, h: s.resH | 0 }; layout(); });
 // Настройки экранов и применённые сцены — из окна оператора (через main.js)
 window.api.onScreenConfig((cfg) => {
-  // Размер «Основного» в этом окне — свой (монитор), его не перетираем
+  // Размер программы в этом окне — свой, его не перетираем
   if (SID === 'main') cfg = { ...cfg, main: Compose.config.main };
   Compose.setConfig(cfg);
   layout();

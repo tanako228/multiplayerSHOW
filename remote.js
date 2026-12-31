@@ -72,7 +72,7 @@ let rmHist = null;
 setInterval(() => {
   if (!lib || !rmList.length) { if (rmSig) { rmSig = ''; rmPush(); } return; }
   if (histCur !== rmHist) { rmHist = histCur; rmSig = ''; } // библиотеку сохранили — что-то поменялось
-  const sig = [ plShown && plShown.key + '|' + plShown.sid + '|' + plShown.view, Object.keys(layerOn).join(','), settings.res, settings.resW, settings.resH, JSON.stringify(airView), inkShapes.length].join('§');
+  const sig = [ plShown && plShown.key + '|' + plShown.sid + '|' + plShown.view, Object.keys(layerOn).join(','), outputSize().W, outputSize().H, JSON.stringify(airView), inkShapes.length].join('§');
   if (sig === rmSig) return;
   rmSig = sig;
   rmPush();

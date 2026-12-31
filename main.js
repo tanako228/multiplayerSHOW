@@ -7,6 +7,7 @@ const dgram = require('dgram');
 const ndi = require('./ndi');
 const cast = require('./cast');
 const team = require('./teamsrv');
+const sysmedia = require('./sysmedia'); // музыка других программ: YouTube, Spotify…
 const sysvol = require('./sysvol'); // громкость Windows (кнопки громкости планшета)
 const tab = require('./tabsrv'); // приложение для планшета: окно программы по сети (tab/, /tab/…)
 const deck = require('./decksrv'); // пульт кнопок для планшета: страница /deck/
@@ -202,8 +203,6 @@ ipcMain.on('ls:backupFor', (e, { id, data } = {}) => {
 
 let control = null;      // окно оператора
 let controlSend0 = () => {}; // событие окну оператора в обход пересылки (createControl)
-let output = null;       // окно вывода на внешний монитор
-let outputDisplayId = null;
 let current = {};        // что сейчас на экране: слой → содержимое сцены (Media Layers)
 let currentLayers = null; // слои: [{ id, hidden, opacity, volume }] снизу вверх
 let currentInk = null;   // рисунок поверх слайда
@@ -212,7 +211,7 @@ let editor = null;       // окно редактора
 let outputSettings = { resW: 0, resH: 0 };
 let screensCfg = null;   // экраны и применённые сцены (из окна оператора, screens.js)
 let screenStage = null;  // текущий и следующий слайд — для элементов сцен
-const screenWins = new Map(); // ключ выхода → { win, screen, kind, ndi? } — окна экранов, кроме «Основного» из Настроек
+const screenWins = new Map(); // ключ выхода → { win, screen, kind, ndi? } — окна экранов и сцен
 
 const webPreferences = {
   preload: path.join(__dirname, 'preload.js'),
@@ -771,75 +770,15 @@ async function describeFiles(paths, opts) {
   return { items, errors };
 }
 
-/* ---------- Окно вывода ---------- */
-
-function sendOutputState() {
-  if (control && !control.isDestroyed()) {
-    control.webContents.send('output:state', { open: !!output, displayId: outputDisplayId });
-  }
-}
+/* ---------- Окна вывода ---------- */
 
 function sendDisplays() {
   if (control && !control.isDestroyed()) control.webContents.send('displays:changed', listDisplays());
 }
 
-function closeOutput() {
-  const win = output;
-  output = null;
-  outputDisplayId = null;
-  if (win && !win.isDestroyed()) win.destroy(); // не close(): зависшая страница вывода не должна остаться на экране
-  sendOutputState();
-  guardSync();
-}
-
 // Мониторы, на которые можно выводить: все, кроме того, где окно программы (решение владельца, не возвращать)
 // и единственный монитор: вывод закрыл бы программу целиком
 const outAllowed = (id) => { const c = ctlDisplay(); return (!c || c.id !== Number(id)) && screen.getAllDisplays().length > 1; };
-
-function openOutput(displayId) {
-  const display = screen.getAllDisplays().find((d) => d.id === displayId);
-  if (!display) return;
-  if (!outAllowed(display.id)) return 'here'; // здесь окно программы
-  if (output && !output.isDestroyed()) output.destroy();
-
-  const b = display.bounds;
-  outputDisplayId = display.id;
-  output = new BrowserWindow({
-    x: b.x, y: b.y, width: b.width, height: b.height,
-    frame: false,
-    show: false,
-    skipTaskbar: true,
-    enableLargerThanScreen: true, // Mac: окно может закрыть строку меню (fullOn)
-    hasShadow: false,
-    minimizable: false, // Win+D не сворачивает показ (guardWin)
-    backgroundColor: '#000000',
-    webPreferences,
-  });
-  const win = output;
-  guardWin(win, display.id);
-  output.setMenuBarVisibility(false);
-  output.loadFile('output.html');
-  // showInactive: окно вывода не забирает клавиатуру у окна программы (включили проектор посреди набора текста)
-  output.once('ready-to-show', () => {
-    if (win.isDestroyed()) return;
-    win.showInactive();
-    fullOn(win);
-    guardSync();
-  });
-  output.webContents.on('did-finish-load', () => {
-    output.webContents.send('output:settings', outputSettings);
-    replayTo(output);
-  });
-  output.on('closed', () => {
-    if (output !== win) return; // старое окно, уже заменённое новым
-    output = null;
-    outputDisplayId = null;
-    sendOutputState();
-    guardSync();
-  });
-  sendOutputState();
-  guardSync();
-}
 
 // Новое окно вывода: всё, что сейчас на экране — без переходов
 // Что сейчас на экране — новому окну вывода (и зрителю удалённого режима, workplace.js): [[канал, данные]]
@@ -886,7 +825,8 @@ function freezeSet(on, by) {
 async function freezeSnap(e, sid, fresh, alpha) {
   if (!frozen) return null;
   const key = String(sid || 'main');
-  const old = frozenImgs.get(key);
+  // 'main' — экран зала под общим именем (зеркала телефонов): своего снимка нет — берётся снимок его окна
+  const old = frozenImgs.get(key) || (key === 'main' && screensCfg ? frozenImgs.get(screensCfg.progId) : undefined);
   if (!fresh) return old ? old.url : null;
   const at = frozen.at;
   let img = null;
@@ -901,11 +841,11 @@ async function freezeSnap(e, sid, fresh, alpha) {
 }
 
 /* ---------- Экраны (Screens): у каждого экрана свои выходы — монитор, окно, NDI ----------
-   Экран «Основной» выводится как раньше (Настройки → Экран вывода, окно output), его дополнительные выходы и все
-   остальные экраны — окна из screenWins. Все окна получают одно и то же (слои, рисунок), а что показать — решает экран. */
+   Заранее созданного «Основного» экрана нет (31.12.2026) — все
+   экраны и сцены открывают окна из screenWins. Все окна получают одно и то же (слои, рисунок), а что показать — решает экран. */
 
 const floatWins = new Map(); // id экрана или 'scene:id' → плавающее окно (правая кнопка по «Предпросмотру» → «Открыть в отдельном окне»)
-const outWins = () => [output, ...[...screenWins.values()].map((x) => x.win), ...floatWins.values(), rmMirror, ...[...opMirrors.values()].map((m) => m.win)].filter((w) => w && !w.isDestroyed());
+const outWins = () => [...[...screenWins.values()].map((x) => x.win), ...floatWins.values(), rmMirror, ...[...opMirrors.values()].map((m) => m.win)].filter((w) => w && !w.isDestroyed());
 
 // Плавающее окно: экран или сцена в обычном окне поверх остальных, без звука; повторный вызов — показать уже открытое
 function openFloatWin({ id, name }) {
@@ -1082,7 +1022,6 @@ function saverDisplay() {
   if (!control || control.isDestroyed() || control.isMinimized()) return null;
   const d = screen.getDisplayMatching(control.getBounds());
   if (!d) return null;
-  if (output && !output.isDestroyed() && outputDisplayId === d.id) return null;
   for (const x of screenWins.values()) if (x.kind === 'display' && x.display === d.id && !x.win.isDestroyed()) return null;
   return d;
 }
@@ -1201,7 +1140,6 @@ function guardApi() {
 // Окна вывода на мониторах: [{ win, display }]
 function guardWins() {
   const list = [];
-  if (output && !output.isDestroyed()) list.push({ win: output, display: outputDisplayId });
   for (const x of screenWins.values()) if (x.kind === 'display' && x.win && !x.win.isDestroyed()) list.push({ win: x.win, display: x.display });
   return list;
 }
@@ -1283,8 +1221,7 @@ function guardDrop(wins) {
   let ch = false;
   for (const [key, x] of screenWins) if (wins.includes(x.win)) { screenWins.delete(key); closeScreenWin(x); ch = true; }
   if (ch) sendScreensState();
-  if (wins.includes(output)) closeOutput(); // сам позовёт guardSync
-  else guardSync();
+  guardSync();
 }
 
 // Снять рамку и частую проверку
@@ -1418,7 +1355,6 @@ function createControl() {
     if (!control || control.isDestroyed()) return;
     const c = ctlDisplay();
     ctlAt = c ? c.id : null;
-    if (output && !output.isDestroyed() && !outAllowed(outputDisplayId)) closeOutput();
     syncScreens();
     sendDisplays();
   };
@@ -1605,7 +1541,6 @@ app.whenReady().then(() => {
   const displaysCheck = () => {
     // Если выбранный монитор отключили (или остался только монитор программы) — закрываем вывод.
     // Сначала закрыть, потом сообщить список: иначе окно программы перенесло бы открытый вывод на другой монитор
-    if (output && (!screen.getAllDisplays().some((d) => d.id === outputDisplayId) || !outAllowed(outputDisplayId))) closeOutput();
     syncScreens(); // выходы экранов: монитор отключили — окно закрывается, подключили снова — открывается
     sendDisplays();
   };
@@ -1639,8 +1574,6 @@ app.whenReady().then(() => {
 
   ipcMain.handle('media:describe', (_e, paths, opts) => describeFiles(paths, opts));
 
-  ipcMain.handle('output:open', (_e, displayId) => openOutput(displayId));
-  ipcMain.handle('output:close', () => closeOutput());
 
   // Заставка от выгорания OLED (Настройки → Показ): только на мониторе окна оператора
   ipcMain.handle('saver:set', (_e, cfg) => saverSet(cfg));
@@ -1652,7 +1585,6 @@ app.whenReady().then(() => {
 
   ipcMain.handle('output:settings', (_e, st) => {
     outputSettings = { resW: Number(st.resW) || 0, resH: Number(st.resH) || 0 };
-    if (output && !output.isDestroyed()) output.webContents.send('output:settings', outputSettings);
     wp.watchEvent('output:settings', outputSettings);
   });
 
@@ -1682,10 +1614,11 @@ app.whenReady().then(() => {
   /* Видео в новом окне или в только что включённом экране (сцена, «Сцена» по макросу) догоняет то же видео,
      что уже идёт в других окнах (scene.js: catchUp/videoAt) — экраны идут вместе, а не с начала. Сначала окна вывода, потом окно оператора */
   ipcMain.handle('video:clock', async (e, src, mode) => {
-    // 'follow' — постоянная подстройка (scene.js: followTick): образец только зал (output), список адресов → { map }
+    // 'follow' — постоянная подстройка (scene.js: followTick): образец только зал, список адресов → { map }
     // Образец — окно зала, а если его нет (один монитор) — «Предпросмотр» окна оператора (оттуда звук и проигрыватель)
     if (mode === 'follow') {
-      const m = output && !output.isDestroyed() ? output : control && !control.isDestroyed() ? control : null;
+      const hall = [...screenWins.values()].find((x) => x.kind !== 'ndi' && !x.win.isDestroyed() && ((screensCfg && screensCfg.screens) || []).some((s) => s.id === x.screen && s.mode === 'program' && s.sound && s.channel !== '2'));
+      const m = hall ? hall.win : control && !control.isDestroyed() ? control : null;
       if (!m) return { none: true };
       if (e.sender === m.webContents) return { self: true };
       const code = `(typeof Scene !== 'undefined' && Scene.videoTimes) ? Scene.videoTimes(${JSON.stringify((Array.isArray(src) ? src : []).map(String))}) : null`;
@@ -1865,6 +1798,12 @@ app.whenReady().then(() => {
   // Громкость Windows (кнопки громкости планшета «MP Планшет»): sysvol.js — фоновый PowerShell с Core Audio
   ipcMain.handle('sys:volume', (_e, op, n) => (op === 'step' ? sysvol.step(n) : op === 'set' ? sysvol.set(n) : op === 'mute' ? sysvol.mute() : sysvol.get()));
   app.on('will-quit', sysvol.stop);
+  // Музыка других программ (sysplayer.js). Следить или нет, решает окно этого компьютера; второй компьютер и планшет
+  // (wp.fromPeer) только спрашивают, что играет, — выключить слежение здесь они не могут
+  const sysMediaSend = (x) => { if (control && !control.isDestroyed()) control.webContents.send('sysmedia', x); };
+  ipcMain.handle('sysmedia:watch', (_e, on) => (wp.fromPeer() ? sysmedia.again() : sysmedia.watch(!!on, APP_ID, sysMediaSend)));
+  ipcMain.handle('sysmedia:cmd', (_e, x) => sysmedia.cmd(x));
+  app.on('will-quit', sysmedia.stop);
   // Производительность: железо, какая видеокарта рисует, память и процессор по частям программы; режим
   ipcMain.handle('perf:info', () => perf.info(app, BrowserWindow));
   perf.watch(app); // графики нагрузки за последние 10 минут
@@ -2027,7 +1966,7 @@ app.whenReady().then(() => {
     { id: 'library', lib: ['items', 'libraries', 'playlists', 'view', 'lastPl', 'version', 'partTypes', 'songHist', 'plTpls'] },
     { id: 'files' },
     { id: 'themes', lib: ['themes', 'themesLive', 'themeFor', 'tplFor', 'extThemes'] },
-    { id: 'macros', lib: ['macros', 'fileMacros', 'fileCuts'] },
+    { id: 'macros', lib: ['macros', 'fileMacros', 'fileCuts', 'fits'] },
     { id: 'screens', lib: ['screens', 'scenes', 'scenePresets', 'scenesLive', 'timers', 'scBlocks', 'stMics', 'stEnd'], ls: ['cp.sceneEditor'] },
     { id: 'monitors', lib: ['pcOut'], set: PC_SET }, // выходы экранов и монитор зала — свои у каждого компьютера (sync/pcpart.js)
     { id: 'bibles' },
@@ -2828,7 +2767,8 @@ app.whenReady().then(() => {
     try {
       const own = new Set(BrowserWindow.getAllWindows().map((w) => w.getMediaSourceId()));
       const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } });
-      return list.filter((s) => !own.has(s.id)).map((s) => ({
+      // окно приёмника AirPlay спрятано за краем мониторов — оно уже есть строкой «AirPlay»
+      return list.filter((s) => !own.has(s.id) && !cast.isReceiver(s.id)).map((s) => ({
         id: s.id, name: s.name, kind: s.id.startsWith('screen:') ? 'screen' : 'window', thumb: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL(),
       }));
     } catch { return []; }
@@ -3923,7 +3863,7 @@ function rmThumb(s) {
   return job.catch(() => null);
 }
 
-// «Сейчас на экране»: зеркало вывода «Основного» экрана; закрывается само, когда телефоны не смотрят
+// «Сейчас на экране»: зеркало экрана зала; закрывается само, когда телефоны не смотрят
 // big — для пульта оператора (960 px, 8 кадров/с: планшет сам берёт ширину под свой экран и сеть); пульт презентации — 480 px, 4 кадра/с
 let rmMirrorW = 0;
 function rmMirrorOpen(big) {
@@ -4032,7 +3972,7 @@ async function opPoolThumb(id) {
   } catch { return null; }
 }
 
-/* «Что на экране» для пульта: у каждого экрана (Основной, другой экран, сцена 'scene:id') своё скрытое зеркало вывода.
+/* «Что на экране» для пульта: у каждого экрана ('main' — экран зала, другой экран, сцена 'scene:id') своё скрытое зеркало вывода.
    Планшет выбирает экран сам. Картинка идёт двумя путями:
    — видео (WebRTC, opcast.js в окне оператора): кадр сменился — JPEG окну оператора, там холст → видеопоток VP8/H.264
      с ограничением битрейта (мало трафика, плавно);

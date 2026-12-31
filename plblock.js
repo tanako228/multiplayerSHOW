@@ -255,7 +255,7 @@ function blockDrop(e, what, x, view) {
 // Файлы из медиапула, брошенные в блок (poolDrop в tools.js): фото, видео, музыка, PowerPoint — слайдами в блок
 async function blockFillFiles(item, paths) {
   const res = await window.api.describeFiles(paths, { slideWidth: slideWidth(), groupDecks: true });
-  res.items.forEach((i) => { if (i.type === 'image' || i.type === 'video') i.fit = poolFitValue(); });
+  res.items.forEach((i) => { if (i.type === 'image' || i.type === 'video') i.fit = fitPool(i.path); });
   const its = res.items.map(fromFileItem);
   const ok = blockFill(item, its.map((it) => ({ name: it.name, slides: it.slides, from: its.length === 1 ? it : null })));
   showNotice(res.errors && res.errors.length ? 'Не удалось добавить: ' + res.errors.join('; ') : '', !!(res.errors && res.errors.length));

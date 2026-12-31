@@ -295,7 +295,8 @@ const Scene = (() => {
     m.className = 'media';
     m.src = c.url;
     // contain — вписать, cover — заполнить с обрезкой, fill — растянуть, none — реальный размер
-    m.style.objectFit = ['cover', 'fill', 'none'].includes(c.fit) ? c.fit : 'contain';
+    layer._refit = (f) => { m.style.objectFit = fitCss(f); };
+    layer._refit(c.fit);
     if (st.blur > 0) m.style.filter = `blur(${(st.blur / 10.8).toFixed(3)}cqh)`;
     if (c.type === 'video') {
       m.autoplay = true;
@@ -376,9 +377,11 @@ const Scene = (() => {
   function castStream(src) {
     return api.castWindow(src.id).then((id) => {
       if (!id) throw new Error('телефон не подключён');
-      return navigator.mediaDevices.getUserMedia(LIVE.screen({ id }));
-    });
+      return Promise.all([navigator.mediaDevices.getUserMedia(LIVE.screen({ id })), castCrop(src)]);
+    }).then(([st, crop]) => { st._crop = crop; return st; });
   }
+  // Рамка окна приёмника (Miracast) внутри захваченной картинки
+  const castCrop = (src) => (src.id === 'miracast' && api && api.castCrop ? api.castCrop(src.id).catch(() => null) : Promise.resolve(null));
 
   /* Экран или окно компьютера: сначала спросить main.js, есть ли он сейчас. Захват по несуществующему id роняет весь Electron
      (Chromium 130, FATAL) — монитор отключили, окно закрыли, плейлист с другого компьютера. Нет — отказ (надпись в buildLive);
@@ -429,6 +432,79 @@ const Scene = (() => {
     for (const e of streams.values()) for (const u of [...e.users]) if (!u.isConnected && Date.now() - (u._born || 0) > 5000) liveRelease(u);
   }, 5000);
 
+  const fitCss = (f) => (['cover', 'fill', 'none'].includes(f) ? f : 'contain');
+
+  /* Чёрные поля, впечатанные в саму картинку трансляции (экран MacBook 16:10, телефон стоя): «Заполнить» и «Растянуть»
+     иначе растянули бы и их. Поле — чёрные полосы одинаковой ширины с двух сторон, а сразу за ними настоящий край
+     картинки (светится больше половины его длины) — чёрный слайд с текстом посередине полем не считается.
+     → { x, y } — доли ширины и высоты с каждой стороны; null — по этому кадру не понять */
+  function barsOf(d, w, h) {
+    const lit = (x, y) => { const i = (y * w + x) * 4; return d[i] > 14 || d[i + 1] > 14 || d[i + 2] > 14; };
+    const side = (n, m, at) => { // n — вдоль чего ищем полосу, m — её длина
+      const cnt = (i) => { let k = 0; for (let j = 0; j < m; j++) if (at(i, j)) k++; return k; };
+      let a = 0, b = 0;
+      while (a < n / 2 && !cnt(a)) a++;
+      while (b < n / 2 && !cnt(n - 1 - b)) b++;
+      return { a, b, edge: a + b < n ? Math.min(cnt(Math.min(a + 1, n - 1)), cnt(Math.max(n - 2 - b, 0))) / m : 0 };
+    };
+    const X = side(w, h, (i, j) => lit(i, j));
+    const Y = side(h, w, (i, j) => lit(j, i));
+    if (X.a >= w / 2 || Y.a >= h / 2) return null; // всё чёрное
+    if (X.a < 2 && X.b < 2 && Y.a < 2 && Y.b < 2) return { x: 0, y: 0 };
+    const ok = (s) => Math.abs(s.a - s.b) <= 2 && s.edge >= 0.5;
+    if (X.a >= 2 && Y.a < 2 && ok(X)) return { x: (Math.max(X.a, X.b) + 1) / w, y: 0 };
+    if (Y.a >= 2 && X.a < 2 && ok(Y)) return { x: 0, y: (Math.max(Y.a, Y.b) + 1) / h };
+    return X.a < 2 || X.b < 2 || Y.a < 2 || Y.b < 2 ? { x: 0, y: 0 } : null;
+  }
+  // Раз в секунду смотрим кадр; найденное хранит поток — общее для всех слоёв этого окна
+  function trimBars(layer, v, bars, src) {
+    clearInterval(layer._trim);
+    layer._trim = 0;
+    const tok = layer._trimTok = {}; // размер сменили — прежние обработчики молчат
+    const css = () => {
+      if (layer._trimTok !== tok) return;
+      const st = v.srcObject || {};
+      const c = st._crop || { l: 0, t: 0, r: 0, b: 0 };
+      const b = (bars && st._bars) || { x: 0, y: 0 };
+      const w = 1 - c.l - c.r, h = 1 - c.t - c.b; // поля ищем внутри картинки, уже без рамки
+      const box = [c.t + b.y * h, c.r + b.x * w, c.b + b.y * h, c.l + b.x * w];
+      const s = box.some((x) => x > 0.0002) ? `inset(${box.map((x) => (x * 100).toFixed(2) + '%').join(' ')})` : '';
+      if (layer._box !== s) { layer._box = s; v.style.objectViewBox = s; }
+    };
+    v.addEventListener('loadedmetadata', css);
+    css();
+    if (!bars && src.id !== 'miracast') return;
+    const W = 480, H = 270;
+    const g = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
+    const look = () => {
+      if (layer._trimTok !== tok) return;
+      if (!layer.isConnected) { if (Date.now() - layer._born > 5000) { clearInterval(layer._trim); layer._trim = 0; } return; }
+      const st = v.srcObject;
+      if (!st || !v.videoWidth) return;
+      // Окно приёмника переставили или Windows сменила масштаб — рамка другая
+      if (src.id === 'miracast' && Date.now() - (st._cropT || 0) > 2000) { st._cropT = Date.now(); castCrop(src).then((c) => { if (c) st._crop = c; }); }
+      if (bars && (!st._barsT || Date.now() - st._barsT > 900)) { // несколько слоёв с одним потоком — один замер
+        st._barsT = Date.now();
+        const c = st._crop || { l: 0, t: 0, r: 0, b: 0 };
+        const vw = v.videoWidth, vh = v.videoHeight;
+        g.drawImage(v, vw * c.l, vh * c.t, vw * (1 - c.l - c.r), vh * (1 - c.t - c.b), 0, 0, W, H);
+        const b = barsOf(g.getImageData(0, 0, W, H).data, W, H);
+        if (b) {
+          const was = st._bars;
+          // Поля уменьшились или это первый замер — сразу; появились новые (телефон повернули) — после трёх одинаковых подряд
+          const same = st._barsNew && Math.abs(st._barsNew.x - b.x) < 0.006 && Math.abs(st._barsNew.y - b.y) < 0.006;
+          st._barsN = same ? st._barsN + 1 : 1;
+          st._barsNew = b;
+          const moved = !was || Math.abs(was.x - b.x) > 0.006 || Math.abs(was.y - b.y) > 0.006;
+          if (moved && (!was || (b.x <= was.x && b.y <= was.y) || st._barsN >= 3)) st._bars = b;
+        }
+      }
+      css();
+    };
+    layer._trim = setInterval(look, 500);
+    v.addEventListener('loadeddata', look, { once: true });
+  }
+
   function buildLive(c) {
     const layer = make('div', 'layer live');
     const src = c.src || {};
@@ -438,7 +514,8 @@ const Scene = (() => {
     v.autoplay = true;
     v.playsInline = true;
     v.muted = !c.sound;
-    v.style.objectFit = ['cover', 'fill', 'none'].includes(c.fit) ? c.fit : 'contain';
+    layer._refit = (f) => { v.style.objectFit = fitCss(f); if (src.type === 'cast') trimBars(layer, v, f === 'cover' || f === 'fill', src); };
+    layer._refit(c.fit);
     layer.append(v);
     layer._born = Date.now();
     layer.dataset.src = src.type; // экран/окно без сигнала — повтор по таймеру (ниже, после buildLive)
@@ -1909,6 +1986,18 @@ const Scene = (() => {
   // Облегчённая сцена (stage._lite): её не видно (запасной «Предпросмотр» оператора под экраном «Основной») —
   // текст не подгоняется, беззвучные видео шаблонов и видеофоны не грузятся. Видеофайл слайда и звук — как обычно
   let liteBuild = false;
+  // То же фото, видео или источник, изменился только размер — меняем на месте: видео не начинается сначала (mediafit.js)
+  const fitSig = (c) => { const { fit, ...x } = c; return JSON.stringify(x); };
+  function refitSame(box, content) {
+    if (!['image', 'video', 'live'].includes(content.type)) return false;
+    const cur = layers(box).filter((n) => !n.classList.contains('gone') && !n.classList.contains('leaving') && !n.classList.contains('ghost')).pop();
+    if (!cur || !cur._refit || cur._fitOf !== fitSig(content)) return false;
+    if (cur._fit === fitCss(content.fit)) return false; // ничего не изменилось — обычный показ (видео сначала)
+    cur._refit(content.fit);
+    cur._fit = fitCss(content.fit);
+    return true;
+  }
+
   function show(stage, content, tr, layerId) {
     tr = tr || { type: 'none', ms: 0 };
     const box = layerId ? slotOf(stage, layerId) : stage;
@@ -1917,9 +2006,11 @@ const Scene = (() => {
       const cur = layers(box).filter((n) => !n.classList.contains('gone') && !n.classList.contains('leaving')).pop();
       if (cur && MapView.update(cur, content)) return;
     }
+    if (tr.type === 'none' && refitSame(box, content)) return;
     liteBuild = !!stage._lite;
     let layer;
     try { layer = build(content); } finally { liteBuild = false; }
+    if (layer._refit) { layer._fitOf = fitSig(content); layer._fit = fitCss(content.fit); }
     if (stage._lite) layer._lite = true;
     // В слое чёрный фон темы — прозрачный: под текстом видны медиа и источники (пустой экран и так чёрный)
     if (layerId && layer.style.backgroundColor === 'rgb(0, 0, 0)') layer.style.background = 'transparent';
@@ -2228,5 +2319,5 @@ const Scene = (() => {
     for (const el of stage.querySelectorAll(':scope > .slot, :scope > .layer, :scope > svg.ink')) viewOn(stage, el, Math.max(0, Number(ms) || 0));
   }
 
-  return { buildsLeft, playIn, inkTime, richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, cutOf, setCut, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, bibleRoles, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
+  return { buildsLeft, playIn, inkTime, richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, cutOf, setCut, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, barsOf, setLayers, applyVolume, layerPlay, pickTpl, bibleRoles, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
 })();

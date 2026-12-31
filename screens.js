@@ -2,8 +2,10 @@
    Модель (library.json):
    lib.screens — [{ id, name, w, h, hz, enabled, outputs: [{ kind: 'display'|'window'|'ndi', display?, name?, off? }],
      mode: 'program', layers (null — все слои), fit, ink, sound, trans, fx, rotate, flipX, flipY, alpha }].
-     Экран 'main' — «Основной»: его монитор и разрешение — в Настройках (как было); здесь — что он показывает и доп. выходы.
-     enabled у экрана включает его выходы (у «Основного» — только дополнительные, главный — галочкой вывода).
+     Заранее созданных экранов нет (решение владельца, 31.12.2026: «Основной» убран) — все создаёт оператор.
+     'main' — не экран, а имя «экрана зала» (renderer.js: progScreen, hallScreen): scConfig подставляет его вид и размер;
+     им пользуются «Предпросмотр», зеркала телефонов и блоки макетов с ref 'main'. Старый «Основной» переносит scNoMain.
+     enabled у экрана включает его выходы.
      alpha — «Прозрачный фон»: без фона темы и шаблонов (видно только текст и элементы; в сцене — просвечивает, NDI — альфа).
    lib.scenes — [{ id, name, w, h, bg, hz, alpha, outputs, outSound, on, layout, follow }] — СЦЕНА = ВЫХОД + применённый макет.
      bg — цвет или 'transparent'; layout — id макета; для main.js сцена — экран 'scene:id' с mode 'scene' (scSceneScreen).
@@ -24,7 +26,7 @@
        он становится макетом с тем же id, что у сцены (старые ссылки slide.stage и макросов остаются верными). */
 
 const SC_FORMATS = [['16:9', 1920, 1080], ['9:16', 1080, 1920], ['1:1', 1080, 1080], ['4:3', 1440, 1080], ['21:9', 2560, 1080]];
-// Разрешения 16:9 — для «Основного» и сцен (больше, чем умеет монитор выхода, не предлагаются)
+// Разрешения 16:9 — для экранов и сцен (больше, чем умеет монитор выхода, не предлагаются)
 const SC_RES = [['HD', 1280, 720], ['Full HD', 1920, 1080], ['2K', 2560, 1440], ['4K', 3840, 2160], ['5K', 5120, 2880], ['8K', 7680, 4320]];
 const SC_ITEMS = {
   screen: { name: 'Экран / сцена', icon: 'screens', tip: 'Картинка другого экрана или другой сцены — как они идут сейчас' },
@@ -78,7 +80,7 @@ const SC_TRANS = Scene.TRANS; // все переходы — список в sce
 // Виды презентаций для блока «Очередь» (stage.js stKindOf)
 const SC_QKINDS = [['song', 'Песни'], ['bible', 'Библия'], ['custom', 'Слайды'], ['deck', 'Презентации'], ['media', 'Фото и видео'], ['audio', 'Музыка']];
 
-let scSel = { kind: 'screen', id: 'main' }; // что открыто: экран ('screen'), сцена ('scene') или макет ('layout')
+let scSel = { kind: 'screen', id: '' }; // что открыто: экран ('screen'), сцена ('scene') или макет ('layout')
 let scIt = null;      // id выделенного элемента макета
 let scLive = {};      // применённые макеты: id → копия (на выходы идёт она) — это lib.scenesLive (scLiveBind)
 // Применённые копии лежат в библиотеке (как lib.themesLive у тем): в удалённом режиме оба окна (компьютер A и
@@ -97,6 +99,8 @@ let scK = 1;          // масштаб холста
 const scSecOpen = {}; // какие разделы свойств раскрыты
 
 const scClone = (x) => JSON.parse(JSON.stringify(x));
+// Что открыть, когда выбранного больше нет: экран зала, иначе первая сцена, иначе ничего (id '')
+const scDefSel = () => { const s = progScreen(); return s ? { kind: 'screen', id: s.id } : lib.scenes && lib.scenes[0] ? { kind: 'scene', id: lib.scenes[0].id } : { kind: 'screen', id: '' }; };
 const scScreen = (id) => (lib && lib.screens ? lib.screens.find((s) => s.id === id) : null) || null;
 const scScene = (id) => (lib && lib.scenes ? lib.scenes.find((s) => s.id === id) : null) || null;
 // Макеты — «Пресеты сцен» (lib.scenePresets)
@@ -145,7 +149,6 @@ function scMigrate() {
     const stage = s.kind === 'stage';
     if (s.mode !== 'scene' && !stage) { if (s.mode === 'blank') { s.mode = 'program'; ch = true; } delete s.kind; continue; }
     ch = true;
-    if (s.id === 'main') { Object.assign(s, { mode: 'program' }); delete s.kind; continue; }
     let sc = s.mode === 'scene' ? scScene(s.scene) : null;
     if (!sc && stage && (s.outputs || []).length) {
       const l = scLayoutFrom(scTemplate('st-empty'), { w: s.w || 1920, h: s.h || 1080 });
@@ -177,7 +180,7 @@ function scMigrate() {
   }
   // У старых пресетов «следить за слайдами» было в макете — теперь это свойство сцены
   for (const p of scPresets()) if ('follow' in p) { delete p.follow; ch = true; }
-  // Блок «Программа» раньше всегда вписывался «целиком» в разрешении монитора «Основного» — при мониторе 16:10 в сцене 16:9
+  // Блок «Программа» раньше всегда вписывался «целиком» в разрешении монитора зала — при мониторе 16:10 в сцене 16:9
   // по бокам были поля. Один раз (fitV) ставим ему «Своё разрешение» — без полей; дальше выбор оператора не трогаем
   for (const p of scPresets()) {
     if (p.fitV) continue;
@@ -188,18 +191,56 @@ function scMigrate() {
   if (ch) { saveLib(); flashStatus(moved ? `Сцены — по новой схеме: макеты (${moved}) перенесены в «Пресеты сцен», сцена — выход и выбранный макет` : 'Экраны и сцены — по новой схеме: экраны показывают программу, у сцен свои выходы'); }
 }
 
+/* «Основного» экрана больше нет. Кто им пользовался (назначен монитор, есть выходы или свой вид), получает обычный
+   экран «Зал» с тем же монитором, размером, темой. id всегда 'hall': домашний и церковный компьютер с одним профилем
+   в облаке переносят одно и то же, и экран не раздваивается; монитор каждый берёт из своих настроек (settings.outDisplay).
+   Монитор уже занят другим экраном или сценой, или монитора нет, а свой экран есть — «Основной» был не нужен, просто убирается */
+function scNoMain() {
+  const m = lib.screens.find((s) => s.id === 'main');
+  const id = Number(settings.outDisplay) || 0;
+  const key = settings.outDisplayKey || '';
+  const client = window.wpIsClient && window.wpIsClient(); // библиотека чужая, настройки свои — не смешивать
+  const mon = (id || key) && !client;
+  if (!m && !mon) return;
+  lib.screens = lib.screens.filter((s) => s.id !== 'main');
+  const outs = (m && m.outputs) || [];
+  const busy = [...lib.screens, ...lib.scenes].some((z) => (z.outputs || []).some((o) => o.kind === 'display' && ((id && Number(o.display) === id) || (key && o.dkey === key))));
+  const own = !!m && !lib.screens.length && !!(m.theme || m.songLang || m.alpha || m.rotate || m.flipX || m.flipY || Array.isArray(m.layers) || (m.trans && m.trans.type) || Object.keys(m.fx || {}).length);
+  const add = mon && !busy ? [{ kind: 'display', display: id || undefined, dkey: key || undefined }] : [];
+  if (add.length || outs.length || own) {
+    let h = lib.screens.find((s) => s.id === 'hall');
+    if (!h) {
+      const d = displays.find((x) => x.id === id);
+      const k = key.match(/\|(\d+)x(\d+)/);
+      const max = d ? displayMax(d) : k ? { W: +k[1], H: +k[2] } : null;
+      const r = settings.res === 'custom' ? [settings.resW, settings.resH] : String(settings.res).includes('x') ? settings.res.split('x').map(Number) : max ? [max.W, max.H] : [1920, 1080];
+      const { enabled: _e, outputs: _o, ...look } = m || {};
+      h = scNewScreen({ ...look, id: 'hall', name: m && m.name && m.name !== 'Основной' ? m.name : 'Зал', w: max ? Math.min(r[0], max.W) : r[0], h: max ? Math.min(r[1], max.H) : r[1],
+        fit: 'native', sound: true, outFit: settings.res === 'auto' ? 'fit' : settings.outFit || 'fit' });
+      lib.screens.unshift(h);
+    }
+    h.outputs = [...(h.outputs || []), ...add, ...outs];
+  }
+  if (!client) {
+    Object.assign(settings, { outDisplay: 0, outDisplayKey: '', res: 'auto' });
+    if (settings.prevScreen === 'main') settings.prevScreen = '';
+    saveSettings();
+    saveLib();
+  }
+}
+
 function scInit() {
   if (!Array.isArray(lib.screens)) lib.screens = [];
-  if (!lib.screens.some((s) => s.id === 'main')) lib.screens.unshift(scNewScreen({ id: 'main', name: 'Основной', outputs: [] }));
   if (!Array.isArray(lib.scenes)) lib.scenes = [];
+  scNoMain();
   scMigrate();
   for (const l of scPresets()) if (!Array.isArray(l.items)) l.items = [];
   // При запуске выходы экранов и сцен закрыты — оператор включает их сам;
-  // «Включать вывод при запуске» (settings.outAutoOn) — остаются как были, когда программу закрыли
+  // «Включать вывод при запуске» (settings.outAutoOn) — экраны зала включаются, остальное — как было, когда программу закрыли
   if (!settings.outAutoOn) {
     for (const s of lib.screens) s.enabled = false;
     for (const sc of lib.scenes) sc.on = false;
-  }
+  } else if (!(window.wpIsClient && window.wpIsClient())) for (const s of lib.screens) if (outGroupOf(s, false) === 'hall' && (s.outputs || []).length) s.enabled = true;
   scLiveBind();
   // Применённые копии — из библиотеки; у макета без копии (первый запуск с этой версией) — сам макет
   const ids = new Set(scPresets().map((l) => l.id));
@@ -210,8 +251,8 @@ function scInit() {
   if (window.api.screensState) window.api.screensState().then((st) => { scOpenOuts = st || []; scRenderLists(); }, () => {});
   if (typeof stInit === 'function') stInit(); // сценический экран: таймеры, сообщения (stage.js)
 }
-function scOutputChanged() { if (scTabOn) { scRenderLists(); scRenderBar(); if (scSel.id === 'main' && !scIt) scRenderInsp(); } }
-if (window.api.onScreensState) window.api.onScreensState((st) => { scOpenOuts = st || []; if (typeof prevAudio === 'function') prevAudio();if (scTabOn) { scRenderLists(); if (scSel.kind === 'screen') scRenderBar(); } });
+function scOutputChanged() { if (scTabOn) { scRenderLists(); scRenderBar(); if (scSel.kind !== 'layout' && !scIt) scRenderInsp(); } }
+if (window.api.onScreensState) window.api.onScreensState((st) => { scOpenOuts = st || []; if (typeof prevAudio === 'function') prevAudio();if (scTabOn) { scRenderLists(); if (scSel.kind !== 'layout') { scRenderBar(); if (!$('scInsp').contains(document.activeElement) || document.activeElement.tagName === 'BUTTON') scRenderInsp(); } } }); // точка «открыт» у выхода
 
 /* ----- Отправка настроек: окнам выходов (main.js) и превью здесь ----- */
 
@@ -237,10 +278,14 @@ function scConfig() {
   const main = scMainSize();
   const scenes = {}; // макеты для compose.js: применённые копии
   for (const l of scPresets()) scenes[l.id] = scLive[l.id] || l;
-  const screens = scClone(lib.screens).map((s) => ({ ...s, mode: 'program', look: scLook(s), ...(s.id === 'main' ? { w: main.w, h: main.h, outFit: settings.res === 'auto' ? 'fit' : settings.outFit || 'fit' } : {}) }));
+  const screens = scClone(lib.screens).map((s) => ({ ...s, mode: 'program', look: scLook(s) }));
+  // 'main' — экран зала под общим именем: тот же вид, без выходов, поворота и звука
+  const ps = progScreen();
+  const p = ps && screens.find((s) => s.id === ps.id);
+  if (p) screens.push({ ...p, id: 'main', outputs: [], enabled: false, sound: false, rotate: 0, flipX: false, flipY: false });
   for (const sc of lib.scenes) screens.push(scSceneScreen(sc, main));
   const prog2 = typeof Show2 !== 'undefined' ? Show2.out() : null; // второй показ (show2.js)
-  return { screens, scenes: scClone(scenes), main, ...(prog2 ? { prog2 } : {}) };
+  return { screens, scenes: scClone(scenes), main, progId: ps ? ps.id : '', ...(prog2 ? { prog2 } : {}) };
 }
 // Свойства сцены (выход, размер, фон, макет) поменялись — сразу на выходы, без «Применить»
 function scSceneOutSet(sc, rerenderInsp) {
@@ -266,9 +311,10 @@ function scSetLayout(sceneId, layoutId, quiet) {
 }
 function scSend() {
   if (!lib || !lib.screens) return;
+  outSizeSync(); // размер программы — по экрану зала (renderer.js)
   const cfg = scConfig();
   Compose.setConfig(cfg); // превью — сразу
-  if (scTabOn && scH && scH.kind === 'scene' && scCurScene()) Compose.updateScene(scH.h, scCurScene()); // макет в редакторе (размер «Основного» мог смениться)
+  if (scTabOn && scH && scH.kind === 'scene' && scCurScene()) Compose.updateScene(scH.h, scCurScene()); // макет в редакторе (размер экрана зала мог смениться)
   clearTimeout(scSendT);
   scSendT = setTimeout(() => window.api.screensConfig && window.api.screensConfig(scConfig()), 40);
   if (typeof prevScreenSync === 'function') prevScreenSync(); // экран в «Предпросмотре» (renderer.js)
@@ -282,21 +328,19 @@ function scStage() { clearTimeout(scStageT); scStageT = setTimeout(() => { if (l
 
 function scAfterUndo() {
   scLiveBind();
-  if (!Array.isArray(lib.screens) || !lib.screens.some((s) => s.id === 'main')) scInitKeepLive();
+  if (!Array.isArray(lib.screens)) lib.screens = [];
   if (!Array.isArray(lib.scenes)) lib.scenes = [];
-  if (scSel.kind === 'screen' && !scScreen(scSel.id)) scSel = { kind: 'screen', id: 'main' };
-  if (scSel.kind === 'scene' && !scScene(scSel.id)) scSel = { kind: 'screen', id: 'main' };
-  if (scSel.kind === 'layout' && !scLay(scSel.id)) scSel = { kind: 'screen', id: 'main' };
+  // «Основной» пришёл из прежней версии (облако, другой компьютер) — его здесь нет
+  if (lib.screens.some((s) => s.id === 'main')) lib.screens = lib.screens.filter((s) => s.id !== 'main');
+  scSelFix();
   for (const k of Object.keys(scAuto)) if (!scLay(scAuto[k])) delete scAuto[k];
   if (!scCurItem()) scIt = null;
   scSend();
   if (scTabOn) scRenderAll(true);
   if (typeof stAfterUndo === 'function') stAfterUndo(); // таймеры как были
 }
-function scInitKeepLive() {
-  if (!Array.isArray(lib.screens)) lib.screens = [];
-  if (!lib.screens.some((s) => s.id === 'main')) lib.screens.unshift(scNewScreen({ id: 'main', name: 'Основной' }));
-  if (!Array.isArray(lib.scenes)) lib.scenes = [];
+function scSelFix() {
+  if ((scSel.kind === 'screen' && !scScreen(scSel.id)) || (scSel.kind === 'scene' && !scScene(scSel.id)) || (scSel.kind === 'layout' && !scLay(scSel.id))) { scSel = scDefSel(); scIt = null; }
 }
 
 /* ----- Вкладка ----- */
@@ -322,6 +366,7 @@ function scTabClose() {
 }
 
 function scRenderAll(remount) {
+  if (lib && lib.screens) scSelFix();
   scRenderLists();
   scRenderBar();
   scRenderInsp();
@@ -343,14 +388,14 @@ function scOutsOf(id) { return scOpenOuts.filter((o) => o.screen === id); }
 function scRenderLists() {
   if (!lib || !lib.screens) return;
   const sb = $('scScreens');
-  sb.replaceChildren(...lib.screens.map((s) => {
-    const row = scEl('div', 'sc-row' + (scSel.kind === 'screen' && scSel.id === s.id ? ' sel' : '') + ((s.id === 'main' ? mainOutOn() : s.enabled) ? '' : ' off'));
+  if (!lib.screens.length) sb.replaceChildren(scEl('div', 'te-empty', 'Экранов пока нет. «＋» — новый экран: разрешение, потом монитор, окно или NDI в «Выходах».'));
+  else sb.replaceChildren(...lib.screens.map((s) => {
+    const row = scEl('div', 'sc-row' + (scSel.kind === 'screen' && scSel.id === s.id ? ' sel' : '') + (s.enabled ? '' : ' off'));
     const nm = scEl('div', 'nm', s.name || 'Экран');
-    const sz = s.id === 'main' ? scMainSize() : { w: s.w, h: s.h };
     const th = s.theme && typeof themeById === 'function' && themeById(s.theme);
     const ly = Array.isArray(s.layers) ? ` · слоёв: ${s.layers.length}` : '';
-    nm.append(scEl('small', '', `${sz.w}×${sz.h} · программа${ly}` + scGroupTag(s, false) + (s.alpha ? ' · прозрачный фон' : '') + (th ? ` · тема «${th.name}»` : '')));
-    const outs = s.id === 'main' ? outputOpen || scOutsOf(s.id).length : scOutsOf(s.id).length;
+    nm.append(scEl('small', '', `${s.w}×${s.h} · программа${ly}` + scGroupTag(s, false) + (s.alpha ? ' · прозрачный фон' : '') + (th ? ` · тема «${th.name}»` : '')));
+    const outs = scOutsOf(s.id).length;
     const dot = scEl('span', 'dot' + (outs ? ' on' : ''));
     dot.title = outs ? 'Выводится' : (s.outputs || []).length ? 'Выходы закрыты' : 'Виртуальный экран (без выходов)';
     row.append(Icons.el('screens'), nm, dot);
@@ -430,7 +475,7 @@ function scPresetMenu(e, p) {
       delete scLive[p.id];
       for (const k of Object.keys(scAuto)) if (scAuto[k] === p.id) delete scAuto[k];
       saveLib(); scSend();
-      if (scSel.kind === 'layout' && scSel.id === p.id) scSel = { kind: 'screen', id: 'main' };
+      if (scSel.kind === 'layout' && scSel.id === p.id) scSel = scDefSel();
       scRenderAll(true);
       flashStatus(`Макет «${p.name}» удалён` + (used ? ` (в сценах: ${used} — там теперь пусто)` : '') + ' · Ctrl+Z — вернуть');
     } },
@@ -545,21 +590,21 @@ function scRenderItems() {
 function scScreenMenu(e, s) {
   const i = lib.screens.indexOf(s);
   showMenu(e, [
-    { label: s.enabled ? 'Выключить вывод' : 'Включить вывод', disabled: s.id === 'main', fn: () => scScreenSet(s, { enabled: !s.enabled }, true) },
+    { label: s.enabled ? 'Выключить вывод' : 'Включить вывод', disabled: !(s.outputs || []).length, fn: () => scScreenSet(s, { enabled: !s.enabled }, true) },
     { label: 'Показать в «Предпросмотре»', fn: () => scPreviewOn(s.id) },
     { label: 'Открыть в отдельном окне', fn: () => scFloat(s.id) },
     '-',
     { label: 'Переименовать…', fn: async () => { const n = await askName('Название экрана', s.name); if (n) scScreenSet(s, { name: n }, true); } },
-    { label: 'Дублировать', disabled: s.id === 'main', fn: () => { const c = { ...scClone(s), id: newId(), name: s.name + ' (копия)', outputs: [], enabled: false }; lib.screens.splice(i + 1, 0, c); saveLib(); scSend(); scPick({ kind: 'screen', id: c.id }); } },
+    { label: 'Дублировать', fn: () => { const c = { ...scClone(s), id: newId(), name: s.name + ' (копия)', outputs: [], enabled: false }; lib.screens.splice(i + 1, 0, c); saveLib(); scSend(); scPick({ kind: 'screen', id: c.id }); } },
     '-',
-    { label: 'Выше', disabled: i <= 1, fn: () => { lib.screens.splice(i - 1, 0, lib.screens.splice(i, 1)[0]); saveLib(); scSend(); scRenderLists(); } },
-    { label: 'Ниже', disabled: s.id === 'main' || i >= lib.screens.length - 1, fn: () => { lib.screens.splice(i + 1, 0, lib.screens.splice(i, 1)[0]); saveLib(); scSend(); scRenderLists(); } },
+    { label: 'Выше', disabled: i <= 0, fn: () => { lib.screens.splice(i - 1, 0, lib.screens.splice(i, 1)[0]); saveLib(); scSend(); scRenderLists(); } },
+    { label: 'Ниже', disabled: i >= lib.screens.length - 1, fn: () => { lib.screens.splice(i + 1, 0, lib.screens.splice(i, 1)[0]); saveLib(); scSend(); scRenderLists(); } },
     '-',
-    { label: 'Удалить экран', disabled: s.id === 'main', fn: () => {
+    { label: 'Удалить экран', fn: () => {
       lib.screens = lib.screens.filter((x) => x !== s);
       // элементы «Экран» в сценах, ссылавшиеся на него, покажут «Экран удалён»
       saveLib(); scSend();
-      if (scSel.id === s.id) scSel = { kind: 'screen', id: 'main' };
+      if (scSel.id === s.id) scSel = scDefSel();
       scRenderAll(true);
       flashStatus(`Экран «${s.name}» удалён · Ctrl+Z — вернуть`);
     } },
@@ -585,7 +630,7 @@ function scSceneMenu(e, sc) {
       lib.scenes = lib.scenes.filter((x) => x !== sc);
       delete scAuto[sc.id];
       saveLib(); scSend();
-      if (scSel.id === sc.id) scSel = { kind: 'screen', id: 'main' };
+      if (scSel.id === sc.id) scSel = scDefSel();
       scRenderAll(true);
       flashStatus(`Сцена «${sc.name}» удалена (макет остался в «Пресетах сцен») · Ctrl+Z — вернуть`);
     } },
@@ -605,7 +650,7 @@ function scFloat(id) {
   window.api.screensFloat({ id, name: scNameOf(id) });
 }
 function scNameOf(id) {
-  if (!id || id === 'main') return (scScreen('main') || {}).name || 'Основной';
+  if (!id || id === 'main') return (progScreen() || {}).name || 'Программа';
   if (id.startsWith('scene:')) return 'сцена «' + ((scScene(id.slice(6)) || {}).name || '?') + '»';
   return (scScreen(id) || {}).name || '?';
 }
@@ -616,8 +661,8 @@ function scScreenSet(s, patch, rerenderInsp) {
   Object.assign(s, patch);
   saveLib();
   scSend();
-  // Тема «Основного» сменилась — «Предпросмотр» перерисовать сразу (окна выходов перерисуются сами)
-  if (s.id === 'main' && ('theme' in patch || 'themeTpl' in patch || 'songLang' in patch) && typeof refreshLive === 'function') refreshLive();
+  // Тема экрана зала сменилась — «Предпросмотр» перерисовать сразу (окна выходов перерисуются сами)
+  if (s === progScreen() && ('theme' in patch || 'themeTpl' in patch || 'songLang' in patch || 'group' in patch) && typeof refreshLive === 'function') refreshLive();
   if (!scTabOn) return;
   scRenderLists();
   if (scSel.kind === 'screen' && scSel.id === s.id) {
@@ -663,7 +708,7 @@ function scRevert(l = scCurScene()) {
 
 function scAddScreen(fmt) {
   const [name, w, h] = fmt || ['', 1920, 1080];
-  const s = scNewScreen({ name: `Экран ${lib.screens.length + 1}` + (name ? ` (${name})` : ''), w, h });
+  const s = scNewScreen({ name: `Экран ${lib.screens.length + 1}` + (name ? ` (${name})` : ''), w, h, sound: !lib.screens.some((x) => x.sound) }); // звук — у первого, иначе эхо
   lib.screens.push(s);
   saveLib();
   scSend();
@@ -696,7 +741,7 @@ const SC_STAGE_TPL = [
   ['st-curnext', 'Текущий и следующий слайд'],
   ['st-timer', 'Текущий + следующий слайд + таймер'],
   ['st-chords', 'Текущий слайд + аккорды'],
-  ['st-screens', 'Основной экран + экран трансляции'],
+  ['st-screens', 'Экран зала + экран трансляции'],
   ['st-multi', 'Мониторинг всех экранов'],
   ['st-host', 'Ведущему: заметки и таймер'],
 ];
@@ -722,7 +767,7 @@ function scLayoutPick(sc) {
 /* ----- Примеры сцен ----- */
 
 function scItem(type, x, y, w, h, over) {
-  // Блок «Программа» по умолчанию — своё разрешение (без полей при любом мониторе «Основного»)
+  // Блок «Программа» по умолчанию — своё разрешение (без полей при любом мониторе зала)
   return { id: newId(), type, name: '', x, y, w, h, rot: 0, opacity: 100, fit: type === 'program' ? 'native' : 'contain', ...over };
 }
 function scTemplate(kind) {
@@ -793,12 +838,11 @@ function scStageTemplate(kind, base0, t) {
     msg(),
   ] };
   if (kind === 'st-screens') {
-    const other = lib.screens.find((s) => s.id !== 'main' && /трансл|stream|эфир|ndi/i.test(s.name))
-      || lib.screens.find((s) => s.id !== 'main' && (s.outputs || []).some((o) => o.kind === 'ndi'))
-      || lib.screens.find((s) => s.id !== 'main');
-    return { ...base, name: 'Основной и трансляция', items: [
-      cap('ОСНОВНОЙ ЭКРАН', 40, 16, '#4fe08a'),
-      scItem('screen', 40, 72, 900, 506, { name: 'Основной экран', ref: 'main', border: { w: 2, c: '#4fe08a' } }),
+    const rest = lib.screens.filter((s) => s !== progScreen());
+    const other = rest.find((s) => /трансл|stream|эфир|ndi/i.test(s.name)) || rest.find((s) => (s.outputs || []).some((o) => o.kind === 'ndi')) || rest[0];
+    return { ...base, name: 'Зал и трансляция', items: [
+      cap('ЭКРАН ЗАЛА', 40, 16, '#4fe08a'),
+      scItem('screen', 40, 72, 900, 506, { name: 'Экран зала', ref: 'main', border: { w: 2, c: '#4fe08a' } }),
       cap('ТРАНСЛЯЦИЯ', 980, 16, '#e5484d'),
       scItem('screen', 980, 72, 900, 506, { name: other ? other.name : 'Трансляция — выберите экран справа', ref: other ? other.id : 'main', border: { w: 2, c: '#e5484d' } }),
       cap('ДАЛЕЕ', 40, 610, '#f5a524'), nextBox(40, 660, 520, 293),
@@ -809,7 +853,7 @@ function scStageTemplate(kind, base0, t) {
     ] };
   }
   if (kind === 'st-multi') {
-    const cells = lib.screens.map((s) => ({ type: 'screen', ref: s.id, name: s.name }));
+    const cells = lib.screens.length ? lib.screens.map((s) => ({ type: 'screen', ref: s.id, name: s.name })) : [{ type: 'screen', ref: 'main', name: 'Программа' }];
     cells.push({ type: 'next', name: 'Следующий слайд' });
     const n = cells.length;
     const cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
@@ -962,7 +1006,7 @@ function scLayout() {
   $('scFoot').textContent = scCurScene()
     ? `${W}×${H} · ${Math.round(scK * 100)}%` + (it ? ` · ${it.name || SC_ITEMS[it.type].name}: ${Math.round(it.x)}, ${Math.round(it.y)} · ${Math.round(it.w)}×${Math.round(it.h)}` : '') + ' · Стрелки — сдвиг (Shift — ×10), Delete, Ctrl+D, Ctrl+Enter — применить'
     : scSel.kind === 'scene' ? `${W}×${H} · Так сцена выглядит сейчас на выходе (без звука). Макет правится в «Пресетах сцен» слева`
-    : `${W}×${H} · Так экран выглядит сейчас на выходе (без звука)`;
+    : scScreen(scSel.id) ? `${W}×${H} · Так экран выглядит сейчас на выходе (без звука)` : '';
 }
 new ResizeObserver(() => scLayout()).observe($('scCanvas'));
 
@@ -1041,7 +1085,7 @@ function scDrawOverlay(snaps) {
 // Пока тянем — меняется только рамка; на выходы и в отмену (Ctrl+Z) — одним шагом, когда отпустили.
 function scStretchHandle(ov) {
   const s = scScreen(scSel.id);
-  if (!s || s.id === 'main') return; // у «Основного» разрешение — в настройках вывода
+  if (!s) return;
   const hd = scEl('div', 'sc-stretch');
   hd.title = 'Потяните вниз или вверх — подогнать высоту экрана под настоящий (ширина не меняется)';
   hd.addEventListener('pointerdown', (e) => {
@@ -1410,9 +1454,8 @@ function scAddItem(type) {
     if (type === 'arrow') { w = Math.round(sc.w * 0.25); h = Math.round(w * 0.45); }
   }
   if (type === 'screen') {
-    const other = lib.screens.find((s) => s.mode !== 'scene' || s.scene !== sc.id) || lib.screens[0];
-    over.ref = other.id;
-    const z = Compose.screenSize(other.id);
+    over.ref = 'main'; // экран зала; другой — в свойствах блока
+    const z = Compose.screenSize('main');
     h = Math.round(w * (z.h / z.w));
   }
   if (type === 'source') over.fit = 'cover';
@@ -1819,16 +1862,15 @@ function scRenderBar() {
     if ((c.outputs || []).length) bar.append(scOutBtn(!!c.on, () => { c.on = !c.on; scSceneOutSet(c, true); }));
   } else {
     const s = scScreen(scSel.id);
-    if (!s) return;
+    if (!s) { bar.append(scEl('span', 'te-sub', 'Экранов и сцен пока нет — создайте свой')); return; }
     bar.append(scEl('b', 'sc-bar-name', s.name), scEl('span', 'te-sub', 'программа' + (scLook(s) ? ' · своя тема' : '')));
     bar.append(scEl('span', 'spacer'));
     const outs = scOutsOf(s.id);
-    if (s.id === 'main') bar.append(scOutBtn(mainOutOn(), () => mainOutSet(!mainOutOn())));
     for (const o of outs) {
       const b = scBtn({ display: 'Монитор', window: 'Окно', ndi: 'NDI' }[o.kind] || o.kind, '', () => window.api.screensFocus(o.key), o.kind === 'window' ? 'Показать окно экрана' : 'Выход открыт', 'sc-chip');
       bar.append(b);
     }
-    if (s.id !== 'main' && (s.outputs || []).length) bar.append(scOutBtn(!!s.enabled, () => scScreenSet(s, { enabled: !s.enabled }, true)));
+    if ((s.outputs || []).length) bar.append(scOutBtn(!!s.enabled, () => scScreenSet(s, { enabled: !s.enabled }, true)));
   }
   Icons.apply(bar);
 }
@@ -1949,6 +1991,7 @@ function scRenderInsp() {
   else if (sc) box.append(...scLayoutInsp(sc).filter(Boolean));
   else if (scCurSc()) box.append(...scSceneInsp(scCurSc()).filter(Boolean));
   else if (scSel.kind === 'screen' && scScreen(scSel.id)) box.append(...scScreenInsp(scScreen(scSel.id)).filter(Boolean));
+  else box.append(...scStartInsp());
   Icons.apply(box);
   box.scrollTop = keep;
 }
@@ -1991,47 +2034,14 @@ function scSizeRows(obj, on, max) {
   ].filter(Boolean);
 }
 
-// «Основной»: монитор Windows, вывод, разрешение (не больше монитора) и подгонка — settings (renderer.js: outputSize)
-function scMainRows() {
-  const d = mainDisplay();
-  const max = displayMax(d);
-  const { W, H } = outputSize();
-  const changed = () => { saveSettings(); onSettingChanged('res'); scRenderInsp(); };
-  const res = settings.res || 'auto';
-  const list = SC_RES.filter((r) => r[1] <= max.W && r[2] <= max.H);
-  if (d && !list.some((r) => r[1] === max.W && r[2] === max.H)) list.push(['монитор', max.W, max.H]);
-  const opts = [['auto', d ? `Как у монитора — ${max.W}×${max.H}` : 'Как у монитора'], ...list.map((r) => [r[1] + 'x' + r[2], `${r[0]} — ${r[1]}×${r[2]}`])];
-  if (res !== 'auto' && res !== 'custom' && !opts.some((o) => o[0] === res)) opts.push([res, res.replace('x', '×') + ' — больше монитора']);
-  opts.push(['custom', 'Своё…']);
-  const rows = [
-    (() => {
-      const set = (v) => { displaySel.value = v; displaySel.dispatchEvent(new Event('change')); scRenderInsp(); dispTakenWarn(v, 'main', -1); };
-      return scRow('Монитор', scSelect([['', displays.length ? 'Не назначен' : 'Мониторов нет'], ...displays.map((x) => [String(x.id), x.label, x.here])], String(displaySel.value || ''), set),
-        scBtn('Схема', 'screen', () => dispPick(displaySel.value, (id) => set(String(id))), 'Выбрать монитор по расположению, как в Windows'));
-    })(),
-    !mainAssigned() ? scNote('Монитор не назначен — кнопка «Зал» на него не выводит. Выберите монитор зала.', true) : null,
-    mainAssigned() && mainAssigned().here ? scNote('Здесь окно программы — на этот монитор выводить нельзя. Выберите другой монитор.', true) : null,
-    ...(() => { const t = dispTaken(displaySel.value, 'main', -1); return t.length ? [scNote('Этот монитор уже задействован: ' + t.map((x) => x.name).join(', ') + (t.some((x) => x.on) && mainOutOn() ? '. Окна лягут друг на друга.' : '.'), true)] : []; })(),
-    scRow('Вывод', scOutBtn(mainOutOn(), () => mainOutSet(!mainOutOn()))),
-    ...scGroupRows(scScreen('main'), false, (v) => scScreenSet(scScreen('main'), { group: v }, true)),
-    scCheck('Включать вывод при запуске', !!settings.outAutoOn, (v) => { settings.outAutoOn = v; saveSettings(); },
-      'При запуске сразу включается вывод на монитор (если там нет окна программы), а сцены — как были включены, когда программу закрыли'),
-    scRow('Разрешение', scSelect(opts, res, (v) => {
-      settings.res = v;
-      if (v === 'custom') { settings.resW = Math.min(W, max.W); settings.resH = Math.min(H, max.H); }
-      changed();
-    })),
-  ];
-  if (res === 'custom') {
-    rows.push(scRow('Ширина × высота',
-      scNumEnter(settings.resW, (v) => { settings.resW = Math.max(320, Math.min(max.W, Math.round(v))); changed(); }, { min: 320, max: max.W }),
-      scEl('span', 'te-sub', '×'),
-      scNumEnter(settings.resH, (v) => { settings.resH = Math.max(240, Math.min(max.H, Math.round(v))); changed(); }, { min: 240, max: max.H })));
-    rows.push(scNote(`Введите число и нажмите Enter. Не больше монитора: ${max.W}×${max.H}.`));
-  }
-  if (res !== 'auto') rows.push(...scFitRow(settings.outFit, (v) => { settings.outFit = v; saveSettings(); sendOutputSettings(); scRenderInsp(); }));
-  rows.push(scNote(`Картинка «Основного» строится в ${W}×${H}` + (d ? `, монитор — ${max.W}×${max.H}.` : '.') + ' В этом же разрешении строятся блоки «Программа» и слайды в сценах. Разрешение самого монитора меняет Windows.'));
-  return rows;
+// Ни экранов, ни сцен ещё нет — с чего начать
+function scStartInsp() {
+  return [scTitle('screens', 'С чего начать'), scSec('Экраны', [
+    scNote('Экран показывает программу: слайды, видео, Библию — для зала. Сцена — свой макет для музыкантов, ведущего или трансляции.'),
+    scRow('', scBtn('Создать экран', 'add', () => scAddScreen(SC_FORMATS[0]), 'Новый экран 16:9; монитор — справа в «Выходах»', 'primary')),
+    scRow('', scBtn('Создать сцену…', 'scene', () => $('scAddScene').click(), 'Новая сцена: с готовым макетом или пустым')),
+    scRow('', scBtn('Мастер экранов', 'screen', () => ScreensWizard.open(), 'Картинка мониторов: выбрать, где зал, а где сцена')),
+  ])];
 }
 
 // Цвет: яркость, контраст, насыщенность, оттенок, гамма, температура, размытие
@@ -2102,7 +2112,7 @@ function scOutputRows(sid, name, outs, put, added) {
       // Сам выход выключен (галочка, сцена или экран выключены) — он никому не мешает, не предупреждаем
       const sc = sid.startsWith('scene:') ? lib.scenes.find((x) => scSceneSid(x) === sid) : null;
       const z = sc ? null : scScreen(sid);
-      const on = !o.off && (sc ? !!sc.on : sid === 'main' ? mainOutOn() : !!(z && z.enabled));
+      const on = !o.off && (sc ? !!sc.on : !!(z && z.enabled));
       // Монитор назначен ещё кому-то (даже выключенному) — предупредить; оба включены — окна лягут друг на друга
       const taken = dispTaken(o.display, sid, i);
       if (taken.length) card.append(scNote('Этот монитор уже задействован: ' + taken.map((x) => x.name).join(', ') + (on && taken.some((x) => x.on) ? '. Окна лягут друг на друга.' : '.'), true));
@@ -2140,23 +2150,22 @@ function scAlphaRows(on, fn, label = 'Прозрачный фон') {
 
 function scScreenInsp(s) {
   const set = (patch, re) => scScreenSet(s, patch, re);
-  const main = s.id === 'main';
-  const out = [scTitle('screens', s.name, main ? 'основной · программа' : 'программа')];
-  if (main) out.push(scSec('Монитор и разрешение', scMainRows().filter(Boolean)));
+  const out = [scTitle('screens', s.name, 'программа')];
   out.push(scSec('Экран', [
     scRow('Название', scText(s.name, (v) => v && set({ name: v }))),
-    ...(main ? [] : scSizeRows(s, (p, re) => set(p, re !== false), scMaxOf(s.outputs))),
+    ...scSizeRows(s, (p, re) => set(p, re !== false), scMaxOf(s.outputs)),
     scRow('Частота', scSelect([['0', 'Как у выхода'], ['24', '24 кадр/с'], ['25', '25'], ['30', '30'], ['50', '50'], ['60', '60']], String(s.hz || 0), (v) => set({ hz: Number(v) }))),
     scNote('Частоту монитора меняет Windows (Параметры → Дисплей); здесь она задаёт NDI-выход.'),
   ]));
   // Выходы
   const rows = [];
-  if (main) rows.push(scNote('Главный выход — монитор выше. Ниже — дополнительные: тот же экран ещё на проектор, в окно или NDI. Кнопка «Вывод» выше включает их все вместе с монитором.'));
   // Включить/выключить вывод — только вручную (новый выход экран не включает)
-  if (!main && (s.outputs || []).length) rows.push(scRow('Вывод', scOutBtn(!!s.enabled, () => set({ enabled: !s.enabled }, true))), ...scGroupRows(s, false, (v) => set({ group: v }, true)));
+  if ((s.outputs || []).length) rows.push(scRow('Вывод', scOutBtn(!!s.enabled, () => set({ enabled: !s.enabled }, true))), ...scGroupRows(s, false, (v) => set({ group: v }, true)));
   rows.push(...scOutputRows(s.id, s.name, s.outputs || [], (list, re) => { s.outputs = list; set({}, re); }));
-  if (!(s.outputs || []).length && !main) rows.push(scNote('Выходов нет — экран виртуальный: его можно показывать в «Предпросмотре», в отдельном окне и внутри сцен (блок «Экран»).'));
-  if (!main && (s.outputs || []).length) rows.push(...scFitRow(s.outFit, (v) => set({ outFit: v }, true)));
+  if (!(s.outputs || []).length) rows.push(scNote('Выходов нет — экран виртуальный: его можно показывать в «Предпросмотре», в отдельном окне и внутри сцен (блок «Экран»).'));
+  else rows.push(...scFitRow(s.outFit, (v) => set({ outFit: v }, true)),
+    scCheck('Включать вывод при запуске', !!settings.outAutoOn, (v) => { settings.outAutoOn = v; saveSettings(); },
+      'Общая настройка: при запуске сразу включаются все экраны группы «Зал», а сцены — как были, когда программу закрыли'));
   out.push(scSec('Выходы', rows));
   // Что идёт: слои и тема
   const th = lib.themes || [];
@@ -2168,15 +2177,15 @@ function scScreenInsp(s) {
     ...scAlphaRows(!!s.alpha, (v) => set({ alpha: v }, true)),
     scRow('Тема', scSelect([['', 'Как у слайдов (обычные темы)'], ...th.map((x) => [x.id, x.name || 'Тема'])], s.theme || '', (v) => set({ theme: v, themeTpl: '' }, true))),
     t && tpls.length > 1 ? scRow('Шаблон', scSelect([['', 'По виду: песня, Библия…'], ...tpls.map((x) => [x.id, x.name || 'Шаблон'])], s.themeTpl || '', (v) => set({ themeTpl: v }))) : null,
-    main ? null : scChRow(s.channel, (v) => set({ channel: v }, true)),
+    scChRow(s.channel, (v) => set({ channel: v }, true)),
     scLangRow(s.songLang, (v) => set({ songLang: v })),
     scNote(t ? `Все тексты на этом экране — песни, Библия, текстовые слайды — в оформлении темы «${t.name}», в её текстовом окне. Фото, видео и PowerPoint — как есть.`
       : 'Своя тема экрана: все тексты программы (песни, Библия) встанут в текстовое окно этой темы. Другие экраны не меняются.'),
     t ? scRow('', scBtn('Открыть тему', 'theme', () => { const d = document.querySelector('dialog[open]'); if (d) d.close(); openThemeTab(t.id); })) : null,
   ];
-  if (!main) cont.push(scRow('Размер', scSelect([['native', 'Своё разрешение (текст подстроится)'], ['contain', 'Вписать «Основной»'], ['cover', 'Заполнить «Основным» (обрезать)'], ['stretch', 'Растянуть «Основной»']], s.fit || 'native', (v) => set({ fit: v }))));
+  if (s !== progScreen()) cont.push(scRow('Размер', scSelect([['native', 'Своё разрешение (текст подстроится)'], ['contain', 'Вписать экран зала'], ['cover', 'Заполнить экраном зала (обрезать)'], ['stretch', 'Растянуть экран зала']], s.fit || 'native', (v) => set({ fit: v }))));
   cont.push(scCheck('Рисунок поверх слайда', s.ink !== false, (v) => set({ ink: v })));
-  if (!main) cont.push(scCheck('Звук видео и источников', !!s.sound, (v) => set({ sound: v }), 'Обычно звук идёт только с «Основного» — иначе будет эхо'));
+  cont.push(scCheck('Звук видео и источников', !!s.sound, (v) => set({ sound: v }), 'Звук оставьте только у одного экрана — иначе будет эхо. Нет ни у одного — звучит окно программы'));
   cont.push(...scTransRows(s.trans, (v, re) => set({ trans: v }, re), 'Как в программе'));
   out.push(scSec('Что идёт на экран', cont.filter(Boolean)));
   out.push(scSec('Поворот и отражение', [
@@ -2245,7 +2254,7 @@ function scSceneInsp(sc) {
       ...(has ? scGroupRows(sc, true, (v) => set({ group: v }, true)) : []),
       ...scOutputRows(scSceneSid(sc), sc.name, sc.outputs || [], (list, re) => set({ outputs: list }, re)),
       ...(has ? scFitRow(sc.outFit, (v) => set({ outFit: v }, true)) : []),
-      has ? scCheck('Звук элементов сцены', !!sc.outSound, (v) => set({ outSound: v }, false), 'Обычно звук идёт только с «Основного» — иначе будет эхо') : null,
+      has ? scCheck('Звук элементов сцены', !!sc.outSound, (v) => set({ outSound: v }, false), 'Звук оставьте только у одного экрана — иначе будет эхо') : null,
       ...scAlphaRows(!!sc.alpha, (v) => set({ alpha: v }, true), 'Альфа-канал (прозрачный фон)'),
     ].filter(Boolean)),
   ];
@@ -2583,11 +2592,11 @@ function scMultiInsp(sel, sc) {
   return out;
 }
 
-// Пропорции содержимого блока (программа, слайды — разрешение «Основного»; экран — свой размер) не как у рамки — объяснить поля
+// Пропорции содержимого блока (программа, слайды — разрешение экрана зала; экран — свой размер) не как у рамки — объяснить поля
 function scFitNote(it) {
   const z = it.type === 'screen' ? Compose.screenSize(it.ref) : ['program', 'cur', 'next', 'only'].includes(it.type) ? scMainSize() : null;
   if (!z || !it.w || !it.h || Math.abs(z.w / z.h - it.w / it.h) < 0.01 || (it.fit && it.fit !== 'contain')) return null;
-  const who = it.type === 'screen' ? 'Показанный экран' : '«Основной» (Редактор сцен → Основной → Разрешение)';
+  const who = it.type === 'screen' ? 'Показанный экран' : 'Экран зала';
   return scNote(`${who} — ${z.w}×${z.h}, а рамка блока — ${Math.round(it.w)}×${Math.round(it.h)}: пропорции разные, поэтому ${z.w / z.h < it.w / it.h ? 'по бокам' : 'сверху и снизу'} поля. `
     + (it.type === 'screen' ? 'Без полей — «Заполнить» (края обрежутся) или «Растянуть».' : 'Без полей — «Своё разрешение», «Заполнить» (края обрежутся) или «Растянуть».'), true);
 }
@@ -2604,7 +2613,7 @@ function scItemInsp(it, sc) {
   }
   if (it.type === 'screen') {
     // Любой экран или другая сцена (как она идёт на свои выходы)
-    c.push(scRow('Показывает', scSelect([...lib.screens.map((s) => [s.id, 'Экран: ' + s.name]), ...lib.scenes.filter((x) => x.layout !== sc.id).map((x) => [scSceneSid(x), 'Сцена: ' + x.name])], it.ref, (v) => set({ ref: v }, true))));
+    c.push(scRow('Показывает', scSelect([['main', 'Экран зала'], ...lib.screens.map((s) => [s.id, 'Экран: ' + s.name]), ...lib.scenes.filter((x) => x.layout !== sc.id).map((x) => [scSceneSid(x), 'Сцена: ' + x.name])], it.ref, (v) => set({ ref: v }, true))));
   } else if (it.type === 'program') {
     c.push(scRow('Слои', scLayerChecks(it.layers, (v) => set({ layers: v }, true))));
     c.push(scCheck('Рисунок поверх слайда', it.ink !== false, (v) => set({ ink: v })));

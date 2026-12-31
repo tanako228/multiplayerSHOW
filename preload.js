@@ -65,8 +65,6 @@ contextBridge.exposeInMainWorld('api', {
   // Перетащенный файл. Окно управляет другим компьютером — путь, где файл будет там (он уже едет туда, workplace.js)
   pathForFile: (file) => { const p = webUtils.getPathForFile(file); return wpRemote && p ? ipcRenderer.sendSync('wp:upmap', p) : p; },
 
-  openOutput: (displayId) => ipcRenderer.invoke('output:open', displayId),
-  closeOutput: () => ipcRenderer.invoke('output:close'),
   setOutputSettings: (s) => ipcRenderer.invoke('output:settings', s),
   saverSet: (cfg) => ipcRenderer.invoke('saver:set', cfg), // заставка от выгорания OLED
   saverTest: () => ipcRenderer.invoke('saver:test'),
@@ -100,6 +98,10 @@ contextBridge.exposeInMainWorld('api', {
   profState: () => ipcRenderer.invoke('profile:state'),
   profDo: (a) => ipcRenderer.invoke('profile:do', a),
   profFlushLs: () => lsFlush(),
+  // Музыка других программ — YouTube, Spotify… (sysmedia.js, окно — sysplayer.js)
+  sysMediaWatch: (on) => ipcRenderer.invoke('sysmedia:watch', !!on),
+  sysMediaCmd: (x) => ipcRenderer.invoke('sysmedia:cmd', x), // { c: play|pause|next|prev|seek|vol|mute, id, v }
+  onSysMedia: (cb) => on('sysmedia', cb),
   // Удалённый режим (workplace.js, окно — wpui.js)
   wpState: () => ipcRenderer.invoke('wp:state'),
   wpHost: (on) => ipcRenderer.invoke('wp:host', !!on),
@@ -232,12 +234,17 @@ contextBridge.exposeInMainWorld('api', {
   castState: (again) => ipcRenderer.invoke('cast:state', again),
   castWindow: (kind) => ipcRenderer.invoke('cast:window', kind),
   castMiracast: () => ipcRenderer.invoke('cast:miracast'),
+  castCrop: (kind) => ipcRenderer.invoke('cast:crop', kind), // доли рамки окна приёмника { l, t, r, b } или null
+  castMiracastClose: () => ipcRenderer.invoke('cast:miracastClose'),
+  castSound: (x) => ipcRenderer.invoke('cast:sound', x), // { airplay: { vol, mute }, miracast: … }
+  castInstall: () => ipcRenderer.invoke('cast:install'), // скачать и поставить дополнение AirPlay; ход — onCastEvent({ install })
+  castPw: (v) => ipcRenderer.invoke('cast:pw', v), // постоянный пароль AirPlay; '' — без пароля
+  castInstallStop: () => ipcRenderer.invoke('cast:installStop'),
   onCastEvent: (cb) => on('cast:event', cb),
   onCastOpen: (cb) => on('cast:open', cb),
   fileUrl: (p) => encodeURI('file:///' + String(p).replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F'),
 
   onDisplays: (cb) => on('displays:changed', cb),
-  onOutputState: (cb) => on('output:state', cb),
   onAskClose: (cb) => on('app:ask-close', cb), // вопрос «Закрыть программу?» — своё окно без звука
   closeOk: () => ipcRenderer.invoke('app:close-ok'),
   closing: () => ipcRenderer.invoke('app:closing'), // окна скрыть сразу, сохранение — уже без них

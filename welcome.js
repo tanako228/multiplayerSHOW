@@ -366,7 +366,7 @@ const GUIDE_WHERE = [
   ['#contentBox', 'Слева: «Содержание»'],
   ['#svcPane', 'В центре: лента слайдов'],
   ['#layersBox', 'Справа: панель «Слои»'],
-  ['#musicBox, #player, #vplayer', 'Справа внизу: проигрыватель'],
+  ['#musicBox, #player, #vplayer, #xplayer', 'Справа внизу: проигрыватель'],
   ['#previewWrap, #prevGrip', 'Справа: предпросмотр'],
   ['aside', 'Справа: вывод и предпросмотр'],
   ['#bibleView', 'Раздел «Библия»'],

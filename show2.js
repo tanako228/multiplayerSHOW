@@ -103,7 +103,7 @@ const Show2 = (() => {
   }
 
   /* ----- Раздел под «Предпросмотром» ----- */
-  const targets = () => [...lib.screens.filter((s) => s.id !== 'main').map((o) => ({ o, scene: false })), ...lib.scenes.map((o) => ({ o, scene: true }))];
+  const targets = () => [...lib.screens.map((o) => ({ o, scene: false })), ...lib.scenes.map((o) => ({ o, scene: true }))];
   function screensMenu(e) {
     const r = e.currentTarget.getBoundingClientRect();
     const list = targets();

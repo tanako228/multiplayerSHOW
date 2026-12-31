@@ -526,7 +526,7 @@ async function quickAdd() {
   else if (r.item) added = [r.item];
   else {
     const res = await window.api.describeFiles([r.file.path], { slideWidth: slideWidth(), groupDecks: true });
-    res.items.forEach((i) => { if (i.type === 'image' || i.type === 'video') i.fit = poolFitValue(); });
+    res.items.forEach((i) => { if (i.type === 'image' || i.type === 'video') i.fit = fitPool(i.path); });
     if (res.errors.length) showNotice('Не удалось добавить: ' + res.errors.join('; '), true);
     added = res.items.map(fromFileItem);
     for (const it of added) { if (!it.kind) it.kind = Slides.presKind(it); lib.items[it.id] = it; }

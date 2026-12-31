@@ -514,8 +514,8 @@ window.UiMotion = (() => {
     foldWatch($('layersBox'), () => $('lyRows') ? $('lyRows').children : []);
     foldWatch($('tmBox'), () => $('tmRows') ? $('tmRows').children : []);
     foldWatch($('mcQuick'), () => [...$('mcQuick').children].slice(1));
-    iconSwap($('playPause')); iconSwap($('vPlay'));
-    seekTip($('seek'), $('timeEnd')); seekTip($('vSeek'), $('vTimeEnd'));
+    iconSwap($('playPause')); iconSwap($('vPlay')); iconSwap($('xPlay'));
+    seekTip($('seek'), $('timeEnd')); seekTip($('vSeek'), $('vTimeEnd')); seekTip($('xSeek'), $('xTimeEnd'));
     // Выбрали вкладку наверху — её значок «подпрыгивает» (сжался и отпружинил)
     document.querySelectorAll('.tabs-side .tab').forEach((t) => {
       new MutationObserver(() => { if (t.getAttribute('aria-selected') === 'true') pop(t.querySelector('.mp-icon'), .7); })

@@ -32,7 +32,7 @@ const { sha1 } = require('./core.js');
 const { PC_FIELDS, stripPc, pickPc, keepPc } = require('./pcpart.js');
 const { joinSong } = require('./songdays.js');
 
-const DICT = new Set(['items', 'themesLive', 'fileMacros', 'fileCuts', 'songHist']); // объекты «id → запись»
+const DICT = new Set(['items', 'themesLive', 'fileMacros', 'fileCuts', 'fits', 'songHist']); // объекты «id → запись»
 const LIB_SKIP = new Set(['view', 'lastPl']);                 // что открыто сейчас — у каждого компьютера своё
 const SET_SKIP = new Set(['repo', 'backupParts', 'cloud']);
 const LS_SKIP = new Set(['cp.settings', 'cp.repoLast', 'cp.profile']);

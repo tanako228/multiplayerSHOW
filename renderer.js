@@ -1,8 +1,5 @@
 const $ = (id) => document.getElementById(id);
 const grid = $('grid');
-// Монитор «Основного» и кнопка вывода — без места в окне: выбор монитора — в Редакторе сцен (screens.js), вывод — галочка «Зал»
-const displaySel = $('display') || document.createElement('select');
-const toggleBtn = $('toggleOutput') || document.createElement('button');
 const prevWrap = $('previewWrap');
 const prevStage = $('previewStage');
 // Видео «Предпросмотра» (оттуда звук и проигрыватель) — образец для сцены и экранов, пока окно зала не открыто (scene.js: followTick)
@@ -34,11 +31,13 @@ const DEFAULTS = {
   prevH: 0, // высота поля «Предпросмотра», px (0 — по пропорции экрана); картинка в поле — целиком, по центру
   asideOrder: null, // порядок блоков под предпросмотром: ['layers', 'music', 'macros', 'timers']
   // Рабочая область под предпросмотром (aside.js): несколько разделов или один, что убрано в значок (null — ещё не решено), предпросмотр на месте, рядов макросов
+  oneMusic: false, // музыка программы и музыка с компьютера — по очереди (sysplayer.js)
+  sysPlayer: true, // плеер музыки других программ: YouTube, Spotify… (sysplayer.js)
   asideMode: 'all', asideOne: 'layers', asideHide: null, asidePin: true, mcRowsG: 3, mcRowsL: 6,
   tmFold: false, // блок «Таймеры» свёрнут
   startMode: 'last', // при запуске: 'last' — последняя работа, 'clean' — пустое рабочее поле, Ctrl+Shift+T вернёт (session.js)
   outAutoOn: false, // при запуске: вывод на монитор и экраны/сцены — как были (выключено — всё выключено)
-  inkKeep: false, poolOpen: false, poolH: 240, poolFolders: [], poolCur: '', poolFit: 'contain',
+  inkKeep: false, poolOpen: false, poolH: 240, poolFolders: [], poolCur: '', poolFit: 'contain', srcFit: '', castSound: {},
   poolSrc: false, // в медиапуле открыт раздел «Источники»
   uiTheme: '', uiColors: {}, uiGlow: 0, uiGlass: '', uiRadius: 6, uiAlpha: 16, uiBlur: 18, uiFont: '', uiCaps: false, uiCorner: 'smooth', plFeed: true, nextSteps: true, // uiGlow/uiGlass/uiRadius/uiAlpha/uiBlur/uiFont/uiCaps — эффекты оформления (tools.js, applyUiColors)
   // uiTheme — тема программы (UI_THEMES в tools.js), пусто — «Тёмно-синяя» sideFold: false, contentFold: false,
@@ -73,11 +72,12 @@ transOptions($('transType'));
 if (!Scene.TRANS.some(([v]) => v === settings.transType)) settings.transType = 'fade';
 
 const BINDINGS = [
-  // Разрешение «Основного» (res resW resH outFit) и «Включать вывод при запуске» — в Редакторе сцен (screens.js: scMainRows)
+  // «Включать вывод при запуске» — в Редакторе сцен, в «Выходах» экрана (screens.js: scScreenInsp).
+  // res resW resH outFit outDisplay outDisplayKey — от прежнего «Основного» экрана: scNoMain переносит их в обычный экран
   ['transType', 'str'], ['transMs', 'num'],
   ['fit', 'str'], ['videoSound', 'check'], ['videoLoop', 'check'],
   // Шрифт, размер и цвета текста Библии без темы (textFont…textBg) — только в настройках; оформление — в темах и окне «Библия»
-  ['poolFit', 'str'], ['plFeed', 'check'], ['startMode', 'str'], ['fadeOut', 'num'], ['fadeIn', 'num'], ['autoNext', 'check'],
+  ['poolFit', 'str'], ['srcFit', 'str'], ['plFeed', 'check'], ['startMode', 'str'], ['fadeOut', 'num'], ['fadeIn', 'num'], ['autoNext', 'check'], ['oneMusic', 'check'],
   ['ssOn', 'check'], ['ssMin', 'num'], ['ssKind', 'str'], // заставка от выгорания OLED (main.js: saverSet)
   ['guardCursor', 'check'], // защита экранов показа (main.js: guardSync)
 ];
@@ -119,8 +119,9 @@ function onSettingChanged(key) {
   const sec = (v) => (v ? v.toFixed(1) + ' с' : 'выкл.');
   $('fadeOutVal').textContent = $('fadeOutVal2').textContent = sec(settings.fadeOut);
   $('fadeInVal').textContent = $('fadeInVal2').textContent = sec(settings.fadeIn);
-  if (['res', 'resW', 'resH', 'outFit'].includes(key)) { sendOutputSettings(); layoutPreview(); }
   if (VISUAL_KEYS.includes(key)) refreshLive();
+  if (['fit', 'poolFit', 'srcFit'].includes(key) && typeof lib !== 'undefined' && lib) fitLive(); // источники и медиапул (mediafit.js)
+  if (key === 'castSound' && typeof CastPlayer !== 'undefined') CastPlayer.remote(); // сменили в другом окне
   if (key === 'plFeed' && typeof renderService === 'function') renderService();
   if (['ssOn', 'ssMin', 'ssKind'].includes(key)) sendSaver();
   if (key === 'guardCursor') sendGuard();
@@ -142,11 +143,7 @@ function settingsRemote(keys) {
     if (el) { if (kind === 'check') el.checked = !!settings[key]; else el.value = settings[key]; }
   }
   for (const k of keys) onSettingChanged(k);
-  if (has('outDisplay', 'outDisplayKey') && typeof displays !== 'undefined') {
-    displaySel.value = settings.outDisplay ? String(settings.outDisplay) : '';
-    fillDisplays(displays);
-  }
-  if (has('outAutoOn', 'res', 'resW', 'resH', 'outFit') && typeof scOutputChanged === 'function') scOutputChanged();
+  if (has('outAutoOn') && typeof scTabOn !== 'undefined' && scTabOn) scRenderInsp();
   if (has('videoVol', 'videoMute')) {
     videoVol = Number.isFinite(settings.videoVol) ? settings.videoVol : 1;
     if (typeof sendVideoAudio === 'function') sendVideoAudio();
@@ -375,38 +372,38 @@ document.querySelectorAll('input[name=trShow]').forEach((r) => r.addEventListene
 /* ---------- Мониторы и размер вывода ---------- */
 
 let displays = [];
-let outputOpen = false;
 
-const clampSize = (n, d) => Math.max(320, Math.min(16384, Math.round(n) || d));
-
-// Монитор «Основного» (его настоящее разрешение — pw × ph, в пикселях)
-const mainDisplay = () => mainAssigned() || displays[0];
-// Монитор, назначенный «Основному» (залу). Не назначен — null: вывод зала не включается (решение владельца, 05.12)
-const mainAssigned = () => displays.find((x) => x.id === Number(displaySel.value)) || null;
-const NOMON_MSG = 'Зал: монитор не назначен — вывод не включается. Назначьте: Редактор сцен → «Основной» → «Монитор»';
-const nomonWarn = () => Notify.show({ kind: 'warn', id: 'nomon', text: NOMON_MSG }); // flashStatus такое не показывает
+/* «Основного» экрана нет (решение владельца, 31.12.2026): экраны и сцены создаёт оператор сам — в Редакторе сцен или в «Мастере экранов».
+   Программе всё равно нужен один размер и вид («Предпросмотр», миниатюры, телефоны, блок «Программа» в сценах): их задаёт
+   экран зала — первый экран группы «Зал»; такого нет — первый экран; экранов нет вовсе — 1920×1080 и обычный вид.
+   id 'main' для compose.js, телефонов и старых макетов — это он и есть (screens.js: scConfig) */
+function hallScreen() {
+  const L = typeof lib !== 'undefined' && lib && Array.isArray(lib.screens) ? lib.screens : [];
+  const hall = L.filter((s) => outGroupOf(s, false) === 'hall');
+  return hall.find((s) => s.channel !== '2') || hall[0] || null;
+}
+const progScreen = () => hallScreen() || (typeof lib !== 'undefined' && lib && Array.isArray(lib.screens) && lib.screens[0]) || null;
 // Больше, чем умеет монитор, не ставим
 function displayMax(d) { return d ? { W: d.pw || d.bw, H: d.ph || d.bh } : { W: 7680, H: 4320 }; }
 function outputSize() {
-  const d = mainDisplay();
-  let W, H;
-  if (settings.res === 'custom') { W = clampSize(settings.resW, 3840); H = clampSize(settings.resH, 2160); }
-  else if (settings.res !== 'auto') [W, H] = settings.res.split('x').map(Number);
-  else return d ? { W: d.bw, H: d.bh } : { W: 1920, H: 1080 };
-  const m = displayMax(d);
-  return { W: Math.min(W, m.W), H: Math.min(H, m.H) };
+  const s = progScreen();
+  return s ? { W: Math.max(16, Math.round(Number(s.w)) || 1920), H: Math.max(16, Math.round(Number(s.h)) || 1080) } : { W: 1920, H: 1080 };
 }
 // Слайды PowerPoint — в самом высоком качестве: не меньше 4K и не меньше самого большого монитора
 function slideWidth() { return Math.min(7680, Math.max(3840, ...displays.map((d) => d.pw || d.bw || 0))); }
 
-function sendOutputSettings() {
+// Размер программы — зеркалам для телефонов и «Смотреть» (main.js). Зовёт scSend: сменился экран зала или его размер
+let outSizeSent = '';
+function outSizeSync() {
   const { W, H } = outputSize();
-  window.api.setOutputSettings(settings.res === 'auto' ? { resW: 0, resH: 0 } : { resW: W, resH: H });
-  // «Подгонка» (settings.outFit): 'fit' — растянуть под монитор, 'none' — пиксель в пиксель (меньшее разрешение — меньше на экране) — уходит в scConfig
-  if (typeof scSend === 'function') scSend(); // размер «Основного» — экранам и сценам (screens.js)
+  const k = W + 'x' + H;
+  if (k === outSizeSent) return;
+  outSizeSent = k;
+  window.api.setOutputSettings({ resW: W, resH: H });
+  layoutPreview();
 }
 
-// Размер того, что видно в «Предпросмотре»: выбранный экран или сцена (prevScr), иначе «Основной»
+// Размер того, что видно в «Предпросмотре»: выбранный экран или сцена (prevScr), иначе программа
 function prevShownSize() {
   if (prevScr) { const { w, h } = Compose.screenSize(prevScr.id); if (w && h) return { W: w, H: h }; }
   return outputSize();
@@ -467,7 +464,7 @@ $('prevGrip').addEventListener('pointerdown', (e) => {
 $('prevGrip').addEventListener('dblclick', () => { settings.prevH = 0; saveSettings(); layoutPreview(); });
 
 /* ---------- Что видно в «Предпросмотре»: программа (слои, как раньше), любой экран или сцена из «Экран и вывод» ----------
-   settings.prevScreen — id экрана или 'scene:id' сцены ('' — «Основной»; пункта «Программа» больше нет). Рисует compose.js (та же картинка, что на выходе), без звука;
+   settings.prevScreen — id экрана или 'scene:id' сцены ('' — экран зала; экранов нет — программа). Рисует compose.js (та же картинка, что на выходе), без звука;
    под ним продолжает работать обычный предпросмотр (звук при выключенном выводе, рисование).
    Правая кнопка по «Предпросмотру» — то же меню + «Открыть в отдельном окне» (плавающее окно поверх остальных, main.js). */
 let prevScr = null; // { id, host, h }
@@ -475,6 +472,7 @@ let prevScr = null; // { id, host, h }
 function prevTarget(id) {
   const L = typeof lib !== 'undefined' && lib ? lib : null;
   if (!id || !L) return null;
+  if (id === 'main') { const h = progScreen(); return h ? prevTarget(h.id) : { id: 'main', name: 'Программа', prog: true }; }
   if (id.startsWith('scene:')) { const sc = (L.scenes || []).find((x) => x.id === id.slice(6)); return sc ? { id, name: sc.name || 'Сцена', scene: sc } : null; }
   const s = (L.screens || []).find((x) => x.id === id);
   return s ? { id, name: s.name || 'Экран', screen: s } : null;
@@ -492,8 +490,8 @@ function prevScreenSync() {
   }
   const b = $('prevPick');
   if (b) {
-    b.classList.toggle('on', !!t && t.id !== 'main');
-    b.title = t ? `В предпросмотре — ${t.scene ? 'сцена' : 'экран'} «${t.name}». Щелчок — выбрать другое, правая кнопка по картинке — отдельное окно` : 'В предпросмотре — программа (что в слоях). Щелчок — показать здесь экран или сцену';
+    b.classList.toggle('on', !!t && t.id !== prevTarget('main').id);
+    b.title = t && !t.prog ? `В предпросмотре — ${t.scene ? 'сцена' : 'экран'} «${t.name}». Щелчок — выбрать другое, правая кнопка по картинке — отдельное окно` : 'В предпросмотре — программа (что в слоях). Щелчок — показать здесь экран или сцену';
   }
   // Под экраном/сценой обычный предпросмотр работает дальше (звук, рисунок), но его не видно — только один экран
   prevStage.style.visibility = prevScr ? 'hidden' : '';
@@ -523,7 +521,7 @@ function prevScreenFit() {
 // Меню «что показывать»: у кнопки над «Предпросмотром» или правой кнопкой по нему (at — где открыть)
 function prevScreenMenu(at) {
   const L = typeof lib !== 'undefined' && lib ? lib : null;
-  const cur = prevTarget(settings.prevScreen || '') ? settings.prevScreen : 'main';
+  const cur = prevTarget(settings.prevScreen || '') ? prevTarget(settings.prevScreen).id : (prevTarget('main') || {}).id;
   const pick = (id) => { settings.prevScreen = id; saveSettings(); prevScreenSync(); };
   const r = $('prevPick').getBoundingClientRect();
   const screens = L && Array.isArray(L.screens) ? L.screens : [];
@@ -533,17 +531,17 @@ function prevScreenMenu(at) {
   const float = (id, name) => () => { if (window.api.screensFloat) window.api.screensFloat({ id, name }); else flashStatus('Отдельное окно — только в программе'); };
   const t = prevTarget(cur);
   const outs = [
-    ...screens.filter((s) => s.id !== 'main' && (s.outputs || []).length).map((s) => ({ label: (s.enabled ? '● Выключить вывод «' : '○ Включить вывод «') + s.name + '»',
+    ...screens.filter((s) => (s.outputs || []).length).map((s) => ({ label: (s.enabled ? '● Выключить вывод «' : '○ Включить вывод «') + s.name + '»',
       fn: () => { if (typeof scScreenSet === 'function') scScreenSet(s, { enabled: !s.enabled }, true); } })),
     ...scenes.filter((sc) => (sc.outputs || []).length).map((sc) => ({ label: (sc.on ? '● Выключить вывод сцены «' : '○ Включить вывод сцены «') + sc.name + '»',
       fn: () => { sc.on = !sc.on; if (typeof scSceneOutSet === 'function') scSceneOutSet(sc, true); } })),
   ];
   showMenu(at && at.clientX != null ? at : { clientX: r.left, clientY: r.bottom + 4 }, [
-    { label: 'Открыть в отдельном окне: ' + (t ? t.name : 'Основной'), fn: float(cur, t ? t.name : 'Основной') },
+    { label: 'Открыть в отдельном окне: ' + (t ? t.name : 'Программа'), fn: float(cur || 'main', t ? t.name : 'Программа') },
     '-',
     { label: 'Показывать в предпросмотре', disabled: true, fn() {} },
     ...(screens.length ? ['-', { label: 'Экраны', disabled: true, fn() {} }] : []),
-    ...screens.map((s) => ({ label: mark(s.id) + s.name + off(s.enabled, s.id !== 'main' && (s.outputs || []).length), fn: () => pick(s.id) })),
+    ...screens.map((s) => ({ label: mark(s.id) + s.name + off(s.enabled, (s.outputs || []).length), fn: () => pick(s.id) })),
     ...(scenes.length ? ['-', { label: 'Сцены', disabled: true, fn() {} }] : []),
     ...scenes.map((sc) => ({ label: mark('scene:' + sc.id) + sc.name + off(sc.on, (sc.outputs || []).length), fn: () => pick('scene:' + sc.id) })),
     ...(outs.length ? ['-', ...outs] : []),
@@ -712,14 +710,13 @@ function dispFix() {
   if (typeof scSend === 'function') scSend();
 }
 
-// Кто назначен на монитор (включён он или нет), кроме выхода i у sid ('main' и i = -1 — монитор «Основного»):
+// Кто назначен на монитор (включён он или нет), кроме выхода i у sid:
 // [{ name, on }]. Для предупреждения «этот монитор уже задействован» при назначении
 function dispTaken(display, sid, i) {
   const out = [];
   if (typeof lib === 'undefined' || !lib || !Array.isArray(lib.screens)) return out;
   display = Number(display);
   if (!display) return out;
-  if (!(sid === 'main' && i === -1) && Number(displaySel.value) === display) out.push({ name: '«Основной» (зал)', on: outputOpen });
   for (const z of lib.screens) (z.outputs || []).forEach((y, j) => {
     if (y.kind === 'display' && Number(y.display) === display && !(z.id === sid && j === i)) out.push({ name: `«${z.name}»`, on: !!z.enabled && !y.off });
   });
@@ -790,124 +787,99 @@ function dispLost(list) {
 
 function fillDisplays(list) {
   try { dispLost(list); } catch { /* библиотека ещё не загружена */ }
+  const gone = displays.filter((d) => !list.some((x) => x.id === d.id)).map((d) => d.id);
   displays = list;
-  const keep = Number(displaySel.value) || Number(settings.outDisplay);
-  displaySel.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Не назначен' }),
-    ...list.map((d) => Object.assign(document.createElement('option'), { value: d.id, textContent: d.label })));
-  // Монитор зала сам не подбирается: не назначен — вывод зала не включается (раньше брался любой второй монитор
-  // и зал выходил на монитор сцены). Свой монитор пропал, а «на замену» нашёлся занятый другим выходом — тоже не берём
-  let stillThere = keep || settings.outDisplayKey ? dispFind(keep || -1, settings.outDisplayKey) : null;
-  if (stillThere && stillThere.id !== keep && !dispSure(stillThere, settings.outDisplayKey) && dispTaken(stillThere.id, 'main', -1).length) stillThere = null;
-  displaySel.value = stillThere ? String(stillThere.id) : '';
-  // Нашёлся свой монитор — запомнить его новый id и место (выбранный «на замену» не запоминаем: вернётся свой — встанет он)
-  if (stillThere && dispSure(stillThere, settings.outDisplayKey) && (settings.outDisplay !== stillThere.id || settings.outDisplayKey !== dispKey(stillThere))) {
-    settings.outDisplay = stillThere.id;
-    settings.outDisplayKey = dispKey(stillThere);
-    saveSettings();
-  }
-  // Вывод зала уже открыт, а свой монитор нашёлся другой (при запуске Windows ещё расставляла мониторы) — перенести вывод туда.
-  // Раньше окно оставалось на чужом мониторе до «выключить — включить»
-  if (stillThere && outputOpen && outDispNow != null && outDispNow !== stillThere.id) window.api.openOutput(stillThere.id);
   try { dispFix(); } catch { /* библиотека ещё не загружена — dispFix позовёт scInit */ }
+  if (gone.length) hallLost(gone); // после dispFix: тот же монитор мог вернуться с новым id
   for (const d of list) dispSeen.add(d.id);
-  sendOutputSettings();
   layoutPreview();
   if (typeof scOutputChanged === 'function') scOutputChanged(); // список мониторов в Редакторе сцен
   if (typeof ScreensWizard !== 'undefined') ScreensWizard.seen(list); // новый монитор — предложить настроить
 }
 
-let outDispNow = null; // на каком мониторе сейчас открыт вывод зала (сообщает main.js)
-function setOutputState({ open, displayId }) {
-  const changed = outputOpen !== open;
-  outputOpen = open;
-  outDispNow = open && displayId != null ? Number(displayId) : null;
-  if (changed && typeof mcEmit === 'function') queueMicrotask(() => mcEmit('output', { on: open }));
-  if (changed && typeof scOutputChanged === 'function') queueMicrotask(scOutputChanged); // точка «выводится» у «Основного»
-  if (changed) prevAudio(); // вывод открыли — звук уходит туда, закрыли — звучит предпросмотр
-  toggleBtn.textContent = open ? 'Выключить вывод' : 'Включить вывод';
-  toggleBtn.classList.toggle('on', open);
-  // Галочка в шапке «Предпросмотра»
-  if (typeof lib !== 'undefined' && lib) outGroupsSync();
-  if (open && displayId != null) displaySel.value = displayId;
+// Монитор зала отключили: «Зал» выключается и сам не вернётся (решение владельца 23.12.2026), сцены — возвращаются.
+// У экрана остался другой открытый выход (второй проектор, NDI) — он продолжает показывать
+function hallLost(gone) {
+  if (typeof lib === 'undefined' || !lib || !Array.isArray(lib.screens) || (window.wpIsClient && window.wpIsClient())) return;
+  let ch = false;
+  for (const s of lib.screens) {
+    if (!s.enabled || outGroupOf(s, false) !== 'hall' || outReady(s)) continue;
+    if (!(s.outputs || []).some((o) => o.kind === 'display' && !o.off && gone.includes(Number(o.display)))) continue;
+    s.enabled = false;
+    ch = true;
+  }
+  if (ch) { saveLib(); if (typeof scSend === 'function') scSend(); }
 }
-
-// На монитор с окном программы выводить нельзя (решение владельца) — main.js тоже не откроет
-const HERE_MSG = 'На этом мониторе окно программы — сюда выводить нельзя. Выберите другой монитор (Редактор сцен → «Основной» → «Схема»)';
-const dispHere = (id) => !!(displays.find((d) => d.id === Number(id)) || {}).here;
-const toggleOutput = () => {
-  if (outputOpen) window.api.closeOutput();
-  else if (!mainAssigned()) nomonWarn();
-  else if (dispHere(displaySel.value)) flashStatus(HERE_MSG);
-  else window.api.openOutput(Number(displaySel.value));
-};
-toggleBtn.addEventListener('click', toggleOutput);
-displaySel.addEventListener('change', () => {
-  settings.outDisplay = Number(displaySel.value); // монитор «Основного» запоминается
-  settings.outDisplayKey = dispKey(displays.find((d) => d.id === settings.outDisplay)); // и его имя — если Windows сменит id
-  saveSettings();
-  if (outputOpen) { if (mainAssigned()) window.api.openOutput(Number(displaySel.value)); else window.api.closeOutput(); }
-  sendOutputSettings();
-  layoutPreview();
-});
 
 /* ----- Группы вывода «Зал» и «Сцена» — галочки над «Предпросмотром» -----
    У экрана (lib.screens) и сцены (lib.scenes) — group: 'hall' | 'stage' | 'none' (Редактор сцен → «Группа»).
-   По умолчанию экраны (и «Основной») — «Зал», сцены — «Сцена». Галочка включает/выключает выход всех из своей группы;
-   «Основной» — это его монитор (outputOpen) и дополнительные выходы (s.enabled) вместе. */
+   По умолчанию экраны — «Зал», сцены — «Сцена». Галочка включает/выключает выход всех из своей группы. */
 const OUT_GROUPS = { hall: 'Зал', stage: 'Сцена' };
 function outGroupOf(x, scene) { return x.group || (scene ? 'stage' : 'hall'); }
-// Кто в группе: [{ name, on, set(v) }]; экран или сцена без выходов не в счёт («Основной» — всегда: у него есть монитор)
+// Кто в группе: [{ name, on, set(v) }]; экран или сцена без выходов не в счёт
+// Есть ли куда выводить прямо сейчас: включённый выход — окно, NDI или подключённый монитор без окна программы
+function outReady(z) {
+  return (z.outputs || []).some((o) => o && !o.off && (o.kind !== 'display' || !displays.length || displays.some((d) => d.id === Number(o.display) && !d.here)));
+}
 function outGroupMembers(g) {
   const L = typeof lib !== 'undefined' && lib ? lib : null;
   if (!L || !Array.isArray(L.screens)) return [];
   const list = [];
   for (const s of L.screens) {
     if (outGroupOf(s, false) !== g) continue;
-    if (s.id === 'main') list.push({ name: s.name || 'Основной', on: mainOutOn(), set: (v) => mainOutSet(v, true), src: s,
-      can: !!(mainAssigned() && !mainAssigned().here) || (s.outputs || []).length > 0 }); // can: есть куда выводить
-    else if ((s.outputs || []).length) list.push({ name: s.name || 'Экран', on: !!s.enabled, set: (v) => { s.enabled = v; }, src: s });
+    if ((s.outputs || []).length) list.push({ name: s.name || 'Экран', on: !!s.enabled, set: (v) => { s.enabled = v; }, src: s });
   }
   for (const sc of L.scenes || []) {
     if (outGroupOf(sc, true) === g && (sc.outputs || []).length) list.push({ name: sc.name || 'Сцена', on: !!sc.on, set: (v) => { sc.on = v; }, src: sc, scene: true });
   }
   return list;
 }
-// «Основной»: монитор зала + его дополнительные выходы
-function mainOutOn() { const m = lib && lib.screens && lib.screens.find((s) => s.id === 'main'); return outputOpen || !!(m && m.enabled && (m.outputs || []).length); }
-function mainOutSet(on, quiet) {
-  const m = lib && lib.screens && lib.screens.find((s) => s.id === 'main');
-  if (on && !outputOpen && displays.length) {
-    if (!mainAssigned()) { if (!(m && (m.outputs || []).length)) nomonWarn(); } // доп. выходы «Основного» включатся сами
-    else if (dispHere(displaySel.value)) flashStatus(HERE_MSG);
-    else window.api.openOutput(Number(displaySel.value));
+const hallOn = () => outGroupMembers('hall').some((x) => x.on);
+// Включить нечего: экран ещё не создан, у него нет выхода или монитор не подключён. Только в ответ на нажатие, не при запуске
+function outNone(g) {
+  const list = outGroupMembers(g);
+  const hall = g === 'hall';
+  let text;
+  if (!list.length) text = hall ? 'Экран зала ещё не создан или у него нет выхода. Создайте экран и выберите, куда он выводит.' : 'Экран сцены ещё не создан или у него нет выхода. Создайте сцену и выберите, куда она выводит.';
+  else {
+    const outs = list.flatMap((x) => x.src.outputs || []).filter((o) => o && !o.off);
+    text = !outs.length ? 'Все выходы сняты галочкой «Выход включён» — включите нужный в Редакторе сцен.'
+      : outs.some((o) => displays.some((d) => d.id === Number(o.display) && d.here)) ? 'На выбранном мониторе окно программы — сюда выводить нельзя. Выберите другой монитор.'
+        : 'Выбранный монитор не подключён. Подключите его или выберите другой.';
   }
-  if (!on && outputOpen) window.api.closeOutput();
-  if (m) m.enabled = !!on && !!(mainAssigned() || (m.outputs || []).length); // некуда выводить — не включается
-  if (!quiet) { saveLib(); if (typeof scSend === 'function') scSend(); if (typeof scOutputChanged === 'function') scOutputChanged(); }
+  Notify.show({ kind: 'warn', id: 'nomon', title: OUT_GROUPS[g] + ': вывод не включён', text, actions: [{ label: 'Настроить экраны', run: () => ScreensWizard.open() }] });
 }
 function outGroupSet(g, on) {
   const list = outGroupMembers(g);
-  if (!list.length) return;
-  list.forEach((x) => x.set(on));
-  // Ни одного назначенного монитора (у «Основного» не выбран, у остальных выходов нет) — ничего не включилось
-  const none = on && !list.some((x) => x.can !== false);
+  const can = on ? list.filter((x) => outReady(x.src)) : list;
+  if (!can.length) { if (on) outNone(g); return; }
+  can.forEach((x) => x.set(on));
+  Notify.close('nomon');
+  saveLib();
   if (typeof scSend === 'function') scSend();
   if (typeof scOutputChanged === 'function') scOutputChanged();
   if (typeof stPanelRefresh === 'function') stPanelRefresh();
-  if (none) nomonWarn(); else flashStatus(`${OUT_GROUPS[g]}: вывод ${on ? 'включён' : 'выключен'}`);
+  flashStatus(`${OUT_GROUPS[g]}: вывод ${on ? 'включён' : 'выключен'}`);
 }
+let hallWas = null; // событие макросов «Внешний экран»
 function outGroupsSync() {
   for (const [g, id] of [['hall', 'outToggle'], ['stage', 'stageToggle']]) {
     const b = $(id);
     const list = outGroupMembers(g);
     const on = list.some((x) => x.on);
-    b.disabled = !list.length;
-    b.classList.toggle('on', on);
+    b.classList.toggle('on', on); // выходов нет — кнопка живая: нажатие скажет, что настроить (outNone)
+    b.classList.toggle('no-out', !list.length);
     b.setAttribute('aria-pressed', String(on));
     b.removeAttribute('title'); // вместо подсказки — карточка «куда идёт картинка» (outInfoShow)
     b.setAttribute('aria-label', `${OUT_GROUPS[g]}: ${on ? 'выключить' : 'включить'} вывод`);
   }
   if (outInfoG) outInfoShow(outInfoG);
+  const h = hallOn();
+  if (hallWas !== null && hallWas !== h) {
+    if (typeof mcEmit === 'function') queueMicrotask(() => mcEmit('output', { on: h }));
+    prevAudio();
+  }
+  hallWas = h;
 }
 
 /* ----- Карточка «куда идёт картинка»: наведение на «Зал» / «Сцена» над «Предпросмотром» -----
@@ -922,11 +894,7 @@ function outInfoLines(x) {
   const dispLabel = (id) => { const d = displays.find((m) => m.id === Number(id)); return d ? d.label : 'монитор не подключён'; };
   const s = x.src || {};
   const out = [];
-  let W, H;
-  if (!x.scene && s.id === 'main') {
-    ({ W, H } = outputSize());
-    out.push(mainAssigned() || outputOpen ? `${outputOpen ? '' : '○ '}Монитор зала — ${dispLabel(displaySel.value)}` : '○ Монитор зала — не назначен');
-  } else ({ w: W, h: H } = Compose.screenSize(x.scene ? 'scene:' + s.id : s.id));
+  let { w: W, h: H } = Compose.screenSize(x.scene ? 'scene:' + s.id : s.id);
   if (x.scene) { W = Number(s.w) || W; H = Number(s.h) || H; }
   for (const o of s.outputs || []) {
     const mark = o.off ? '○ ' : '';
@@ -952,7 +920,7 @@ function outInfoShow(g) {
     row.append(nm, ...out.map((t) => el('div', 'oi-out', t)));
     kids.push(row);
   }
-  if (!list.length) kids.push(el('div', 'oi-hint', 'В группе нет экранов и сцен с выходами — назначьте группу в Редакторе сцен.'));
+  if (!list.length) kids.push(el('div', 'oi-hint', g === 'hall' ? 'Экран зала ещё не создан. Щелчок — настроить' : 'Экран сцены ещё не создан. Щелчок — настроить'));
   else kids.push(el('div', 'oi-hint', on ? 'Щелчок — выключить вывод' : 'Щелчок — включить вывод'));
   outInfo.replaceChildren(...kids);
   outInfo.hidden = false;
@@ -1129,13 +1097,11 @@ function sendLayers() {
 
 // Звук видео идёт из окна вывода; если ни одно окно со звуком не открыто — звучит предпросмотр (без эха)
 function outHasSound() {
-  if (outputOpen) return true;
   const outs = typeof scOpenOuts !== 'undefined' ? scOpenOuts : [];
   const L = typeof lib !== 'undefined' && lib ? lib : {}; // lib — из playlist.js (грузится позже)
   const screensL = L.screens || [];
   const scenesL = L.scenes || [];
-  return outs.some((o) => o.kind !== 'ndi' && (o.screen === 'main'
-    || screensL.some((s) => s.id === o.screen && s.sound)
+  return outs.some((o) => o.kind !== 'ndi' && (screensL.some((s) => s.id === o.screen && s.sound)
     || scenesL.some((sc) => 'scene:' + sc.id === o.screen && sc.outSound)));
 }
 let prevSinkWant = null;
@@ -1236,7 +1202,7 @@ function present(build, label, instant, layer, trOwn) {
   const tr = instant ? { type: 'none', ms: 0 } : trOwn || transition();
   window.api.show({ content, transition: tr, layer: id });
   // Предпросмотр: звук только у видеофайлов, а слышно его, лишь когда вывод закрыт (prevAudio)
-  Scene.show(prevStage, Compose.lookFor('main', { ...content, sound: content.type === 'video' && !!content.sound }), tr, id); // тема «Основного», если задана
+  Scene.show(prevStage, Compose.lookFor('main', { ...content, sound: content.type === 'video' && !!content.sound }), tr, id); // тема экрана зала, если задана
   Compose.progShow({ ...content, sound: false }, tr, id);
   // Что подсвечено в списках как «на экране» — запоминаем после того, как вызвавший код это отметит
   // Overlay подсветку основной презентации не ставит и не снимает
@@ -3839,7 +3805,6 @@ if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechang
 /* ---------- Старт ---------- */
 
 window.api.onDisplays(fillDisplays);
-window.api.onOutputState(setOutputState);
 // Закрыть программу (крестик окна, Alt+F4): свой вопрос без звука Windows (main.js: app:ask-close → app:close-ok)
 if (window.api.onAskClose) window.api.onAskClose(() => {
   const dlg = $('closeDialog');
@@ -3863,12 +3828,7 @@ if (window.api.onAskClose) window.api.onAskClose(() => {
     window.api.closeOk();
   }, { once: true });
 });
-window.api.getDisplays().then((list) => {
-  fillDisplays(list);
-  // «Включать вывод при запуске»: только на отдельный монитор — главный (где окно оператора) не закрываем
-  const d = list.find((x) => x.id === Number(displaySel.value));
-  if (settings.outAutoOn && !outputOpen && d && !d.here) toggleOutput();
-});
+window.api.getDisplays().then(fillDisplays); // «Включать вывод при запуске» — screens.js: scInit
 onSettingChanged('init');
 media = loadList('cp.media');
 tracks = loadList('cp.tracks');
