@@ -355,12 +355,13 @@ function saveSync() {
 // Что уходит на телефон. Слайды — уже собранные программой (Songs.build): порядок аранжировки, повторы,
 // id слайда — постоянный (к нему потом привяжутся пометки и «что сейчас на экране»)
 const SHEET_RE = /^[\w-]{1,40}\.(jpg|png)$/;
+const noTags = (t) => t.replace(/<\/?[biu]>/gi, ''); // <b> <i> <u> — только для экрана, телефон показывает текст как есть
 function songPay(it) {
   const s = it.song || {};
   const p = {
     id: String(it.id), name: clean(it.name, 200),
     slides: (Array.isArray(it.slides) ? it.slides : []).filter((z) => z && z.id && typeof z.text === 'string')
-      .map((z) => ({ id: String(z.id), part: String(z.part || ''), label: String(z.label || ''), occ: Number(z.occ) || 1, pi: Number(z.pi) || 0, text: z.text, ...(typeof z.text2 === 'string' && z.text2.trim() ? { text2: z.text2 } : {}) })),
+      .map((z) => ({ id: String(z.id), part: String(z.part || ''), label: String(z.label || ''), occ: Number(z.occ) || 1, pi: Number(z.pi) || 0, text: noTags(z.text), ...(typeof z.text2 === 'string' && z.text2.trim() ? { text2: noTags(z.text2) } : {}) })),
   };
   if (s.number) p.number = String(s.number);
   if (s.ccli) p.ccli = String(s.ccli);

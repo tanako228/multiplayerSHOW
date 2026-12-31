@@ -305,7 +305,7 @@ function stChordsOf(item, slide) {
   if (!src || !slide || slide.k !== 'text') return [];
   let c = stSheets.get(item.id);
   if (!c || c.src !== src) { c = { src, sheet: Chords.sheet(src) }; stSheets.set(item.id, c); }
-  return Chords.forText(c.sheet, slide.text || '');
+  return Chords.forText(c.sheet, Scene.richPlain(slide.text));
 }
 
 /* ----- Таймеры ----- */

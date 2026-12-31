@@ -155,9 +155,11 @@ function svcFontsUse() {
   const used = new Set(Object.values(lib.themeFor || {}).filter(Boolean));
   for (const { item } of workEntries()) {
     if (item.theme) used.add(item.theme);
+    for (const f of Object.values(item.fmt || {})) add(f.font, item.name);
     for (const s of item.slides || []) {
       if (s.theme) used.add(s.theme);
       for (const o of (s.look && s.look.objs) || []) if (o.kind === 'text') add(o.font, item.name);
+      for (const f of Object.values(s.fmt || {})) add(f.font, item.name);
       for (const e of s.elements || []) if (e.font) add(e.font, item.name);
     }
   }

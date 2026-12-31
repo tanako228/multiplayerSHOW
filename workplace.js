@@ -37,7 +37,7 @@ const HEAVY_MAX = 8 * 1024 * 1024;
 
 // Каналы, которые B всегда выполняет у себя: своё окно и программа (закрыть, версия, обновление, буфер обмена),
 // снимок своего окна, редактор (окно редактора открывается на B), сам удалённый режим
-const LOCAL = new Set(['app:close-ok', 'app:closing', 'app:version', 'clip:get', 'clip:set', 'output:freezePrev',
+const LOCAL = new Set(['ui:zoom', 'app:close-ok', 'app:closing', 'app:version', 'clip:get', 'clip:set', 'output:freezePrev',
   'editor:open', 'editor:save', 'editor:themes']);
 // События окну оператора A, которые B не пересылаются: команды с телефонов, планшетов и пульта — их выполняет
 // одно окно (A), иначе «дальше» сработало бы дважды; правки библиотеки и показ — свои, адресные (toPeer)

@@ -1096,9 +1096,10 @@ function mpLabel(c) {
   const r = c.tgt.route && mpRt(m, c.tgt.route);
   return 'Карта: ' + (m ? m.name : '') + (c.point ? ' — ' + c.point.name : r ? ' — ' + r.name : '');
 }
-function mpShow(t = mpTarget()) {
+function mpShow(t = mpTarget(), fmt) {
   const c = mpContentFor(t);
   if (!c) return;
+  if (fmt) c.fmt = fmt; // быстрое оформление слайда карты (slidefmt.js)
   const id = autoLayer(c);
   // Карта сменяет слайд в слое: подсветку «на экране» в списках, которую ставил этот слой, снимаем
   const was = layerOn[id];
@@ -1176,7 +1177,7 @@ function mpRenderOut() {
   $('mpLive').title = air ? 'Сейчас на экране' : '';
   // Показанное разошлось с правками — «Обновить на экране»
   let stale = false;
-  if (air && air.tgt) { const now = mpContentFor(air.tgt); stale = !now || JSON.stringify(now) !== JSON.stringify(air); }
+  if (air && air.tgt) { const now = mpContentFor(air.tgt); stale = !now || JSON.stringify(now) !== JSON.stringify({ ...air, sid: undefined, fmt: undefined }); }
   $('mpUpd').hidden = !stale;
   $('mpStudioBtn').classList.toggle('on', mpStudioOn);
   mpStudioSync();
@@ -1204,7 +1205,7 @@ function mpLiveChanged() {
 }
 $('mpShow').addEventListener('click', () => mpShow());
 $('mpClear').addEventListener('click', mpUnshow);
-$('mpUpd').addEventListener('click', () => { const air = mpAir(); if (air && air.tgt) mpShow(air.tgt); });
+$('mpUpd').addEventListener('click', () => { const air = mpAir(); if (air && air.tgt) mpShow(air.tgt, air.fmt); });
 $('mpToPl').addEventListener('click', () => mpToPlaylist());
 $('mpStudioBtn').addEventListener('click', () => mpStudio(!mpStudioOn));
 

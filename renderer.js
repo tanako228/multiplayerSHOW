@@ -1449,6 +1449,7 @@ function setTab(name) {
   const lists = (t) => t === 'service' || t === 'screen' || t === 'bible'; // вкладки, где слева плейлисты и «Содержание»
   if (lists(prevTab) && sideDrawn) sideTops = [$('sideBox').scrollTop, $('contentBox').scrollTop, $('contentBox').dataset.view];
   tab = name;
+  if (name !== 'service' && typeof SlideFmt !== 'undefined') SlideFmt.close();
   const onScreen = name === 'screen' || name === 'service';
   if (onScreen) screenPart = name;
   $('screenView').hidden = !onScreen;
@@ -3395,6 +3396,7 @@ const ACTIONS = [
     ['redo', 'Повторить отменённое', ['Ctrl+Shift+KeyZ', 'Ctrl+KeyY'], () => libRedo()],
     ['copyLook', 'Копировать оформление слайда, песни или объекта темы', ['Ctrl+Shift+KeyC'], () => Looks.copy()],
     ['pasteLook', 'Вставить оформление', ['Ctrl+Shift+KeyV'], () => Looks.paste()],
+    ['quickFmt', 'Быстрое оформление: размер, шрифт, цвет, контур, тень', ['Ctrl+Shift+KeyL'], () => SlideFmt.toggle()],
   ]],
   ['Окна', [
     ['pool', 'Медиапул', ['F8'], () => togglePool()],
@@ -3420,6 +3422,10 @@ const ACTIONS = [
     ['screensWiz', 'Настроить экраны: где зал, где эфир', [], () => ScreensWizard.open()],
     ['foldSide', 'Списки слева: свернуть или развернуть', [], () => toggleFold('sideFold')],
     ['foldContent', '«Содержание»: свернуть или развернуть', [], () => toggleFold('contentFold')],
+    ['songHist', 'История и статистика песен', ['Ctrl+KeyH'], () => SongHist.open()],
+    ['uiZoomIn', 'Масштаб программы: крупнее', ['Ctrl+Equal', 'Ctrl+NumpadAdd', 'Ctrl+Shift+Equal'], () => uiZoomStep(1)],
+    ['uiZoomOut', 'Масштаб программы: мельче', ['Ctrl+Minus', 'Ctrl+NumpadSubtract'], () => uiZoomStep(-1)],
+    ['uiZoomReset', 'Масштаб программы: 100%', ['Ctrl+Digit0', 'Ctrl+Numpad0'], () => uiZoomSet(1)],
     ['restoreWork', 'Вернуть последнюю работу (рабочее поле, Библия, окна)', ['Ctrl+Shift+KeyT'], () => sessRestore()],
   ]],
   ['Библия', [
@@ -3494,6 +3500,32 @@ function prettyCombo(c) {
   return typeof MacKeys !== 'undefined' ? MacKeys.label(t) : t; // Mac: «Ctrl + Shift + Z» → «⇧⌘Z»
 }
 
+/* Масштаб всей программы, как у страницы в браузере: Ctrl+ / Ctrl− / Ctrl+0. Экраны зала и сцены не меняются (main.js: ui:zoom).
+   Запоминается на этом компьютере (не в профиле и не в облаке: у каждого монитора свой удобный размер) */
+const UI_ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const uiZoomOk = !!window.api.uiZoom && !!window.api.uiZoomHere;
+let uiZoomNow = Number(localStorage.getItem('mps.uiZoom')) || 1;
+async function uiZoomSet(z, quiet) {
+  if (!uiZoomOk) return;
+  uiZoomNow = z;
+  localStorage.setItem('mps.uiZoom', String(z));
+  const pct = Math.round(z * 100) + '%';
+  $('uiZoomVal').textContent = pct;
+  $('uiZoomOut').disabled = z <= UI_ZOOMS[0];
+  $('uiZoomIn').disabled = z >= UI_ZOOMS[UI_ZOOMS.length - 1];
+  await window.api.uiZoom(z).catch(() => {});
+  if (!quiet) Notify.show({ id: 'uiZoom', text: 'Масштаб программы: ' + pct, kind: 'info' });
+}
+function uiZoomStep(d) {
+  const z = d > 0 ? UI_ZOOMS.find((x) => x > uiZoomNow + 0.001) : UI_ZOOMS.filter((x) => x < uiZoomNow - 0.001).pop();
+  uiZoomSet(z || uiZoomNow);
+}
+$('uiZoomRow').hidden = !uiZoomOk; // на планшете у окна свой масштаб
+$('uiZoomIn').addEventListener('click', () => uiZoomStep(1));
+$('uiZoomOut').addEventListener('click', () => uiZoomStep(-1));
+$('uiZoomVal').addEventListener('click', () => uiZoomSet(1));
+uiZoomSet(uiZoomNow, true);
+
 let keyWait = null; // { id, slot } — ждём новое сочетание в настройках
 
 window.addEventListener('keydown', (e) => {
@@ -3501,7 +3533,14 @@ window.addEventListener('keydown', (e) => {
   // В полях ввода работают только сочетания с Ctrl/Alt и клавиши F1–F12, остальное — для текста
   const typing = ['SELECT', 'INPUT', 'TEXTAREA'].includes(e.target.tagName);
   const dlgs = document.querySelectorAll('dialog[open]');
-  if (dlgs.length) return;
+  if (dlgs.length) {
+    // Масштаб программы — и при открытом окне (если окно само не заняло эти клавиши: рисование, «Убрать» в тексте песни)
+    const c = !e.defaultPrevented && uiZoomOk && comboOf(e);
+    const m = c && keymap();
+    const z = c && ACTION_LIST.find(([id]) => id.startsWith('uiZoom') && m[id].includes(c));
+    if (z) { e.preventDefault(); z[3](); }
+    return;
+  }
   // «Редактор сцен»: стрелки, Delete, Ctrl+C/V/D/A, Ctrl+Enter — элементы сцены (screens.js)
   if (tab === 'scenes' && (!typing || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) && scKey(e)) { e.preventDefault(); return; }
   // «Аудиоредактор»: пробел, Ctrl+Z/Y, Delete, Ctrl+A, Ctrl+S (audioeditor.js); на ползунке пробел тоже слушает

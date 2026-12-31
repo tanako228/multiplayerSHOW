@@ -211,6 +211,7 @@ function teSlideReset() {
     return;
   }
   delete r.slide.look;
+  delete r.slide.fmt;
   teSel = [];
   teSave();
   flushLib(); // сохранить без вида, пока редактор не снял новую копию с темы
@@ -243,6 +244,10 @@ function teOpen() {
   if (!lib) return;
   if (teSlide) {
     if (teSlideEnsure()) { teSel = teSel.filter(teObj); teRenderAll(); return; }
+    // Слайд убрали (отмена вставки, удаление в ленте), а презентация есть — остаться в ней
+    const it = lib.items[teSlide.item];
+    const near = it && it.slides.find((s) => TE_SLIDE_KINDS.includes(s.k));
+    if (near) { teSlide = { item: it.id, sid: near.id }; teSel = []; teOpen(); return; }
     teSlide = null;
     teSel = [];
     flashStatus('Этого слайда больше нет — открыты темы');
@@ -344,10 +349,96 @@ function teThumbSoon() {
 
 /* ===== Слева: темы и шаблоны ===== */
 
+/* Слайды презентации прямо в редакторе: объединить, копировать, вставить, дублировать, удалить.
+   tePick — выделенные в списке (Ctrl и Shift+щелчок); teInList — последний щелчок был по списку: Ctrl+C/V/D и Delete — про слайды,
+   щелчок по холсту — снова про объекты */
+let tePick = new Set();
+let teInList = false;
+document.addEventListener('pointerdown', (e) => { if (tab === 'themes' && !e.target.closest('.ctx-menu')) teInList = !!teSlide && !!e.target.closest('#teThemes'); }, true);
+function tePicked() {
+  const r = teSlideRef();
+  if (!r) return [];
+  const list = r.item.slides.filter((s) => tePick.has(s.id) || s === r.slide);
+  return list;
+}
+function tePickClick(e, s, ok) {
+  const r = teSlideRef();
+  if (!r) return;
+  const sl = r.item.slides;
+  if (e.shiftKey) {
+    const [a, b] = [sl.indexOf(r.slide), sl.indexOf(s)].sort((x, y) => x - y);
+    tePick = new Set(sl.slice(a, b + 1).map((x) => x.id));
+  } else if (e.ctrlKey || e.metaKey) {
+    if (s === r.slide) return; // открытый слайд выделен всегда
+    if (tePick.has(s.id)) tePick.delete(s.id); else tePick.add(s.id);
+  } else {
+    tePick = new Set();
+    if (ok && s !== r.slide) { teSlideGo(s.id); return; }
+  }
+  teRenderList();
+}
+// Поменять слайды презентации: fn(item, выделенные) возвращает слайд, который открыть дальше, или false — ничего не вышло
+function teSlidesEdit(fn) {
+  teTextDone(); // набранное на холсте уже в слайде — закрыть поле до перестройки
+  const r = teSlideRef();
+  if (!r) return;
+  const list = tePicked();
+  teSlideTidy(); // нетронутый вид, снятый с темы, в слайд не попадает
+  const next = fn(r.item, list);
+  if (next === false) { teOpen(); return; }
+  tePick = new Set();
+  teSel = [];
+  touched(r.item);
+  dropEmpty([r.item]); // удалили последний слайд — и презентацию (playlist.js)
+  flushLib(); // шаг отмены — до того, как редактор снимет вид следующего слайда
+  if (teSlideOk(next)) teSlide = { item: r.item.id, sid: next.id };
+  renderService();
+  teOpen();
+}
+function teSlidesMerge() {
+  teSlidesEdit((item, list) => mergeSlides(item, mergeList(item, list)) || false);
+}
+function teSlidesDelete() {
+  teSlidesEdit((item, list) => {
+    const at = item.slides.indexOf(list[0]);
+    item.slides = item.slides.filter((s) => !list.includes(s));
+    flashStatus(`Удалено слайдов: ${list.length} · Ctrl+Z — вернуть`);
+    return item.slides.slice(at).find(teSlideOk) || item.slides.slice(0, at).reverse().find(teSlideOk);
+  });
+}
+function teSlidesInsert(slides) {
+  teSlidesEdit((item, list) => {
+    item.slides.splice(item.slides.indexOf(list[list.length - 1]) + 1, 0, ...slides);
+    return slides.find(teSlideOk);
+  });
+}
+const teSlidesDup = () => { teTextDone(); teSlidesInsert(Slides.copy(tePicked().map(teSlideClean))); };
+// Слайд без нетронутого вида, снятого с темы
+function teSlideClean(s) {
+  if (!teSlide || s.id !== teSlide.sid || !teSlide.fresh) return s;
+  const c = { ...s };
+  delete c.look;
+  if (teSlide.els) c.elements = teSlide.els;
+  return c;
+}
+async function teSlidesCopy(cut) {
+  teTextDone();
+  const list = tePicked();
+  if (!(await copySlides(list.map(teSlideClean)))) return;
+  if (cut) teSlidesDelete();
+}
+async function teSlidesPaste() {
+  const clip = await window.api.clipGet();
+  const slides = clip.slides ? Slides.copy(clip.slides) : clip.text && clip.text.trim() ? Slides.parseText(clip.text) : [];
+  if (!slides.length) { flashStatus('В буфере обмена нет слайдов или текста'); return; }
+  teSlidesInsert(slides);
+}
+
 // Режим слайда: вместо тем — слайды этой презентации; щелчок — править другой слайд
 function teRenderSlides(box) {
   const r = teSlideRef();
   if (!r) return;
+  tePick = new Set([...tePick].filter((id) => r.item.slides.some((s) => s.id === id)));
   const head = teEl('div', 'te-slide-head');
   const back = teEl('button', null, 'Все темы');
   back.prepend(Icons.el('theme'));
@@ -357,16 +448,30 @@ function teRenderSlides(box) {
   head.title = 'Свой вид у каждого слайда: правки — только этому слайду, тема и другие слайды не меняются. Правая кнопка — сохранить как тему';
   head.addEventListener('contextmenu', (e) => { e.preventDefault(); teSlideMenu(e, r.item, null); });
   box.append(head);
+  const picked = tePicked();
+  const bar = teEl('div', 'te-slide-bar');
+  const mg = teEl('button', null, picked.length > 1 ? `Объединить (${picked.length})` : 'Объединить');
+  mg.prepend(Icons.el('group'));
+  mg.title = picked.length > 1 ? 'Текст выделенных слайдов — на одном слайде' : 'Объединить со следующим слайдом. Несколько слайдов — выделите их: Ctrl или Shift+щелчок';
+  mg.disabled = !SlideMerge.can(mergeList(r.item, picked));
+  mg.addEventListener('click', teSlidesMerge);
+  bar.append(mg, teEl('span', 'spacer'),
+    teIconBtn('copy', 'Дублировать слайд (Ctrl+D)', teSlidesDup), teIconBtn('trash', 'Удалить слайд (Delete)', teSlidesDelete));
+  box.append(bar);
   const list = teEl('div', 'te-tpls');
   r.item.slides.forEach((s, i) => {
     const ok = TE_SLIDE_KINDS.includes(s.k);
-    const row = teEl('div', 'te-tpl' + (s.id === teSlide.sid ? ' sel' : '') + (ok ? '' : ' off'));
+    const row = teEl('div', 'te-tpl' + (s.id === teSlide.sid ? ' sel' : tePick.has(s.id) ? ' pick' : '') + (ok ? '' : ' off'));
     const n = teEl('span', 'nm', `${i + 1}. ${s.label || Slides.SLIDE_NAMES[s.k] || 'Слайд'}`);
     n.append(teEl('small', null, s.id === teSlide.sid && teSlide.fresh ? 'как в теме' : s.look ? 'свой вид' : ok ? 'как в теме' : 'не текстовый слайд'));
     row.append(ok || ['image', 'video'].includes(s.k) ? teMini(contentOf(r.item, s)) : teEl('div', 'te-mini'), n);
-    row.title = ok ? 'Щелчок — править этот слайд' : 'Картинку, видео и источник в редакторе тем не правят: у них нет текста темы';
-    if (ok) row.addEventListener('click', () => teSlideGo(s.id));
-    if (ok) row.addEventListener('contextmenu', (e) => { e.preventDefault(); teSlideMenu(e, r.item, s); });
+    row.title = ok ? 'Щелчок — править этот слайд. Ctrl или Shift+щелчок — выделить несколько. Правая кнопка — объединить, копировать, удалить' : 'Картинку, видео и источник в редакторе тем не правят: у них нет текста темы';
+    row.addEventListener('click', (e) => tePickClick(e, s, ok));
+    row.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (s.id !== teSlide.sid && !tePick.has(s.id)) { tePick = new Set(); if (!ok) return; teSlideGo(s.id); }
+      teSlideMenu(e, r.item, s);
+    });
     list.append(row);
   });
   box.append(list);
@@ -407,7 +512,19 @@ function teSlideExportTheme(item, slides) {
 // Слайд — ссылка на него; null — вся презентация
 function teSlideMenu(e, item, s) {
   const n = item.slides.filter(teSlideOk).length;
+  const ch = tePicked();
+  const many = ch.length > 1 ? ` (${ch.length})` : '';
   showMenu(e, [
+    ...(s && teSlide && teSlide.item === item.id ? [
+      { label: ch.length > 1 ? 'Объединить в один слайд' + many : 'Объединить со следующим', disabled: !SlideMerge.can(mergeList(item, ch)), title: 'Текст или стихи — на одном слайде; остальные выделенные слайды уберутся', fn: teSlidesMerge },
+      '-',
+      { label: 'Копировать' + many, key: 'Ctrl+C', fn: () => teSlidesCopy(false) },
+      { label: 'Вырезать' + many, key: 'Ctrl+X', fn: () => teSlidesCopy(true) },
+      { label: 'Вставить после', key: 'Ctrl+V', fn: teSlidesPaste },
+      { label: 'Дублировать' + many, key: 'Ctrl+D', fn: teSlidesDup },
+      { label: 'Удалить' + many, key: 'Delete', fn: teSlidesDelete },
+      '-',
+    ] : []),
     ...(s ? [
       { label: 'Сохранить как тему…', title: 'Вид этого слайда станет своей темой — её можно выбрать для любой презентации', fn: () => teSlideSaveTheme(item, [s]) },
       { label: 'Экспортировать как тему…', fn: () => teSlideExportTheme(item, [s]) },
@@ -916,30 +1033,73 @@ function teRenderOverlay() {
    Режим слайда, «Текст слайда» — текст этого слайда (у песни — и в её текст); «Неизменный текст» — текст объекта.
    Пока печатают, холст не перерисовывается (курсор не прыгает); Esc, щелчок мимо — готово, холст и поле справа — заново */
 let teTyping = null; // { o, eds }
+// Текст слайда из редактора. В песне пустая строка — граница слайдов: пока печатают, она размножала бы слайды
+function teSetText(item, slide, t) {
+  slide.text = item && item.song && !item.song.loose ? t.replace(/\n[ \t]*\n+/g, '\n') : t;
+}
+// Что Библия вывела в это окно сейчас: 'v' — стихи, 'r' — ссылка или название перевода, '' — ничего. Окно может быть
+// и «Свой текст»: в окне «Библия» перевод назначают окну по имени (settings.bSlots) — его собственный текст тогда не виден
+function teObEl(o) {
+  const layer = [...$('teStage').querySelectorAll('.layer')].pop();
+  return (o && layer && layer.querySelector(`.ob[data-oid="${CSS.escape(o.id || '')}"]`)) || null;
+}
+function teBibleBox(o) {
+  const el = teObEl(o);
+  return !el ? '' : el.dataset.bv ? 'v' : el.dataset.bval ? 'r' : '';
+}
+// Место Писания на слайде — полями справа
+function teRefFields(b, slide) {
+  const list = Array.isArray(slide.trs) && slide.trs.length ? slide.trs : [slide].concat(slide.par ? [slide.par] : []);
+  list.forEach((tr, ti) => {
+    const inp = Object.assign(document.createElement('input'), { type: 'text', value: tr.ref || '' });
+    inp.setAttribute('aria-label', 'Ссылка');
+    inp.addEventListener('input', () => teEdit(() => qeRefSet(slide, ti, inp.value), { list: false }));
+    inp.addEventListener('keydown', (e) => e.stopPropagation());
+    teUi.row(b, 'Ссылка', inp);
+  });
+}
+// Стихи слайда — полями справа (только этот слайд, файл Библии не меняется)
+function teVerseFields(b, slide) {
+  const list = Array.isArray(slide.trs) && slide.trs.length ? slide.trs : [slide].concat(slide.par ? [slide.par] : []);
+  list.forEach((tr, ti) => {
+    if (list.length > 1) b.append(teEl('div', 'te-hint', tr.translation || `Перевод ${ti + 1}`));
+    (tr.verses || []).forEach((v, vi) => {
+      const ta = Object.assign(document.createElement('textarea'), { rows: 3, value: v.t || '' });
+      ta.setAttribute('aria-label', `Стих ${v.n}`);
+      ta.addEventListener('input', () => teEdit(() => qeVerseSet(slide, ti, vi, ta.value), { list: false }));
+      ta.addEventListener('keydown', (e) => e.stopPropagation());
+      teUi.row(b, `Стих ${v.n}`, ta);
+    });
+  });
+}
 function teTextEdit(o, pt) {
   if (!o || o.kind !== 'text' || o.locked) return false;
   if (teTyping && teTyping.o === o) return true;
   const r = teSlideRef();
   const slideText = o.bind === 'content' && r && r.slide.k === 'text';
-  const bible = o.bind === 'content' && r && r.slide.k === 'bible';
-  if (!slideText && !bible && (o.bind && o.bind !== 'static')) return false;
+  const inBox = teBibleBox(o);
+  const bible = inBox === 'v' && !!r && r.slide.k === 'bible';
+  const refBox = inBox === 'r' && !!r && r.slide.k === 'bible';
+  if (inBox && !bible && !refBox) return false; // в режиме темы здесь пример — править нечего
+  if (!slideText && !bible && !refBox && (o.bind && o.bind !== 'static')) return false;
   if (teRO()) { teEdit(() => {}); return true; } // то же сообщение «стандартную тему менять нельзя»
-  const layer = [...$('teStage').querySelectorAll('.layer')].pop();
-  const box = layer && layer.querySelector(`.ob[data-oid="${CSS.escape(o.id || '')}"]`);
+  const box = teObEl(o);
   const el = box && box.querySelector('.tx');
   if (!el) return false;
   // Стих Библии (только в этом слайде) — каждый стих своим полем (scene.js: span.vt)
   const vts = bible ? [...el.querySelectorAll('.vt[data-ti][data-vi]')] : [];
   if (bible && !vts.length) return false;
+  if (refBox && !el.querySelector('[data-refs]') && !el.matches('[data-refs]')) return false; // название перевода
   teTextDone();
+  const rfs = bible || refBox ? qeRefSpans(box, r.slide) : []; // место Писания — своё окно или строка под стихом
   $('teOverlay').classList.add('typing');
   const after = () => { Scene.refit($('teStage')); teThumbSoon(); teSave(); };
   const opts = (set) => ({ onInput: (t) => { set(t); after(); }, onEsc: () => teTextDone(), onEnter: () => teTextDone() });
-  const eds = bible
-    ? vts.map((v) => RichText.attach(v, opts((t) => { const ref = teSlideRef(); const x = ref && qeVerse(ref.slide, Number(v.dataset.ti), Number(v.dataset.vi)); if (x) x.t = t; })))
+  const eds = bible || refBox
+    ? rfs.map((x) => RichText.attach(x.el, opts((t) => { const ref = teSlideRef(); if (ref) qeRefSet(ref.slide, x.ti, t); }))).concat(vts.map((v) => RichText.attach(v, opts((t) => { const ref = teSlideRef(); if (ref) qeVerseSet(ref.slide, Number(v.dataset.ti), Number(v.dataset.vi), t); }))))
     : [RichText.attach(el, opts((t) => {
       const ref = teSlideRef();
-      if (slideText) { if (ref) ref.slide.text = t; } else o.text = t;
+      if (slideText) { if (ref) teSetText(ref.item, ref.slide, t); } else o.text = t;
       const ta = $('teTextVal');
       if (ta && document.activeElement !== ta) ta.value = t;
     }))];
@@ -1314,10 +1474,27 @@ function teGroup(on) {
   teRenderOverlay();
   flashStatus(on ? 'Сгруппировано — двигаются вместе' : 'Группа разобрана');
 }
+// Что сейчас написано в текстовом поле, которое берёт текст из слайда; у остальных объектов — null
+let teClipText = Promise.resolve('');
+function teObjText(o) {
+  if (o.kind !== 'text' || o.bind === 'timer' || ((!o.bind || o.bind === 'static') && !teBibleBox(o))) return null;
+  const r = teSlideRef();
+  if (o.bind === 'content' && r && r.slide.k === 'text') return r.slide.text || '';
+  const ob = teObEl(o);
+  const tx = ob && ob.querySelector('.tx');
+  if (!tx) return null;
+  const vts = [...tx.querySelectorAll('.vt')];
+  return vts.length ? vts.map((v) => RichText.fromDom(v)).join(' ') : RichText.fromDom(tx);
+}
 function teCopy(cut) {
   const sel = teSelObjs();
   if (!sel.length) return;
   teClip = clone(sel);
+  // Поле «Текст слайда» на другом слайде показало бы его собственный текст — запоминаем, что было написано здесь
+  if (teSlideRef()) teClip.forEach((o, i) => { const t = teObjText(sel[i]); if (t != null) o.copied = t; });
+  // Тот же текст — в буфер обмена: его можно вставить и внутрь другого текста. По буферу tePaste видит, что скопировали последним
+  const text = teClip.map((o) => (o.copied != null ? o.copied : o.kind === 'text' && o.bind === 'static' ? Slides.plain(o.text) : '')).filter(Boolean).join('\n');
+  teClipText = (text.trim() ? window.api.clipSet({ text }) : Promise.resolve()).then(() => window.api.clipGet()).then((c) => c.text).catch(() => '');
   flashStatus(`${cut ? 'Вырезано' : 'Скопировано'} объектов: ${sel.length} — можно вставить в другой шаблон или тему`);
   if (cut) teDelete();
 }
@@ -1331,11 +1508,35 @@ function teClone(list, shift) {
     return c;
   });
 }
-function tePaste() {
+async function tePaste() {
+  if (teSlide) { // на слайд — то, что скопировали последним: объекты, слайды или просто текст
+    const [clip, mine] = await Promise.all([window.api.clipGet(), teClipText]);
+    if (!teTpl()) return;
+    if (!teClip || clip.text !== mine) {
+      if (clip.slides) { teSlidesInsert(Slides.copy(clip.slides)); return; }
+      const text = String(clip.text || '').replace(/\r/g, '').trim();
+      if (text) { teInsert([Themes.obj('text', { name: teSnip(text), text, bind: 'static', w: 80, h: 30, size: 6, max: 6, min: 1, fit: 'shrink' })], true); return; }
+    }
+  }
   if (!teClip || !teClip.length) { flashStatus('Сначала скопируйте объекты (Ctrl+C)'); return; }
-  const here = teClip.some((o) => teObj(o.id) || teObjs().some((x) => x.x === o.x && x.y === o.y && x.kind === o.kind));
-  teInsert(teClone(teClip, here), false);
+  const list = teClip.map(({ copied, ...o }) => (teSlide && copied != null ? { ...o, bind: 'static', text: copied, name: teSnip(copied) } : o));
+  const at = (x, o) => x.kind === o.kind && ['x', 'y', 'w', 'h'].every((k) => Math.abs(x[k] - o[k]) < 1);
+  // Текст с другого слайда лёг бы ровно поверх здешнего — делим место: здешний сверху, вставленный снизу
+  const own = teSlide && list.length === 1 && teClip[0].copied != null && !teObj(teClip[0].id) && teObjs().find((x) => (x.bind === 'content' || teBibleBox(x) === 'v') && !x.locked && !x.rot && at(x, list[0]));
+  if (own && own.h >= 20) {
+    const [c] = teClone(list, false);
+    const h = r1((own.h - 2) / 2);
+    c.y = r1(own.y + own.h - h);
+    c.h = h;
+    teEdit(() => { own.h = h; teTpl().objs.push(c); teSel = [c.id]; }, { insp: true });
+    teRenderOverlay();
+    teSyncBar();
+    return;
+  }
+  const here = list.some((o) => teObj(o.id) || teObjs().some((x) => x.x === o.x && x.y === o.y && x.kind === o.kind));
+  teInsert(teClone(list, here), false);
 }
+const teSnip = (t) => Slides.plain(t).split('\n')[0].slice(0, 24) || 'Текст';
 function teDup() { const sel = teSelObjs(); if (sel.length) teInsert(teClone(sel, true), false); }
 function teToggle(key) {
   const sel = teSelObjs();
@@ -1654,13 +1855,13 @@ function teInspSlide(fs, t, tpl) {
   U.row(b, 'Подпись', U.text(s, 'label', '', 'Куплет 1, Припев…'));
   if (s.k === 'text') {
     const ta = Object.assign(document.createElement('textarea'), { rows: 4, value: s.text || '' });
-    ta.addEventListener('input', () => teEdit(() => { s.text = ta.value; }, { list: false }));
+    ta.addEventListener('input', () => teEdit(() => teSetText(t.item, s, ta.value), { list: false }));
     ta.addEventListener('keydown', (e) => e.stopPropagation());
     U.row(b, 'Текст слайда', ta);
     U.hint(b, 'Или двойной щелчок по тексту на холсте — правьте прямо на слайде (Ctrl+B, Ctrl+I, Ctrl+U — жирный, курсив, подчёркнутый).');
   }
+  if (s.k === 'bible') { teVerseFields(b, s); teRefFields(b, s); }
   if (s.k === 'bible') U.hint(b, 'Двойной щелчок по стиху на холсте — правьте его текст прямо на слайде (только в этом слайде, файл Библии не меняется).');
-  if (s.k === 'bible') U.hint(b, `Стих: ${s.ref || ''}.`);
   if (s.k === 'custom') U.hint(b, 'Текст и картинки этого слайда — объекты слева: выберите и правьте, «T» — добавить текст.');
   U.row(b, 'Безопасная зона', U.range(tpl, 'safe', 5, { min: 0, max: 15, step: 0.5, unit: '%' }));
   U.hint(b, 'Правки — только этому слайду: тема и другие слайды не меняются. Сохраняется сразу; если слайд на экране — «Обновить на экране».');
@@ -2031,7 +2232,11 @@ function teInspText(fs, o) {
   b.append(Looks.strip([o]));
   b = U.sec(fs, 'Текст', true);
   U.row(b, 'Что выводить', U.sel(o, 'bind', 'static', Object.entries(Themes.BINDS), true));
-  if (o.bind === 'static') {
+  const bibleIn = teSlideRef() && teSlideRef().slide.k === 'bible' ? teBibleBox(o) : '';
+  if (bibleIn) {
+    U.hint(b, 'В это окно Библия выводит стих или ссылку — правьте их здесь (только на этом слайде).');
+    if (bibleIn === 'v') teVerseFields(b, teSlideRef().slide); else teRefFields(b, teSlideRef().slide);
+  } else if (o.bind === 'static') {
     const ta = Object.assign(document.createElement('textarea'), { id: 'teTextVal', rows: 3, value: o.text || '' });
     ta.addEventListener('input', () => teEdit(() => { o.text = ta.value; }, { list: false }));
     b.append(ta);
@@ -2046,7 +2251,7 @@ function teInspText(fs, o) {
     // Режим слайда: текст этого слайда правится прямо здесь (у песни — уходит и в её текст)
     const s = teSlideRef().slide;
     const ta = Object.assign(document.createElement('textarea'), { id: 'teTextVal', rows: 4, value: s.text || '' });
-    ta.addEventListener('input', () => teEdit(() => { s.text = ta.value; }, { list: false }));
+    ta.addEventListener('input', () => teEdit(() => teSetText(teSlideRef().item, s, ta.value), { list: false }));
     b.append(ta);
   } else U.hint(b, o.bind === 'content' && teSlide ? 'Сюда встаёт текст слайда.' : o.bind === 'content' ? 'Сюда встаёт текст слайда: строки песни или стих. Пример — выбор «Пример» под холстом.' : 'Данные берутся из программы. Если их нет (например, у песни не указан CCLI), поле просто не выводится.');
   const fb = teEl('button', 'te-fontbtn', teFontName(o.font));
@@ -2265,6 +2470,12 @@ function teKey(e) {
   const ctrl = e.ctrlKey || e.metaKey;
   const k = e.code;
   const has = teSel.length > 0;
+  if (teSlide && teInList) { // щёлкали по списку слайдов — клавиши про слайды
+    if (ctrl && !e.shiftKey) {
+      const f = { KeyC: () => teSlidesCopy(false), KeyX: () => teSlidesCopy(true), KeyV: teSlidesPaste, KeyD: teSlidesDup, KeyA: () => { tePick = new Set(teSlideRef().item.slides.map((s) => s.id)); teRenderList(); } }[k];
+      if (f && teSlideRef()) { f(); return true; }
+    } else if (e.key === 'Delete') { teSlidesDelete(); return true; }
+  }
   if (ctrl) {
     if (k === 'Enter' || k === 'NumpadEnter') { teApply(); return true; }
     if (k === 'KeyA') { teSel = teObjs().filter((o) => !o.hidden).map((o) => o.id); teSelChanged(); return true; }

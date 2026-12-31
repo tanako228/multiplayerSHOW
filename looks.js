@@ -14,17 +14,17 @@ const Looks = (() => {
   // Надписи, вписанные в сам вид слайда (не текст слайда)
   const captions = (look) => (look && look.objs ? look.objs.filter((o) => o.kind === 'text' && o.bind === 'static' && String(o.text || '').trim()) : []);
 
-  /* ----- Слайды и презентации ----- */
+  /* ----- Слайды и презентации (fmt — «Быстрое оформление», slidefmt.js) ----- */
   function copySlide(x) {
     const { item, slide } = x;
     const texty = TEXTY.includes(slide.k);
     clip = { name: slide.label || item.name, texty, theme: texty ? themeIdFor(Slides.themeKind(slide), item, slide) : '', tpl: slide.tpl || item.tpl || '',
-      look: slide.look ? clone(slide.look) : null, custom: slide.k === 'custom', trans: slide.trans || item.trans ? clone(slide.trans || item.trans) : null };
+      look: slide.look ? clone(slide.look) : null, fmt: slide.look ? null : SlideFmt.both(item, slide), custom: slide.k === 'custom', trans: slide.trans || item.trans ? clone(slide.trans || item.trans) : null };
     flashStatus(`Оформление скопировано. Выделите другие слайды или песню и нажмите ${key('pasteLook') || '«Вставить оформление»'}`);
   }
   function copyItem(item) {
     const s = item.slides.find((y) => TEXTY.includes(y.k));
-    clip = { name: item.name, texty: !!s, theme: s ? themeIdFor(Slides.themeKind(s), item, {}) : '', tpl: item.tpl || '', look: null, custom: false, trans: item.trans ? clone(item.trans) : null };
+    clip = { name: item.name, texty: !!s, theme: s ? themeIdFor(Slides.themeKind(s), item, {}) : '', tpl: item.tpl || '', look: null, fmt: item.fmt ? clone(item.fmt) : null, custom: false, trans: item.trans ? clone(item.trans) : null };
     flashStatus(`Оформление скопировано. Выделите другие слайды или песню и нажмите ${key('pasteLook') || '«Вставить оформление»'}`);
   }
   // Оформить слайд: своя тема пишется, только если без неё вышло бы не то
@@ -34,6 +34,7 @@ const Looks = (() => {
     delete slide.theme;
     if (clip.theme && themeIdFor(Slides.themeKind(slide), item, slide) !== clip.theme) slide.theme = clip.theme;
     put(slide, 'tpl', whole ? '' : clip.tpl);
+    put(slide, 'fmt', whole || !clip.fmt ? null : clone(clip.fmt));
     if (slide.k === 'custom') { // у своего слайда блоки — его содержимое: меняется только фон
       if (clip.look && slide.look) { slide.look.bg = clone(clip.look.bg); slide.look.media = clip.look.media ? clone(clip.look.media) : null; }
       return;
@@ -52,7 +53,7 @@ const Looks = (() => {
     let n = 0;
     if (target.items) {
       for (const it of target.items) {
-        if (clip.texty) { put(it, 'theme', clip.theme); put(it, 'tpl', clip.tpl); }
+        if (clip.texty) { put(it, 'theme', clip.theme); put(it, 'tpl', clip.tpl); put(it, 'fmt', clip.fmt ? clone(clip.fmt) : null); }
         put(it, 'trans', clip.trans ? clone(clip.trans) : null);
         it.slides.forEach((s) => { dress(it, s, withCaps, true); n++; });
       }

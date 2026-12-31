@@ -1387,6 +1387,9 @@ function createControl() {
     });
   }
   keepKeyboard(control);
+  // Масштаб интерфейса (Ctrl+ / Ctrl−, renderer.js: uiZoomSet) — только у этого окна: обычный режим Chromium один
+  // на все окна программы, и вместе с ним увеличивался бы вывод в зал
+  control.webContents.setZoomMode('isolated');
   // Удалённый режим (workplace.js): всё, что главный процесс шлёт окну оператора, — и управляющему компьютеру B;
   // на B само окно в это время получает события компьютера A, а свои — только CLIENT_OWN (обновление, вопрос о закрытии…)
   {
@@ -1712,12 +1715,19 @@ app.whenReady().then(() => {
   // Стоп-кадр: on — включить/отменить (null — только узнать), by — кто ('' — сама программа, 'op' — пульт на планшете)
   // by: '' — окно этого компьютера; с управляющего ноутбука или планшета — 'wp' (окну A — сказать, кто включил)
   ipcMain.handle('output:freeze', (_e, on, by) => (on == null ? frozen : freezeSet(on, by || (wp.fromPeer() ? 'wp' : ''))));
+  ipcMain.handle('ui:zoom', (e, f) => {
+    if (!control || control.isDestroyed() || e.sender !== control.webContents) return 0;
+    const z = Math.min(2, Math.max(0.5, Number(f) || 1));
+    e.sender.setZoomFactor(z);
+    return z;
+  });
   ipcMain.handle('output:freezeSnap', (e, sid, fresh, alpha) => freezeSnap(e, sid, fresh, alpha));
   // «Предпросмотр» в окне оператора тоже замирает: снимок его места в окне (r — прямоугольник в CSS-пикселях)
   ipcMain.handle('output:freezePrev', async (e, r) => {
     if (!r || !(r.width > 0) || !(r.height > 0)) return null;
     try {
-      const img = await e.sender.capturePage({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+      const z = e.sender.getZoomFactor() || 1; // масштаб интерфейса: CSS-пиксели → точки окна
+      const img = await e.sender.capturePage({ x: Math.round(r.x * z), y: Math.round(r.y * z), width: Math.round(r.width * z), height: Math.round(r.height * z) });
       return img.isEmpty() ? null : 'data:image/jpeg;base64,' + img.toJPEG(92).toString('base64');
     } catch { return null; }
   });

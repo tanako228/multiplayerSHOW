@@ -133,12 +133,13 @@ function applyTheme(id, tpl) {
     for (const it of t.kind === 'item' ? [t.item] : t.kind === 'items' ? t.items : []) {
       if (id) it.theme = id; else delete it.theme;
       setTpl(it);
+      delete it.fmt; // выбрали тему — быстрое оформление всей песни ей не мешает
       // Шаблон для всей презентации — выбранные раньше у отдельных слайдов больше не мешают
       if (tpl !== undefined) it.slides.forEach((s) => { delete s.tpl; });
     }
     // Тема слайда важнее темы презентации; текст слайдов не меняется
     // Свой вид слайда (редактор тем) уступает выбранной теме; у своего слайда в виде его блоки — остаётся
-    if (t.kind === 'slides') { t.slides.forEach((x) => { if (id) x.slide.theme = id; else delete x.slide.theme; setTpl(x.slide); if (x.slide.k !== 'custom') delete x.slide.look; }); flashStatus(`Тема применена к слайдам: ${t.slides.length} · Ctrl+Z — вернуть`); }
+    if (t.kind === 'slides') { t.slides.forEach((x) => { if (id) x.slide.theme = id; else delete x.slide.theme; setTpl(x.slide); if (x.slide.k !== 'custom') delete x.slide.look; delete x.slide.fmt; }); SlideFmt.release(t.slides.map((x) => x.slide.id)); flashStatus(`Тема применена к слайдам: ${t.slides.length} · Ctrl+Z — вернуть`); }
     if (t.kind === 'items') flashStatus(`Тема применена к пунктам: ${t.items.length}`);
     else if (t.kind === 'media') { if (id) t.media.theme = id; else delete t.media.theme; }
   } else {
@@ -170,6 +171,8 @@ function openThemeForSelected() {
   else openThemePicker({ kind: 'items', items: chosen.map((x) => x.item), name: `выделено ${chosen.length}` });
   return true;
 }
+
+$('svcFmt').addEventListener('click', () => SlideFmt.toggle()); // быстрое оформление (slidefmt.js)
 
 // Кнопка «Тема» в «Библии»: выделенные пункты слева, иначе весь текст Библии
 // Кнопка «Тема» в строке вкладок: выделенные пункты, иначе то, что на экране (в «Библии» — весь её текст)

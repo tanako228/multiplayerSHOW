@@ -461,6 +461,8 @@
        название в средней; не хватает места — сокращается «…», на вкладки и кнопки не наезжает */
     .tabs { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; }
     .tabs-side { grid-row: 1; grid-column: 1; display: flex; align-items: center; gap: 4px; }
+    .tabs-sep { flex: none; width: 1px; height: 24px; margin: 0 6px; background: var(--line); } /* поиск и быстрое оформление | разделы */
+    .tabs :is(.tab, .tab-btn) { white-space: nowrap; }
     .tabs-side.end { grid-column: 3; justify-content: flex-end; }
     .view-title { grid-row: 1; grid-column: 2; min-width: 0; max-width: 30vw; margin: 0 12px; display: flex; justify-content: center; align-items: baseline; gap: 8px; font-size: 15px; white-space: nowrap; pointer-events: none; }
     .view-title b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -523,7 +525,8 @@
     .svc-ihead .bref .bref-step { padding: 2px 7px; font-size: 14px; line-height: 1; }
     .svc-ihead .bref .bref-go { padding: 2px 5px; line-height: 0; } /* иконка Библии — открыть место в «Библии» (brefReveal) */
     .svc-ihead .bref .bref-ref { max-width: 220px; padding: 0 3px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-    .svc-slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--svc-tile, 170px), 100%), 1fr)); gap: 10px; padding: 0 2px; }
+    /* grid-auto-rows: у .sl overflow: hidden — в окне с заданной высотой (песня) строки сжимались, и слайды обрезались */
+    .svc-slides { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fill, minmax(min(var(--svc-tile, 170px), 100%), 1fr)); gap: 10px; padding: 0 2px; }
     /* Слайд: картинка 16:9 и полоска с номером и подписью; на экране — оранжевая рамка и полоска */
     .sl { position: relative; border: 2px solid transparent; border-radius: calc(5px * var(--rk, 1)); overflow: hidden; cursor: pointer; background: var(--field); }
     .sl .pic { position: relative; aspect-ratio: 16 / 9; background: #000; overflow: hidden; }
@@ -720,13 +723,20 @@
     #histDlg { width: min(820px, 94vw); }
     .sh-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
     .sh-bar input { flex: 1 1 180px; min-width: 0; }
-    #histRows { display: flex; flex-direction: column; max-height: 54vh; overflow-y: auto; }
-    .sh-row { display: grid; grid-template-columns: minmax(0, 1fr) 70px 110px auto; gap: 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+    #histDlg .dlg-body { display: flex; flex-direction: column; overflow: hidden; }
+    #histRows { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+    .sh-row { display: grid; grid-template-columns: minmax(0, 1fr) 70px 110px 34px; gap: 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); }
     .sh-row.on { background: color-mix(in srgb, var(--live) 16%, transparent); }
     .sh-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sh-row > span:not(:first-child) { color: var(--muted); }
     .sh-row small { display: block; color: var(--muted); white-space: normal; }
     .sh-row button { padding: 3px 9px; }
+    .sh-row.sh-d { grid-template-columns: minmax(0, 1fr) auto; }
+    .sh-day { position: sticky; top: 0; z-index: 1; padding: 10px 8px 6px; background: var(--panel); font-weight: 600; }
+    .sh-day small { margin-left: 8px; color: var(--muted); font-weight: 400; }
+    .sh-line { display: block; height: 4px; margin-top: 5px; border-radius: calc(2px * var(--rk, 1)); background: var(--live); }
+    #histSum { margin: 0 0 8px; }
+    #histSum:empty { display: none; }
     /* Второй показ (show2.js) */
     .s2-in { display: flex; flex-direction: column; gap: 8px; padding: 4px; }
     .s2-in select { width: 100%; min-width: 0; }
@@ -901,6 +911,42 @@
     .swatch { width: 26px; height: 26px; min-width: 0 !important; padding: 0 !important; border-radius: 50%; corner-shape: round; border: 2px solid var(--line); }
     .swatch[aria-pressed=true] { border-color: var(--text) !important; box-shadow: 0 0 0 2px var(--live); }
     .ink-area { flex: 1; min-height: 0; position: relative; background: #000; margin: 10px 14px 0; border-radius: calc(6px * var(--rk, 1)); overflow: hidden; }
+    /* «Быстрое оформление» (slidefmt.js): маленькое окно поверх ленты */
+    .fm-pop { position: fixed; z-index: 900; width: 272px; max-height: calc(100vh - 12px); display: flex; flex-direction: column; color: var(--text); background: var(--panel);
+      border: 1px solid var(--line); border-radius: calc(10px * var(--rk, 1)); box-shadow: 0 12px 32px rgba(0,0,0,.45); }
+    .fm-pop .dlg-head { padding: 5px 8px 5px 14px; cursor: move; user-select: none; touch-action: none; }
+    .fm-pop .dlg-head h2 { font-size: 14px; }
+    .fm-pop .dlg-foot { padding: 8px 14px; }
+    .fm-body { padding: 10px 14px; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+    .fm-form { display: flex; flex-direction: column; gap: 8px; }
+    .fm-form.off { opacity: .45; }
+    .fm-role:empty { display: none; }
+    .fm-role { display: flex; }
+    .fm-role select { width: 100%; }
+    .fm-pop .fm-seg[hidden] { display: none; }
+    .fm-row { display: flex; gap: 8px; align-items: flex-start; }
+    .fm-row > * { flex: 1 1 0; min-width: 0; }
+    .fm-row > b { align-self: center; font-size: 13px; font-weight: 600; }
+    .fm-row > .fm-color { flex: 0 0 44px; }
+    .fm-row:has(> b) { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .fm-row select { width: 100%; }
+    .fm-cell { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+    .fm-cell small { color: var(--muted); font-size: 11px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fm-cell .fm-color { width: 100%; }
+    .fm-pop .fm-seg { display: flex; flex: 1; flex-wrap: nowrap; }
+    .fm-pop .fm-seg button { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+    .fm-pop .te-fontbtn { flex: none; width: 100%; }
+    .fm-num { display: flex; border: 1px solid var(--line); border-radius: calc(6px * var(--rk, 1)); overflow: hidden; }
+    .fm-num.off { opacity: .45; }
+    .fm-pop .fm-num input { flex: 1; width: 0; min-width: 0; text-align: center; border: 0; border-radius: 0; padding: 4px 0; font-variant-numeric: tabular-nums; }
+    .fm-pop .fm-num button { flex: none; width: 22px; min-width: 0; padding: 0; border: 0; border-radius: 0; }
+    .fm-color.mixed > * { opacity: .25; }
+    .fm-pop :is(.fm-seg button, .fm-num input, .fm-num button, select, .te-fontbtn, .fm-color) { height: 28px; min-height: 0; }
+    .fm-pop :is(select, .te-fontbtn) { padding-top: 0 !important; padding-bottom: 0 !important; }
+    .fm-pop .fm-seg button { padding: 0 6px !important; }
+    .fm-pop :is(.dlg-x, .dlg-foot button) { height: 28px; min-height: 0; padding-top: 0; padding-bottom: 0; }
+    .fm-hint:not([hidden]) { display: flex; flex-direction: column; gap: 4px; }
+    .fm-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
     /* «Быстрая правка» слайда (quickedit.js) */
     .qe-wrap { position: fixed; inset: 0; z-index: 945; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 55%, transparent); }
     .qe-pop { width: min(760px, calc(100vw - 48px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; border: 1px solid var(--line);
@@ -2395,6 +2441,9 @@
     /* Режим слайда (свой вид слайда): вместо тем — слайды презентации */
     .te-slide-head { display: flex; align-items: center; gap: 8px; padding: 6px; border-bottom: 1px solid var(--line); }
     .te-slide-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+    .te-slide-bar { display: flex; align-items: center; gap: 4px; padding: 6px 6px 0; }
+    .te-slide-bar .spacer { flex: 1; }
+    .te-tpl.pick { border-color: var(--live); }
     .te-tpl .te-mini { width: 100%; }
     .te-tpl .nm { display: block; font-size: 11px; line-height: 1.3; padding: 4px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .te-tpl .nm small { display: block; color: var(--muted); font-size: 10px; }
@@ -3668,6 +3717,8 @@
   <div class="tabs" role="tablist">
     <div class="tabs-side">
     <button id="quickBtn" class="tab-btn icon-only quick-btn" data-icon="search" title="Поиск: Библия, песни, презентации, файлы и функции (Ctrl+F)" aria-label="Поиск"></button>
+    <button id="svcFmt" class="tab-btn icon-only" data-icon="text" title="Быстрое оформление (Ctrl+Shift+L): размер, шрифт, цвет, контур и тень выделенных слайдов" aria-label="Быстрое оформление"></button>
+    <span class="tabs-sep" aria-hidden="true"></span>
     <button class="tab" role="tab" id="tabScreen" data-icon="screen" aria-selected="true">Экран</button>
     <button class="tab" role="tab" id="tabBible" data-icon="bible" aria-selected="false">Библия</button>
     <button class="tab" role="tab" id="tabMusic" data-icon="music" aria-selected="false">Музыка</button>
@@ -4552,6 +4603,7 @@
           <div class="set-group set-rows">
             <h2>Текст</h2>
             <div class="field"><span>Шрифт программы</span><select id="uiFont"></select></div>
+            <div class="field" id="uiZoomRow"><span>Масштаб программы <span class="info-i" title="Ctrl и «+» — крупнее, Ctrl и «−» — мельче, Ctrl и 0 — 100%. Экраны зала и сцены не меняются.">?</span></span><span class="set-ctl"><button id="uiZoomOut" type="button" title="Мельче (Ctrl −)">−</button><button id="uiZoomVal" type="button" title="Вернуть 100% (Ctrl 0)">100%</button><button id="uiZoomIn" type="button" title="Крупнее (Ctrl +)">+</button></span></div>
             <label class="field"><span>Заголовки и вкладки заглавными буквами</span><input type="checkbox" class="sw" id="uiCaps"></label>
           </div>
           <div class="btns-row set-save">
@@ -4952,6 +5004,11 @@
         <div class="part-bar" id="partBar"></div>
         <!-- Второй язык: тот же текст рядом; какой на каком экране — «Редактор сцен» -->
         <div class="song-two">
+          <span class="tool-group qe-fmt" id="songFmt">
+            <button type="button" class="qe-f qe-bold" data-tag="b" title="Жирный (Ctrl+B)">Ж</button>
+            <button type="button" class="qe-f qe-italic" data-tag="i" title="Курсив (Ctrl+I)">К</button>
+            <button type="button" class="qe-f qe-underline" data-tag="u" title="Подчёркнутый (Ctrl+U)">Ч</button>
+          </span>
           <label class="check"><input type="checkbox" id="songTwoOn"> Второй язык</label>
           <label id="songView2Row" hidden>Оба на одном экране <select id="songView2"><option value="">Друг под другом</option><option value="cols">Рядом</option><option value="lines">Строка под строкой</option></select></label>
           <span class="info-i" title="Вставьте перевод: пустая строка — следующий слайд, как в первом языке. Обозначения частей поставятся сами. Какой язык показывать на каком экране — «Редактор → Редактор сцен», строка «Песни на двух языках».">?</span>
@@ -5236,19 +5293,24 @@
   <!-- История песен (songhist.js) -->
   <dialog id="histDlg">
     <div class="dlg-head">
-      <h2 data-icon="music">История песен</h2>
+      <h2 data-icon="music">История и статистика песен</h2>
       <button class="dlg-x" title="Закрыть">×</button>
     </div>
     <div class="dlg-body">
       <div class="sh-bar">
+        <span class="view-toggle" role="group" aria-label="Что показать">
+          <button id="histStat" aria-pressed="true" title="Какие песни поём чаще всего">Статистика</button>
+          <button id="histDays" aria-pressed="false" title="Какие песни пели в каждый день">История</button>
+        </span>
         <input type="text" id="histQ" placeholder="Найти песню…" spellcheck="false">
         <select id="histPer" aria-label="За какое время">
-          <option value="90">За 3 месяца</option><option value="365">За год</option><option value="0">За всё время</option>
+          <option value="0">За всё время</option><option value="365">За год</option><option value="90">За 3 месяца</option>
         </select>
         <select id="histSort" aria-label="Порядок">
-          <option value="last">Недавние сверху</option><option value="old">Давно не пели сверху</option><option value="n">Частые сверху</option><option value="name">По названию</option>
+          <option value="n">Частые сверху</option><option value="last">Недавние сверху</option><option value="old">Давно не пели сверху</option><option value="name">По названию</option>
         </select>
       </div>
+      <p class="hint" id="histSum"></p>
       <div id="histRows"></div>
     </div>
     <div class="dlg-foot">
@@ -5666,7 +5728,9 @@
   <script src="cmdsearch.js"></script>
   <script src="quick.js"></script>
   <script src="richtext.js"></script>
+  <script src="slidemerge.js"></script>
   <script src="quickedit.js"></script>
+  <script src="slidefmt.js"></script>
   <script src="macros.js"></script>
   <script src="screens.js"></script>
   <script src="audioeditor.js"></script>

@@ -51,6 +51,8 @@ if (/\/index\.html$/i.test(location.pathname)) {
 }
 
 contextBridge.exposeInMainWorld('api', {
+  uiZoomHere: true, // не планшет: у того страница масштабируется сама (tab.js)
+  uiZoom: (f) => ipcRenderer.invoke('ui:zoom', f), // масштаб окна оператора: 1 = 100 %
   getDisplays: () => ipcRenderer.invoke('displays:get'),
   identifyDisplays: () => ipcRenderer.invoke('displays:identify'), // большие номера на мониторах на 3 с
   pickMedia: (opts) => ipcRenderer.invoke('media:pick', opts),

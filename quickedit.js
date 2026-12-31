@@ -105,6 +105,26 @@ function qeLayout() {
   qe.stage.style.transform = `scale(${s})`;
 }
 
+/* Два быстрых щелчка правой кнопкой по слайду в ленте — сразу «Быстрая правка». Первый щелчок открывает меню под мышью,
+   поэтому второй приходится уже на меню — ловим его раньше всех, по времени и месту */
+let qeRmb = null; // { key, sid, t, x, y }
+window.addEventListener('contextmenu', (e) => {
+  const near = qeRmb && e.timeStamp - qeRmb.t < 500 && Math.abs(e.clientX - qeRmb.x) < 8 && Math.abs(e.clientY - qeRmb.y) < 8;
+  if (near) {
+    const { key, sid } = qeRmb;
+    qeRmb = null;
+    e.preventDefault();
+    e.stopPropagation();
+    closeMenu();
+    openQuickEdit(key, sid);
+    return;
+  }
+  const el = e.target.closest && e.target.closest('#svcFeed .sl[data-sid]');
+  const x = el && workEntry(el.dataset.key);
+  const s = x && x.item.slides.find((y) => y.id === el.dataset.sid);
+  qeRmb = s && ['text', 'bible', 'custom'].includes(s.k) ? { key: el.dataset.key, sid: s.id, t: e.timeStamp, x: e.clientX, y: e.clientY } : null;
+}, true);
+
 // Нарисовать слайд и сделать его надписи правкой
 function qeRender() {
   const r = qeRef();
@@ -128,6 +148,8 @@ function qeRender() {
     for (const o of slide.look.objs) {
       if (!o || o.kind !== 'text' || (o.bind && o.bind !== 'static')) continue;
       const b = layer.querySelector(`.ob[data-oid="${CSS.escape(o.id || '')}"] .tx`);
+      const ob = b && b.closest('.ob');
+      if (ob && (ob.dataset.bv || ob.dataset.bval)) continue; // окно занято Библией: здесь стих или ссылка, а не свой текст
       if (b) fields.push({ el: b, id: 'o:' + o.id, get: () => o.text || '' });
     }
   }
@@ -138,6 +160,8 @@ function qeRender() {
       if (v) fields.push({ el: b, id: `v:${b.dataset.ti}:${b.dataset.vi}`, get: () => v.t || '' });
     }
   }
+  // Место Писания: в своём окне или под стихом
+  if (slide.k === 'bible') for (const x of qeRefSpans(layer, slide)) fields.push({ el: x.el, id: 'r:' + x.ti, get: () => x.text });
   // Свой слайд: блоки текста
   if (slide.k === 'custom' && !slide.look) {
     const els = [...layer.querySelectorAll(':scope > .el')];
@@ -158,7 +182,7 @@ function qeRender() {
   }
   qe.fields = fields;
   qe.hint.textContent = fields.length && slide.k === 'bible'
-    ? 'Щёлкните по стиху и правьте. Выделите слова — Ctrl+B жирный, Ctrl+I курсив, Ctrl+U подчёркнутый. Меняется только этот слайд, файл Библии — нет. Ctrl+Enter — готово, Esc — отмена'
+    ? 'Щёлкните по стиху или по ссылке и правьте. Выделите слова — Ctrl+B жирный, Ctrl+I курсив, Ctrl+U подчёркнутый. Меняется только этот слайд, файл Библии — нет. Ctrl+Enter — готово, Esc — отмена'
     : fields.length
     ? 'Щёлкните по тексту на слайде и пишите. Выделите слова — Ctrl+B жирный, Ctrl+I курсив, Ctrl+U подчёркнутый. Ctrl+Enter — готово, Esc — отмена'
     : 'На этом слайде нет текста, который можно править здесь. Анимация слайда — значок в углу';
@@ -170,6 +194,57 @@ function qeVerse(slide, ti, vi) {
   const list = Array.isArray(slide.trs) && slide.trs.length ? slide.trs : [{ verses: slide.verses }].concat(slide.par && Array.isArray(slide.par.verses) ? [slide.par] : []);
   const tr = list[ti];
   return tr && Array.isArray(tr.verses) ? tr.verses[vi] || null : null;
+}
+
+// Новый текст стиха. Основной перевод хранится и в slide.verses (сцена, копирование текстом) — там тоже
+function qeVerseSet(slide, ti, vi, t) {
+  const v = qeVerse(slide, ti, vi);
+  if (!v || (v.t || '') === t) return false;
+  const was = v.t || '';
+  v.t = t;
+  const m = ti === 0 && Array.isArray(slide.trs) && slide.trs.length && slide.verses && slide.verses[vi];
+  if (m && m !== v && (m.n === v.n || m.t === was)) m.t = t;
+  return true;
+}
+
+const qeTrs = (slide) => (Array.isArray(slide.trs) && slide.trs.length ? slide.trs : [slide].concat(slide.par ? [slide.par] : []));
+// Ссылки на нарисованном слайде (data-refs — чьи: номера переводов, scene.js) — каждой своё поле для правки.
+// Правится само место, название перевода рядом остаётся как есть
+function qeRefSpans(root, slide) {
+  const list = qeTrs(slide);
+  const out = [];
+  for (const n of [...root.querySelectorAll('[data-refs]')]) {
+    const tis = n.dataset.refs.split(',').filter((x) => x !== '').map(Number).filter((ti) => list[ti]);
+    if (!tis.length) continue;
+    const was = n.textContent;
+    n.textContent = '';
+    tis.forEach((ti, i) => {
+      if (i) n.append('   |   ');
+      const e = document.createElement('span');
+      e.className = 'rf';
+      e.textContent = list[ti].ref || '';
+      n.append(e);
+      const tail = list[ti].translation ? ` · ${list[ti].translation}` : '';
+      if (tail && was.includes(tail)) n.append(tail);
+      out.push({ el: e, ti, text: list[ti].ref || '' });
+    });
+  }
+  return out;
+}
+
+// Подпись места («Левит 10:1-2») — только на этом слайде
+function qeRefSet(slide, ti, t) {
+  const tr = qeTrs(slide)[ti];
+  t = Slides.plain(t).replace(/\s+/g, ' ').trim();
+  if (!tr || (tr.ref || '') === t) return false;
+  const was = slide.ref || '';
+  tr.ref = t;
+  if (ti) return true;
+  slide.ref = t;
+  // Подпись слайда («1») — из места; свою подпись не трогаем
+  const p = SlideMerge.parseRef(t);
+  if (p && slide.label === was.slice(was.lastIndexOf(':') + 1).trim()) slide.label = t.slice(t.lastIndexOf(':') + 1).trim();
+  return true;
 }
 
 // Тот же текст в нескольких окнах (два окна «Текст слайда») — второе повторяет первое
@@ -218,12 +293,10 @@ function qeApply() {
   for (const [id, t] of qe.edits) {
     if (id === 'text') { if ((slide.text || '') !== t) { slide.text = t; changed = true; } continue; }
     if (id === 'text2') { if ((slide.text2 || '') !== t) { slide.text2 = t; changed = true; } continue; }
+    if (id.startsWith('r:')) { if (qeRefSet(slide, Number(id.slice(2)), t)) changed = true; continue; }
     if (id.startsWith('v:')) {
       const [, ti, vi] = id.split(':').map(Number);
-      const v = qeVerse(slide, ti, vi);
-      if (v && (v.t || '') !== t) { v.t = t; changed = true; }
-      // Основной перевод хранится и в slide.verses — пусть там тоже новый текст
-      if (ti === 0 && Array.isArray(slide.trs) && slide.trs.length && slide.verses && slide.verses[vi] && slide.verses[vi] !== v && slide.verses[vi].n === (v && v.n)) slide.verses[vi].t = t;
+      if (qeVerseSet(slide, ti, vi, t)) changed = true;
       continue;
     }
     if (id.startsWith('o:')) {

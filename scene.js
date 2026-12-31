@@ -523,8 +523,8 @@ const Scene = (() => {
       } else if (txt.length) versesInto(body, txt[0].verses, txt[0].ti);
       if (txt.length > 1 && refs.length && refs.every((r) => txt.includes(r))) {
         ref.style.alignSelf = 'stretch';
-        cols(ref, txt.map((x) => (d) => { if (refs.includes(x)) d.textContent = x.line; }));
-      } else ref.textContent = refs.map((r) => r.line).join('   |   ');
+        cols(ref, txt.map((x) => (d) => { if (refs.includes(x)) { d.textContent = x.line; d.dataset.refs = x.ti; } }));
+      } else { ref.textContent = refs.map((r) => r.line).join('   |   '); ref.dataset.refs = refs.map((r) => r.ti).join(); }
       ref.hidden = !refs.length;
     }
     content.append(body, ref);
@@ -578,6 +578,17 @@ const Scene = (() => {
     const first = (bind) => objs.find((o) => o.kind === 'text' && !o.hidden && o.bind === bind && !taken(o));
     return { T, labels, autoText: first('content'), autoRef: first('ref'), autoTr: first('translation') };
   }
+  // Что стоит в текстовых окнах шаблона на слайде Библии: объект → 't' (стих) | 'r' (ссылка) — для «Быстрого оформления» (slidefmt.js)
+  function bibleRoles(c, t) {
+    const objs = (t.objs || []).filter((o) => o && !o.hidden);
+    const B = bibleBoxes(c, c.style || {}, objs);
+    const out = new Map();
+    for (const o of objs) {
+      const b = o.kind === 'text' ? bibleInBox(o, B) : null;
+      if (b) out.set(o, b.value != null ? 'r' : 't');
+    }
+    return out;
+  }
   // Что Библия кладёт в окно шаблона: { verses: [перевод…], under: [ссылки под стихом] } | { value } | null — окно пустое; undefined — не окно Библии
   function bibleInBox(o, B) {
     const lb = B.labels.get(o);
@@ -585,7 +596,7 @@ const Scene = (() => {
     const mineT = T.filter((x) => x.textAt === lb && x.verses.length);
     if (mineT.length) return { verses: mineT, under: [] };
     const mineR = T.filter((x) => x.refAt === lb && x.line);
-    if (mineR.length) return { value: mineR.map((x) => x.line).join('  |  ') };
+    if (mineR.length) return { value: mineR.map((x) => x.line).join('  |  '), refs: mineR.map((x) => x.ti) };
     if (o === B.autoText) {
       const vs = T.filter((x) => x.textAt === 'auto' && x.verses.length);
       // Своего окна для ссылки нет — ссылка под стихом, как в обычной теме
@@ -593,7 +604,7 @@ const Scene = (() => {
     }
     if (o === B.autoRef) {
       const rs = T.filter((x) => x.refAt === 'auto' && x.place);
-      return rs.length ? { value: rs.map((x) => (B.autoTr ? x.place : x.line)).join('  |  ') } : null;
+      return rs.length ? { value: rs.map((x) => (B.autoTr ? x.place : x.line)).join('  |  '), refs: rs.filter((x) => x.place).map((x) => x.ti) } : null;
     }
     if (o === B.autoTr) {
       const rs = T.filter((x) => x.refAt === 'auto' && x.tr);
@@ -1054,12 +1065,15 @@ const Scene = (() => {
     // Окно, куда Библия кладёт стих или ссылку (в т. ч. «статичное», выбранное в окне «Библия»), меняется от слайда к слайду —
     // переход анимирует его, как текст песни (иначе смена стиха — склейка: animText берёт только .dyn)
     const dyn = (o.bind && o.bind !== 'static') || bib !== undefined;
+    const bibVal = !!(bib && bib.value != null); // здесь ссылка или название перевода
+    const bibRefs = bibVal && bib.refs ? bib.refs.join() : '';
     if (isTm) value = tmText(tmId, o.tmFmt);
     else if (bib && bib.value != null) { value = bib.value; bib = undefined; }
     else if (!bib && o.bind === 'content') { if (c.type === 'custom') return null; }
     else if (!bib) { value = bindValue(o, c); if (!String(value).trim()) return null; }
     const el = objBox(o, 't2' + (dyn ? ' dyn' : ''));
     if (o.bind) el.dataset.bind = o.bind;
+    if (bibVal) el.dataset.bval = '1';
     decorate(el, o);
     el.style.padding = cq(o.pad);
     el.style.justifyContent = JUSTIFY[o.valign] || 'center';
@@ -1086,13 +1100,15 @@ const Scene = (() => {
         two = true;
         if (main !== tx) main.remove();
         cols(tx, vs.map((x) => (d) => versesInto(d, x.verses, x.ti)));
-        if (under.length && under.every((r) => vs.includes(r))) cols(tx, vs.map((x) => (d) => { if (under.includes(x)) d.textContent = x.line; })).classList.add('ref');
-        else if (under.length) tx.append(make('div', 'ref', under.map((r) => r.line).join('   |   ')));
+        if (under.length && under.every((r) => vs.includes(r))) cols(tx, vs.map((x) => (d) => { if (under.includes(x)) { d.textContent = x.line; d.dataset.refs = x.ti; } })).classList.add('ref');
+        else if (under.length) { const r = make('div', 'ref', under.map((x) => x.line).join('   |   ')); r.dataset.refs = under.map((x) => x.ti).join(); tx.append(r); }
       } else {
         versesInto(main, vs[0].verses, vs[0].ti);
         if (under.length) {
           const r = make('div', 'ref');
-          holder(r).textContent = under.map((x) => x.line).join('   |   ');
+          const h = holder(r);
+          h.textContent = under.map((x) => x.line).join('   |   ');
+          h.dataset.refs = under.map((x) => x.ti).join();
           tx.append(r);
         }
       }
@@ -1104,6 +1120,7 @@ const Scene = (() => {
     else if (isTm) main.textContent = value;
     else if (o.bind === 'static' || o.bind === 'content2') richInto(main, balText(o, value));
     else main.textContent = balText(o, value);
+    if (bibRefs) main.dataset.refs = bibRefs;
     if (isTm) { el.dataset.tm = tmId; el.dataset.tmf = o.tmFmt || ''; el._tmText = main; }
 
     tx.style.fontFamily = family(o.font);
@@ -2211,5 +2228,5 @@ const Scene = (() => {
     for (const el of stage.querySelectorAll(':scope > .slot, :scope > .layer, :scope > svg.ink')) viewOn(stage, el, Math.max(0, Number(ms) || 0));
   }
 
-  return { buildsLeft, playIn, inkTime, richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, cutOf, setCut, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
+  return { buildsLeft, playIn, inkTime, richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, cutOf, setCut, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, setLayers, applyVolume, layerPlay, pickTpl, bibleRoles, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
 })();

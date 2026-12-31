@@ -158,6 +158,7 @@
   };
   // Свои функции окна, не вызовы: адрес файла — с этого же компьютера по сети
   function patchApi(api) {
+    api.uiZoomHere = false; // масштаб окна — свой, планшетный (tab.js)
     api.fileUrl = (p) => toWpf(fileUrlOf(p));
     api.tablet = true;
   }

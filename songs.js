@@ -113,6 +113,7 @@ const Songs = (() => {
         if (two && two.slides[pi]) { s.text2 = two.slides[pi]; if (song.view2) s.view2 = song.view2; }
         if (was && was.theme) s.theme = was.theme;
         if (was && was.look) s.look = was.look; // свой вид слайда (редактор тем)
+        if (was && was.fmt) s.fmt = was.fmt; // быстрое оформление (slidefmt.js)
         if (was && was.notes) s.notes = was.notes; // заметка к слайду и сценический макет (stage.js)
         if (was && was.stage) s.stage = was.stage;
         if (was && was.animOn) s.animOn = was.animOn; // когда запускать быструю анимацию (tools.js)
@@ -130,7 +131,8 @@ const Songs = (() => {
     const expect = build(song, item.slides, false, p);
     const same = expect.length === item.slides.length && expect.every((s, i) => {
       const x = item.slides[i];
-      return x.k === 'text' && x.part === s.part && x.occ === s.occ && x.pi === s.pi;
+      return x.k === 'text' && x.part === s.part && x.occ === s.occ && x.pi === s.pi
+        && !!(String(x.text || '').trim() || !s.text); // текст со слайда убрали — это правка вручную, из песни его не возвращать
     });
     if (!same) {
       if (song.loose) return '';
@@ -154,17 +156,49 @@ const Songs = (() => {
     if (!changed && !ch2) return '';
     if (ch2) song.text2 = serialize(p2.blocks);
     if (changed) song.text = serialize(p.blocks);
+    rebuild(item);
+    return 'text';
+  }
+
+  // Слайды — заново по тексту песни
+  function rebuild(item) {
     // Те же объекты слайдов, только с новым содержимым: на слайд могут ссылаться открытые окна
     // (поле «Текст слайда» в редакторе тем, «Быстрая правка») — с новыми объектами их следующие правки уходили в никуда
     const was = new Map(item.slides.map((x) => [x.id, x]));
-    item.slides = build(song, item.slides).map((n) => {
+    item.slides = build(item.song, item.slides).map((n) => {
       const o = was.get(n.id);
       if (!o) return n;
       was.delete(n.id);
       for (const k of Object.keys(o)) if (!(k in n)) delete o[k];
       return Object.assign(o, n);
     });
-    return 'text';
+  }
+
+  // Объединить соседние слайды одной части — в самом тексте песни (и во всех повторах части): песня и слайды не расходятся.
+  // Слайды из разных частей или песня уже изменена вручную — false (объединит slidemerge.js, только на слайдах)
+  function join(item, list) {
+    const song = item.song;
+    const a = list[0];
+    const n = list.length;
+    if (!song || song.loose || a.part === undefined || !list.every((s, i) => s.part === a.part && s.occ === a.occ && s.pi === a.pi + i)) return false;
+    const p = parse(song.text);
+    const g = p.groups.get(a.part);
+    if (!g || g.slides.length < a.pi + n) return false;
+    const glue = (sl) => sl.splice(a.pi, n, sl.slice(a.pi, a.pi + n).map((t) => t.trim()).filter(Boolean).join('\n'));
+    glue(g.slides);
+    song.text = serialize(p.blocks);
+    const p2 = song.text2 ? parse(song.text2) : null;
+    const g2 = p2 && p2.groups.get(a.part);
+    if (g2 && g2.slides.length > a.pi) { glue(g2.slides); song.text2 = serialize(p2.blocks); }
+    // Номера слайдов части сдвинулись — чтобы id, вид и заметки остальных остались при них
+    item.slides = item.slides.filter((s) => {
+      if (s.part !== a.part || s.pi <= a.pi) return true;
+      if (s.pi < a.pi + n) return false;
+      s.pi -= n - 1;
+      return true;
+    });
+    rebuild(item);
+    return true;
   }
 
   // Старая песня (только слайды с подписями) → текст с разметкой; повтор той же части — [Часть] без текста
@@ -333,7 +367,7 @@ const Songs = (() => {
   // Части переименовали в первом языке — то же во втором
   const relabel = (text2, map) => (map && map.size && text2 ? String(text2).split('\n').map((l) => { const m = l.trim().match(MARK_RE); return m && map.has(m[1].trim()) ? `[${map.get(m[1].trim())}]` : l; }).join('\n') : text2);
 
-  return { alignText2, check2, relabel, MARK_RE, parse, serialize, build, absorb, fromSlides, typeOf, nextLabel, fromText, fromJson, toText, toJson, arrOf, songMeta };
+  return { alignText2, check2, relabel, MARK_RE, parse, serialize, build, absorb, join, fromSlides, typeOf, nextLabel, fromText, fromJson, toText, toJson, arrOf, songMeta };
 })();
 
 /* ===== Типы частей песни (lib.partTypes) ===== */
@@ -855,6 +889,31 @@ new ResizeObserver(syncSongBack).observe($('songText'));
   });
   $(id).addEventListener('mouseleave', () => songLink());
 });
+// Ctrl+B / Ctrl+I / Ctrl+U и кнопки Ж К Ч: выделенные слова — жирным, курсивом, подчёркнутым (теги в тексте, слайд рядом сразу такой)
+let songFmtTa = null; // в каком из двух полей печатали последним
+function songFmt(tag, ta = songFmtTa || $('songText')) {
+  const r = RichText.toggleIn(ta.value, ta.selectionStart, ta.selectionEnd, tag, (l) => Songs.MARK_RE.test(l.trim()));
+  if (!r) { flashStatus('Сначала выделите слова в тексте песни'); return; }
+  const top = ta.scrollTop;
+  ta.focus();
+  ta.setSelectionRange(r.from, r.to);
+  // insertText — правку можно отменить Ctrl+Z, как обычную
+  if (!document.execCommand('insertText', false, r.ins)) { ta.setRangeText(r.ins, r.from, r.to, 'end'); ta.dispatchEvent(new Event('input')); }
+  ta.setSelectionRange(r.a, r.b);
+  ta.scrollTop = top;
+  syncSongBack();
+}
+for (const id of ['songText', 'songText2']) {
+  $(id).addEventListener('focus', () => { songFmtTa = $(id); });
+  $(id).addEventListener('keydown', (e) => {
+    const tag = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && { KeyB: 'b', KeyI: 'i', KeyU: 'u' }[e.code];
+    if (tag) { e.preventDefault(); e.stopImmediatePropagation(); songFmt(tag, $(id)); }
+  });
+}
+document.querySelectorAll('#songFmt button').forEach((b) => {
+  b.addEventListener('mousedown', (e) => e.preventDefault()); // выделение в тексте не теряется
+  b.addEventListener('click', () => songFmt(b.dataset.tag, songFmtTa && !songFmtTa.closest('[hidden]') ? songFmtTa : $('songText')));
+});
 $('songText').addEventListener('keydown', (e) => {
   const combo = comboOf(e);
   if (!combo) return;
@@ -868,7 +927,7 @@ $('songSave').addEventListener('click', songSave);
 // Аккорды: начать с текста песни и дописать аккорды над словами
 $('songChordsFill').addEventListener('click', () => {
   if ($('songChords').value.trim()) { flashStatus('В поле аккордов уже есть текст — очистите его, чтобы взять текст песни заново'); return; }
-  $('songChords').value = $('songText').value;
+  $('songChords').value = Slides.plain($('songText').value);
   $('songChords').focus();
 });
 // Аккорды из файла (ChordPro, txt, строки аккордов над словами) → на текст ЭТОЙ песни: текст не меняется, добавляются аккорды
@@ -882,7 +941,7 @@ async function songChordsFile() {
   if (first && first.song.chords) src = first.song.chords; // ChordPro: аккорды уже выделены
   else if (Chords.hasChords(raw)) src = raw;               // обычный текст со строками аккордов
   if (!src) { showNotice('В файле не нашлось аккордов', true); return; }
-  const text = $('songText').value;
+  const text = Slides.plain($('songText').value);
   if (!text.trim()) { $('songChords').value = src; $('songChordsBox').open = true; flashStatus('Текста песни ещё нет — аккорды загружены как есть'); return; }
   if ($('songChords').value.trim() && !(await askYes('В поле аккордов уже есть текст. Заменить его загруженными аккордами? Текст песни не изменится.', 'Заменить'))) return;
   const r = Chords.align(src, text);

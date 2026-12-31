@@ -13,6 +13,7 @@
      tpl?   — у текстовых слайдов: id шаблона темы (themes.js), иначе шаблон выбирается сам по виду слайда
      look?  — у text | bible | custom: свой вид слайда — шаблон темы только для этого слайда (Themes.tpl: фон и объекты).
               Правится в редакторе тем («Изменить в редакторе», themeeditor.js). Важнее темы и шаблона; тема экрана — важнее его.
+     fmt?   — «Быстрое оформление» (slidefmt.js): размер, шрифт, цвета… поверх шаблона темы; у презентации — item.fmt, для всех слайдов
      custom { elements: [...] }            — свой слайд: блоки текста и картинок
      live   { src: { type, id, label }, name, fit? } — живой источник из «Медиапул → Источники»
                                            (type: camera | screen | mic | ndi …, см. Scene.LIVE)
@@ -39,9 +40,11 @@ const Slides = (() => {
       style = { ...style, tpls: [slide.look], tpl: slide.look.id };
       th.tpl = slide.look.id;
     }
+    // Быстрое оформление песни и слайда — поверх шаблона темы; у своего вида его нет
+    const fmt = (c) => (!slide.look && (slide.fmt || opt.fmt) && typeof SlideFmt !== 'undefined' ? SlideFmt.dress(c, opt.fmt, slide.fmt) : c);
     switch (slide.k) {
-      case 'text': return { type: 'text', text: slide.text || ' ', ...(slide.text2 ? { text2: slide.text2, view2: slide.view2 || '' } : {}), style, ...th };
-      case 'bible': return { type: 'text', verses: slide.verses || [], ref: slide.ref || '', translation: slide.translation, trs: slide.trs || undefined, par: slide.par || undefined, style, ...th };
+      case 'text': return fmt({ type: 'text', text: slide.text || ' ', ...(slide.text2 ? { text2: slide.text2, view2: slide.view2 || '' } : {}), style, ...th });
+      case 'bible': return fmt({ type: 'text', verses: slide.verses || [], ref: slide.ref || '', translation: slide.translation, trs: slide.trs || undefined, par: slide.par || undefined, style, ...th });
       case 'custom': return { type: 'custom', elements: slide.elements || [], style, ...th };
       case 'image': return { type: 'image', url: slide.url, fit: slide.fit || opt.fit, style };
       case 'video': return { type: 'video', url: slide.url, fit: slide.fit || opt.fit, sound: opt.sound, loop: opt.loop, ...(slide.cut || opt.cut ? { cut: slide.cut || opt.cut } : {}), style };
@@ -50,7 +53,7 @@ const Slides = (() => {
       // Музыку на экран не выводим; эта картинка — только для редактора
       case 'audio': return { type: 'text', text: '♪ ' + (slide.name || 'Музыка'), style: { bg: '#0d212b', color: '#aa7452', font: 'segoe', weight: 600, scale: 0.6 } };
       // Карта: собирает окно оператора (maps.js); карты нет (удалили, другое окно) — надпись вместо пустого экрана
-      case 'map': return (typeof mapsSlideContent === 'function' && mapsSlideContent(slide)) || { type: 'text', text: slide.name || 'Карта', style: { ...style, scale: 0.6 } };
+      case 'map': return (typeof mapsSlideContent === 'function' && fmt(mapsSlideContent(slide))) || { type: 'text', text: slide.name || 'Карта', style: { ...style, scale: 0.6 } };
       default: return { type: 'text', text: ' ', style };
     }
   }

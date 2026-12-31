@@ -508,8 +508,8 @@ function grSetsPaint() {
 
 // Текст слайда для телефона: у Библии — стихи, у своего слайда — его текстовые блоки
 function grSlideText(s) {
-  if (s.k === 'text') return s.text || '';
-  if (s.k === 'bible') return (s.verses || []).map((v) => ((s.verses.length > 1 ? v.n + ' ' : '') + v.t)).join(' ');
+  if (s.k === 'text') return Slides.plain(s.text);
+  if (s.k === 'bible') return (s.verses || []).map((v) => ((s.verses.length > 1 ? v.n + ' ' : '') + Slides.plain(v.t))).join(' ');
   if (s.k === 'custom') return (s.elements || []).filter((x) => x.kind === 'text').map((x) => x.text).join('\n');
   return '';
 }

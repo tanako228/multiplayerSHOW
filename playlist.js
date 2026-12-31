@@ -71,7 +71,7 @@ const kindOfItem = (item) => ({ deck: 'media', media: 'media' })[item.kind] || i
 // meta — данные для полей шаблона темы (название, CCLI, номер песни)
 // sid — какой это слайд: у одинаковых слайдов (повторы припева) рисунки и анимация свои (tools.js: slideKey)
 const contentOf = (item, slide) => ({ ...Slides.content(slide, styleFor(Slides.themeKind(slide), item, slide),
-  { fit: settings.fit, sound: settings.videoSound, loop: settings.videoLoop, cut: slide.k === 'video' ? fileCut(slide.path) : null, meta: { title: item.name, ccli: item.song && item.song.ccli, number: item.song && item.song.number, tm: tmMapOf(item) } }), sid: slide.id });
+  { fmt: item.fmt, fit: settings.fit, sound: settings.videoSound, loop: settings.videoLoop, cut: slide.k === 'video' ? fileCut(slide.path) : null, meta: { title: item.name, ccli: item.song && item.song.ccli, number: item.song && item.song.number, tm: tmMapOf(item) } }), sid: slide.id });
 // Таймеры, выведенные в текстовые поля этой презентации (stage.js: t.out) → { id объекта шаблона: id таймера }
 function tmMapOf(item) {
   let m = null;
@@ -284,6 +284,7 @@ function histApply(snap) {
   const keys = new Set(viewEntries().map((x) => x.key));
   selItems = selItems.filter((k) => keys.has(k));
   sel = [];
+  if (typeof SlideFmt !== 'undefined') SlideFmt.markStale(); // вид показанного слайда в ленте вернулся или снова разошёлся с экраном
   renderService();
   if (typeof teAfterUndo === 'function') teAfterUndo(); // вкладка «Темы» — по вернувшимся темам
   if (typeof mcAfterUndo === 'function') mcAfterUndo(); // «Макросы» — по вернувшимся макросам
@@ -460,6 +461,7 @@ function openIfIdle(key) {
 function touched(item) {
   if (item.song) songAbsorb(item); // songs.js: правка слайдов песни возвращается в её текст
   item.kind = Slides.presKind(item);
+  brefSync(item);
   saveLib();
 }
 
@@ -1309,8 +1311,8 @@ function updatePlaylistLive() {
     el.classList.toggle('live', isLive);
     // слайд только что ушёл на экран — коротко «прыгает» (motion.js); при перестройке ленты — нет
     if (isLive && !wasLive && window.UiMotion) { const id = plShown.key + '/' + plShown.sid; if (id !== livePopped) { livePopped = id; UiMotion.slidePop(el); } }
-    if (el.classList.toggle('stale', isLive && stale)) el.title = 'На экране — прежний перевод этого слайда. Щёлкните, чтобы показать новый';
-    else if (el.title.startsWith('На экране — прежний')) el.title = Slides.SLIDE_NAMES.bible;
+    if (el.classList.toggle('stale', isLive && stale)) el.title = 'На экране — прежний вид этого слайда. Щёлкните, чтобы показать новый';
+    else if (el.title.startsWith('На экране — прежний')) el.title = el.classList.contains('k-bible') ? Slides.SLIDE_NAMES.bible : '';
     const isLast = !!plLast && plLast.view === workKey() && el.dataset.key === plLast.key && el.dataset.sid === plLast.sid;
     if (el.classList.toggle('last-live', isLast)) { if (el._tip0 == null) el._tip0 = el.title; el.title = LAST_TIP; } else if (el._tip0 != null) { el.title = el._tip0; el._tip0 = null; }
     el.classList.toggle('live-ov', Object.values(ovShown).some((o) => o.view === workKey() && o.key === el.dataset.key && o.sid === el.dataset.sid));
@@ -1322,6 +1324,7 @@ function updatePlaylistLive() {
     el.classList.toggle('sel-item', same && picked.has(el.dataset.key));
   });
   paintSubs(picked);
+  if (typeof SlideFmt !== 'undefined') SlideFmt.sync(); // окно «Быстрое оформление» — по выделенным слайдам
 }
 
 // Подсветка строк «Содержания»: на экране, открыт в ленте, выделен
@@ -1745,8 +1748,21 @@ function removeSlides(chosen) {
     items.add(item);
   }
   items.forEach(touched);
+  dropEmpty(items);
   sel = [];
   renderService();
+}
+// Удалили последний слайд — презентация уходит вместе с ним: из всех плейлистов и библиотек, из «Содержания» и ленты
+// (решение владельца, 31.12.2026). «Пустой блок» остаётся: он и нужен пустым. Экран не меняется, Ctrl+Z возвращает всё
+function dropEmpty(items) {
+  const gone = new Set([...items].filter((it) => !it.slides.length && !isBlock(it)).map((it) => it.id));
+  if (!gone.size) return;
+  const keys = new Set(gone); // ключ пункта: в библиотеке — id презентации, в плейлисте — id записи
+  for (const p of lib.playlists) p.entries = p.entries.filter((e) => { if (!gone.has(e.item)) return true; keys.add(e.eid); return false; });
+  for (const l of lib.libraries) l.items = l.items.filter((id) => !gone.has(id));
+  gone.forEach(dropIfUnused);
+  selItems = selItems.filter((k) => !keys.has(k));
+  saveLib();
 }
 
 // Куда вставлять: после выделенного (или показанного) слайда; иначе — новая презентация в открытом списке
@@ -1794,6 +1810,33 @@ function svcDuplicate() {
     touched(item);
   }
   sel = newSel;
+  renderService();
+}
+
+// Что объединит меню слайда: выделенные слайды одной презентации, а если выделен один — он и следующий
+function mergeList(item, slides) {
+  if (slides.length > 1) return slides;
+  const next = item.slides[item.slides.indexOf(slides[0]) + 1];
+  return next ? [slides[0], next] : slides;
+}
+// Объединить слайды (slidemerge.js); на экране ничего само не меняется — показанный слайд помечается «прежний вид»
+function mergeSlides(item, slides) {
+  if (typeof AirMode !== 'undefined' && AirMode.deny()) return null;
+  const n = slides.length;
+  const base = SlideMerge.merge(item, slides);
+  if (!base) { flashStatus('Не удалось объединить: нужны слайды с текстом или слайды Библии'); return null; }
+  touched(item);
+  if (plShown && plShown.sid === base.id) plStale = plShown;
+  flashStatus(`Объединено слайдов: ${n} · Ctrl+Z — вернуть`);
+  return base;
+}
+function svcMerge() {
+  const ch = selectedSlides();
+  if (!ch.length || ch.some((x) => x.item !== ch[0].item)) { flashStatus('Не удалось объединить: слайды из разных презентаций'); return; }
+  const base = mergeSlides(ch[0].item, mergeList(ch[0].item, ch.map((x) => x.slide)));
+  if (!base) return;
+  sel = [{ key: ch[0].key, sid: base.id }];
+  selAnchor = sel[0];
   renderService();
 }
 
@@ -2028,15 +2071,20 @@ function slideMenu(e, key, sid) {
     ...(slide.k === 'audio' ? [{ label: 'Включить музыку', fn: () => showSlide(key, sid) }] : []),
     // Быстрая правка (quickedit.js): текст прямо на слайде; значок справа — сразу «Быстрая анимация» этого слайда
     ...(['text', 'bible', 'custom'].includes(slide.k) && typeof openQuickEdit === 'function' ? [{
-      label: 'Быстрая правка', icon: 'pen', fn: () => openQuickEdit(key, sid),
+      label: 'Быстрая правка', icon: 'pen', title: 'Быстрее — два щелчка правой кнопкой по слайду', fn: () => openQuickEdit(key, sid),
       side: { icon: 'draw', on: !!slide.animOn || qeHasAnim(entry.item, slide), title: 'Быстрая анимация этого слайда — увеличение, рисунок, маркер (зрители не видят, пока не запустите)', fn: () => openInkFor(entry.item, slide) },
     }] : []),
+    ...(SlideFmt.can(slide) ? [{ label: 'Быстрое оформление' + many, icon: 'text', key: Looks.key('quickFmt'), title: 'Размер, шрифт, цвет, контур и тень. Зал не меняется, пока слайд не покажут снова', fn: () => SlideFmt.open({ x: e.clientX, y: e.clientY }) }] : []),
     ...(slide.k === 'live' ? [{ label: 'Предпросмотр', fn: () => srcPopup(slide.src, e) }] : []),
     '-',
     { label: 'Копировать' + many, key: 'Ctrl+C', fn: () => svcCopy(false) },
     { label: 'Вырезать' + many, key: 'Ctrl+X', fn: () => svcCopy(true) },
     { label: 'Вставить после', key: 'Ctrl+V', fn: () => svcPaste({ item: entry.item, after: sid }) },
     { label: 'Дублировать' + many, key: 'Ctrl+D', fn: svcDuplicate },
+    ...(['text', 'bible'].includes(slide.k) ? [{
+      label: n > 1 ? 'Объединить в один слайд' + many : 'Объединить со следующим', title: 'Текст или стихи — на одном слайде; остальные выделенные слайды уберутся',
+      disabled: !SlideMerge.can(mergeList(entry.item, selectedSlides().map((x) => x.slide))) || selectedSlides().some((x) => x.item !== entry.item), fn: svcMerge,
+    }] : []),
     { label: 'В новую презентацию' + many, fn: () => toNewPres() },
     '-',
     ...(slide.k !== 'audio' ? Looks.slideItems(entry.item, slide) : []),
@@ -2075,6 +2123,7 @@ function presMenu(e, key, item, isPl) {
     ...(blockEmpty(item) ? [] : [{ label: 'Выделить все слайды', key: 'Ctrl+A', fn: () => { sel = item.slides.map((s) => ({ key, sid: s.id })); updatePlaylistLive(); } },
     { label: 'Копировать все слайды', fn: () => copySlides(item.slides).then((ok) => ok && flashStatus(`Скопировано слайдов: ${item.slides.length}`)) }]),
     '-',
+    ...(item.slides.some(SlideFmt.can) ? [{ label: 'Быстрое оформление' + (n > 1 ? ` (${n})` : ''), icon: 'text', title: 'Размер, шрифт, цвет, контур и тень на всех слайдах. Зал не меняется, пока слайд не покажут снова', fn: () => SlideFmt.open({ x: e.clientX, y: e.clientY }, selectedItems().map((y) => y.item)) }] : []),
     ...(blockEmpty(item) ? [] : Looks.itemItems(item)),
     { label: 'Открыть в редакторе тем', disabled: !item.slides.some((s) => ['text', 'bible', 'custom'].includes(s.k)), fn: () => openSlideLook(item) },
     ...((() => { const a = item.slides.find((s) => s.k === 'audio' && s.path); return a ? [{ label: 'Открыть в аудиоредакторе', fn: () => openAudioEditor({ name: item.name, path: a.path, url: a.url }, { kind: 'item', itemId: item.id, slideId: a.id }) }] : []; })()),
@@ -2107,7 +2156,7 @@ function tplPickMenu(e, chosen) {
   if (!list.length) { flashStatus('У темы этого слайда нет шаблонов — сделайте их в редакторе тем (F7 → «Темы»)'); return; }
   const cur = slide.tpl || '';
   const pick = (id) => {
-    chosen.forEach((x) => { if (id) x.slide.tpl = id; else delete x.slide.tpl; if (x.slide.k !== 'custom') delete x.slide.look; }); // выбран шаблон — свой вид слайда не мешает
+    chosen.forEach((x) => { if (id) x.slide.tpl = id; else delete x.slide.tpl; if (x.slide.k !== 'custom') delete x.slide.look; delete x.slide.fmt; }); // выбран шаблон — свой вид слайда и быстрое оформление не мешают
     saveLib();
     renderService();
     if (plShown && chosen.some((x) => x.slide.id === plShown.sid)) showSlide(plShown.key, plShown.sid, plShown.view);
@@ -2445,16 +2494,31 @@ async function brefEnsure(item) {
   let book = null;
   const vs = [];
   for (const s of item.slides) {
-    const m = /^(.*\S)\s+(\d+):(\d+)(?:-(\d+))?[A-Z]?$/.exec(String(s.ref || '').trim());
-    if (!m || (book !== null && m[1] !== book)) return fail();
-    book = m[1];
-    const ci = +m[2] - 1;
-    for (let v = +m[3]; v <= +(m[4] || m[3]); v++) if (!vs.some((x) => x[0] === ci && x[1] === v)) vs.push([ci, v]);
+    const m = SlideMerge.parseRef(s.ref);
+    if (!m || (book !== null && m.book !== book)) return fail();
+    book = m.book;
+    for (const [c, v] of m.vs) if (!vs.some((x) => x[0] === c - 1 && x[1] === v)) vs.push([c - 1, v]);
   }
   const bi = Bible.findBook(b, book);
   if (bi < 0 || item.bref) return item.bref || fail();
   item.bref = { tr: t.id, canon: b.books[bi].canon || 0, bi, vs }; // сохранится со следующей правкой — отмены не нужно
   return item.bref;
+}
+
+// Слайды стихов удалили, вставили или объединили — место в шапке по тому, что осталось: иначе ‹ › и смена перевода
+// вернули бы удалённые. was — место, по которому пункт назван (название меняется вместе с местом, brefApply)
+function brefSync(item) {
+  const r = item.bref;
+  if (!r || !brefOk(item)) return;
+  const seen = new Map();
+  for (const s of item.slides) {
+    const p = SlideMerge.parseRef(s.ref);
+    if (!p) return;
+    for (const [c, v] of p.vs) seen.set(`${c}:${v}`, [c - 1, v]);
+  }
+  const vs = [...seen.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (JSON.stringify(vs) === JSON.stringify(r.vs)) return;
+  item.bref = { ...r, vs, was: r.was || r.vs };
 }
 
 // Соседний непустой стих книги: d = 1 — следующий (за концом главы — первый стих следующей), -1 — предыдущий
@@ -2502,7 +2566,9 @@ async function brefApply(item, nr) {
   const keys = brefKeys(b, nr);
   if (!keys.length) { showNotice(`В переводе «${b.name}» нет этого места`, true); renderFeed(); return; }
   const oldB = item.bref && (await loadBible(item.bref.tr));
-  const oldName = oldB ? brefName(oldB, item.bref) : '';
+  const oldName = oldB ? brefName(oldB, { ...item.bref, vs: item.bref.was || item.bref.vs }) : '';
+  nr = { ...nr };
+  delete nr.was;
   const tagOf = (s) => { const m = /(\d+):(\d+)([A-Z]?)$/.exec(s.ref || ''); return m ? m.slice(1).join(':') : ''; };
   // Тот же перевод (‹ › — стих добавили или убрали): слайды остальных стихов остаются те же самые — без пересборки,
   // новые собираются только для добавленных стихов
@@ -2510,11 +2576,12 @@ async function brefApply(item, nr) {
   const trChanged = !item.bref || item.bref.tr !== nr.tr;
   if (!trChanged) {
     for (const s of item.slides) {
-      const t = tagOf(s);
-      if (!t) continue;
-      const v = t.split(':').slice(0, 2).join(':');
-      if (!mine.has(v)) mine.set(v, []);
-      mine.get(v).push(s);
+      const p = SlideMerge.parseRef(s.ref); // объединённый слайд («1:1-2») — у каждого своего стиха
+      for (const [c, n] of p ? p.vs : []) {
+        const v = `${c}:${n}`;
+        if (!mine.has(v)) mine.set(v, []);
+        if (!mine.get(v).includes(s)) mine.get(v).push(s);
+      }
     }
   }
   const kept = new Set();
@@ -2523,10 +2590,24 @@ async function brefApply(item, nr) {
     for (const k of keys) {
       const { ci, v } = unkey(k);
       const same = mine.get(`${ci + 1}:${v}`);
-      if (same) { same.forEach((s) => kept.add(s)); slides.push(...same); } else slides.push(...bibleSlidesFor([k]).slides);
+      if (same) { for (const s of same) if (!kept.has(s)) { kept.add(s); slides.push(s); } } else slides.push(...bibleSlidesFor([k]).slides);
     }
     return { name: bibleNameFor(keys), slides };
   });
+  // Крайний стих убрали, а он был на объединённом слайде — убрать его и оттуда
+  const left = new Set(keys.map((k) => { const { ci, v } = unkey(k); return `${ci + 1}:${v}`; }));
+  for (const s of kept) SlideMerge.trim(s, (c, v) => left.has(`${c}:${v}`));
+  // Другой перевод: стихи, которые были на одном слайде, — снова на одном
+  if (trChanged) for (const o of item.slides) {
+    const p = SlideMerge.parseRef(o.ref);
+    if (!p || p.vs.length < 2) continue;
+    const has = new Set(p.vs.map((x) => x.join(':')));
+    const part = built.slides.filter((s) => { const q = SlideMerge.parseRef(s.ref); return q && q.vs.every((x) => has.has(x.join(':'))); });
+    if (!part.length) continue;
+    SlideMerge.into(part);
+    built.slides = built.slides.filter((s) => s === part[0] || !part.includes(s));
+    for (const [k, v] of Object.entries(o)) if (!['k', 'label', 'ref', 'verses', 'translation', 'trs', 'par'].includes(k)) part[0][k] = v;
+  }
   const old = new Map(item.slides.map((s) => [tagOf(s), s]));
   const CONTENT = ['k', 'label', 'ref', 'verses', 'translation', 'trs']; // extra (доп. стих) — переносится со старого слайда
   for (const s of built.slides) {

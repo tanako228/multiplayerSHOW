@@ -107,5 +107,63 @@ const RichText = (() => {
     document.execCommand(name);
   }
 
-  return { fromDom, attach, focusEnd, state, cmd };
+  /* Ж/К/Ч в обычном поле текста (окно песни): text, выделение a…b → что заменить: { from, to, ins, a, b } или null.
+     Без выделения — слово под курсором. Всё выделенное уже такое — снять. Теги закрываются в каждой строке, поэтому слайды
+     (пустая строка между ними) друг на друга не влияют; строки skip(line) — обозначения частей — не трогаем */
+  function toggleIn(text, a, b, tag, skip = () => false) {
+    if (a === b) {
+      const word = /[\p{L}\p{N}'’-]/u;
+      while (a > 0 && word.test(text[a - 1])) a--;
+      while (b < text.length && word.test(text[b])) b++;
+      if (a === b) return null;
+    }
+    // Целые слайды: от пустой строки до пустой строки — выделение могло быть открыто строкой выше
+    const before = text.slice(0, a).match(/^[\s\S]*\n[ \t]*\n/);
+    const from = before ? before[0].length : 0;
+    const end = text.slice(b).search(/\n[ \t]*\n/);
+    const to = end < 0 ? text.length : b + end;
+    const chars = []; // { c, on: Set-строка, pick, fix }
+    let on = '';
+    let i = from;
+    let lineFix = false;
+    const lineAt = (p) => text.slice(p, text.indexOf('\n', p) < 0 ? text.length : text.indexOf('\n', p));
+    let start = true;
+    while (i < to) {
+      if (start) { const l = lineAt(i); lineFix = skip(l); if (!l.trim()) on = ''; start = false; }
+      const m = !lineFix && /^<(\/?)([biu])>/i.exec(text.slice(i, i + 4));
+      if (m) {
+        const t = m[2].toLowerCase();
+        on = m[1] ? on.replace(t, '') : on.includes(t) ? on : on + t;
+        i += m[0].length;
+        continue;
+      }
+      const c = text[i];
+      if (c === '\n') start = true;
+      chars.push({ c, on: lineFix || c === '\n' ? '' : on, pick: i >= a && i < b, fix: lineFix || c === '\n' });
+      i++;
+    }
+    const sel = chars.filter((x) => x.pick && !x.fix && x.c.trim());
+    if (!sel.length) return null;
+    const off = sel.every((x) => x.on.includes(tag));
+    for (const x of chars) if (x.pick && !x.fix) x.on = off ? x.on.replace(tag, '') : x.on.includes(tag) ? x.on : x.on + tag;
+    let ins = '';
+    let open = [];
+    let na = -1;
+    let nb = 0;
+    const setTo = (want) => {
+      const keep = open.findIndex((t) => !want.includes(t));
+      if (keep >= 0) { for (const t of open.slice(keep).reverse()) ins += `</${t}>`; open = open.slice(0, keep); }
+      for (const t of 'biu') if (want.includes(t) && !open.includes(t)) { ins += `<${t}>`; open.push(t); }
+    };
+    for (const x of chars) {
+      setTo(x.on);
+      if (x.pick && na < 0) na = from + ins.length;
+      ins += x.c;
+      if (x.pick) nb = from + ins.length;
+    }
+    setTo('');
+    return { from, to, ins, a: na, b: nb };
+  }
+
+  return { toggleIn, fromDom, attach, focusEnd, state, cmd };
 })();

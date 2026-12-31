@@ -228,8 +228,11 @@ const MapView = (() => {
     .layer.map .mv-cap { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; }
     .layer.map .mv-cap > div { position: absolute; left: 3.2cqh; top: 0; transform: translateY(-50%); min-width: 22cqh; max-width: 62cqh; padding: 1.6cqh 2.4cqh; border-radius: 1.6cqh;
       background: rgba(12,16,24,.82); backdrop-filter: blur(1.2cqh); color: #fff; border-left: .6cqh solid var(--c); box-shadow: 0 1cqh 4cqh rgba(0,0,0,.5); }
-    .layer.map .mv-cap b { display: block; font-size: 4.4cqh; line-height: 1.1; }
-    .layer.map .mv-cap span { display: block; margin-top: .8cqh; font-size: 2.4cqh; line-height: 1.3; opacity: .85; }
+    .mv-fw, .mv-fw * { font-weight: var(--fw) !important; }
+    .mv-ta { text-align: var(--ta); }
+    .mv-ta :is(.mv-kind, .mv-ev, .mv-refs) { justify-content: var(--tj); }
+    .layer.map .mv-cap b { display: block; font-size: calc(4.4cqh * var(--k, 1)); line-height: 1.1; }
+    .layer.map .mv-cap span { display: block; margin-top: .8cqh; font-size: calc(2.4cqh * var(--k, 1)); line-height: 1.3; opacity: .85; }
     .layer.map .mv-panel { position: absolute; top: 0; right: 0; bottom: 0; width: var(--pw); box-sizing: border-box; padding: 6cqh 4.5cqh; overflow: hidden;
       display: flex; flex-direction: column; gap: calc(1.7cqh * var(--k, 1)); opacity: 0; transform: translateX(14%); }
     .layer.map .mv-panel.over { top: 5cqh; bottom: 5cqh; right: 4cqh; border-radius: 2.4cqh; box-shadow: 0 2cqh 7cqh rgba(0,0,0,.45); }
@@ -301,11 +304,57 @@ const MapView = (() => {
     }
     return box;
   }
-  // Ужать текст, пока не влезет (k — общий множитель размеров)
-  function shrink(box) {
-    let k = 1;
-    box.style.setProperty('--k', '1');
-    for (let i = 0; i < 9 && box.scrollHeight > box.clientHeight + 1 && k > 0.5; i++) { k -= 0.06; box.style.setProperty('--k', k.toFixed(2)); }
+  // Ужать текст, пока не влезет (k — общий множитель размеров; k0 — размер из «Быстрого оформления»)
+  function shrink(box, k0 = 1) {
+    let k = k0;
+    box.style.setProperty('--k', k0.toFixed(2));
+    for (let i = 0; i < 40 && box.scrollHeight > box.clientHeight + 1 && k > Math.min(0.5, k0 / 2); i++) { k -= 0.06 * Math.max(1, k0); box.style.setProperty('--k', k.toFixed(2)); }
+  }
+
+  /* ----- «Быстрое оформление» (slidefmt.js): c.fmt = { t: карточка точки, n: подписи точек } -----
+     Поля — как у текста темы (themes.js): size (% высоты: у карточки — её заголовок, остальное пропорционально), font, weight,
+     case, align, 'tfill.color', 'tstroke.w', 'tshadow.on'… Чего в fmt нет — остаётся как задано у карты */
+  const INK = { dark: '#f1f3f7', glass: '#ffffff', light: '#1d2430', parch: '#3b2a17' };
+  const inPanel = (c) => !!c.point && ['side', 'over', 'focus', 'card'].includes(c.layout);
+  const headSize = (c) => ({ card: 9, focus: 4.4 })[c.layout] || 6.4;
+  const labelSize = (c) => 2.3 * clamp(num(c.look.label, 1), 0.4, 3);
+  // Какой текст есть на карте и как он выглядит без правок: { t?, n? }
+  function texts(c) {
+    const base = (size, color, weight) => ({ kind: 'text', map: true, font: c.look.font || 'segoe', size, weight, case: '', align: 'left', tfill: { type: 'color', color, op: 1 },
+      tstroke: { w: 0, color: '#000000', op: 1 }, tshadow: { on: false, color: '#000000', op: 0.75, blur: 0.8, angle: 90, dist: 0.25 } });
+    const out = {};
+    if (inPanel(c)) out.t = base(headSize(c), c.layout === 'focus' ? '#ffffff' : INK[c.look.theme] || INK.dark, 700);
+    if (c.labels && c.points.length && c.layout !== 'card') {
+      out.n = { ...base(Math.round(labelSize(c) * 100) / 100, '#ffffff', 700), align: 'center' };
+      out.n.tshadow.on = true;
+    }
+    return out;
+  }
+  const fmtOf = (c, r) => (c.fmt && c.fmt[r]) || {};
+  const rgba = (hex, op) => { const h = /^#[0-9a-f]{6}$/i.test(hex || '') ? hex : '#000000'; return `rgba(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(',')},${op == null ? 1 : clamp(num(op, 1), 0, 1)})`; };
+  // Поправки — на элемент с текстом; прежние снимаются (тот же элемент живёт от показа к показу)
+  function dressText(box, f, def) {
+    const s = box.style;
+    for (const k of ['color', '--mu', '--fw', '--ta', '--tj', '-webkit-text-stroke', 'paint-order', 'text-transform', 'text-shadow']) s.removeProperty(k);
+    box.classList.toggle('mv-fw', f.weight != null);
+    box.classList.toggle('mv-ta', !!f.align);
+    if (f.font) s.fontFamily = typeof Scene !== 'undefined' ? Scene.family(f.font) : f.font;
+    if (f.weight != null) s.setProperty('--fw', String(f.weight));
+    if (f['tfill.color'] || f['tfill.op'] != null) {
+      const op = f['tfill.op'];
+      const c = f['tfill.color'] || def.tfill.color;
+      s.color = rgba(c, op);
+      s.setProperty('--mu', rgba(c, (op == null ? 1 : op) * 0.72));
+    }
+    if (f.case != null) s.textTransform = { upper: 'uppercase', lower: 'lowercase', title: 'capitalize' }[f.case] || '';
+    if (f.align) { s.setProperty('--ta', f.align); s.setProperty('--tj', { center: 'center', right: 'flex-end' }[f.align] || 'flex-start'); }
+    const v = (k) => { const [a, b] = k.split('.'); return f[k] != null ? f[k] : def[a][b]; };
+    if (num(f['tstroke.w'], 0) > 0) { s.setProperty('-webkit-text-stroke', `${f['tstroke.w'] * 2}cqh ${rgba(v('tstroke.color'), v('tstroke.op'))}`); s.setProperty('paint-order', 'stroke fill'); }
+    if (Object.keys(f).some((k) => k.startsWith('tshadow.'))) {
+      const a = (num(v('tshadow.angle'), 90) * Math.PI) / 180;
+      const d = num(v('tshadow.dist'), 0);
+      s.textShadow = v('tshadow.on') ? `${(Math.cos(a) * d).toFixed(3)}cqh ${(Math.sin(a) * d).toFixed(3)}cqh ${num(v('tshadow.blur'), 0)}cqh ${rgba(v('tshadow.color'), v('tshadow.op'))}` : 'none';
+    }
   }
 
   // Куда смотрит карта при этой компоновке: окно карты (в px слоя) и положение картинки в нём
@@ -444,12 +493,16 @@ const MapView = (() => {
     const panelOn = !!p && (c.layout === 'side' || c.layout === 'over');
     const cardOn = !!p && c.layout === 'card';
     const theme = THEMES.some(([k]) => k === c.look.theme) ? c.look.theme : 'dark';
-    const sig = p ? JSON.stringify([p, theme, c.look.family]) : '';
+    const ft = fmtOf(c, 't');
+    const k0 = ft.size > 0 ? ft.size / headSize(c) : 1;
+    const def = p ? texts(c).t || null : null;
+    const sig = p ? JSON.stringify([p, theme, c.look.family, c.layout, ft]) : '';
     for (const [box, on, full] of [[M.panel, panelOn, false], [M.card, cardOn, true]]) {
       box.className = (box === M.panel ? 'mv-panel' : 'mv-card') + ' mv-th-' + theme + (box === M.panel && c.layout === 'over' ? ' over' : '');
       box.style.setProperty('--pw', clamp(num(c.look.panel, 38), 20, 60) + '%');
       if (p) box.style.setProperty('--c', p.color);
-      if (c.look.family) box.style.fontFamily = c.look.family;
+      box.style.fontFamily = c.look.family || '';
+      if (on && def) dressText(box, ft, def);
       if (on && box._sig !== sig) {
         const had = box._sig;
         box._sig = sig;
@@ -462,7 +515,8 @@ const MapView = (() => {
           if (pic) { const d = el('div', 'mv-pic'); d.style.backgroundImage = `url("${pic.replace(/"/g, '%22')}")`; nodes.push(d); }
           box.replaceChildren(...nodes);
         } else box.replaceChildren(fill);
-        if (!M.lite) requestAnimationFrame(() => shrink(inner));
+        inner.style.setProperty('--k', k0.toFixed(2));
+        if (!M.lite) requestAnimationFrame(() => shrink(inner, k0));
         // Другая точка в той же панели — текст сменяется мягко
         if (animate && had && box.classList.contains('on')) fill.parentElement.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' });
       }
@@ -478,6 +532,8 @@ const MapView = (() => {
       d.append(el('b', '', p.name));
       if (p.short || p.dates) d.append(el('span', '', p.short || p.dates));
       if (c.look.family) d.style.fontFamily = c.look.family;
+      d.style.setProperty('--k', k0.toFixed(2));
+      if (def) dressText(d, ft, def);
       M.cap.append(d);
       M.view.append(M.cap);
       M.cap.animate([{ opacity: 0, translate: '-2cqh 0' }, { opacity: 1, translate: '0 0' }], { duration: animate ? 600 : 0, delay: animate ? Math.min(700, c.look.ms * 0.6) : 0, fill: 'both', easing: 'ease-out' });
@@ -486,8 +542,18 @@ const MapView = (() => {
   function sizeVars(L) {
     const M = L._mv;
     M.marksBox.style.setProperty('--s', (3.4 * clamp(num(M.c.look.marker, 1), 0.4, 3)).toFixed(2) + 'cqh');
-    M.marksBox.style.setProperty('--ls', (2.3 * clamp(num(M.c.look.label, 1), 0.4, 3)).toFixed(2) + 'cqh');
-    if (M.c.look.family) M.marksBox.style.fontFamily = M.c.look.family;
+    const fn = fmtOf(M.c, 'n');
+    M.marksBox.style.setProperty('--ls', (fn.size > 0 ? fn.size : labelSize(M.c)).toFixed(2) + 'cqh');
+    M.marksBox.style.fontFamily = M.c.look.family || '';
+  }
+  // Подписи точек — после placeMarks: у новых точек подписи тоже новые
+  function dressLabels(L) {
+    const M = L._mv;
+    const def = texts(M.c).n;
+    const f = fmtOf(M.c, 'n');
+    if (!def || (!M.lbOn && !Object.keys(f).length)) return;
+    M.lbOn = true;
+    M.marksBox.querySelectorAll('.mv-lb').forEach((x) => { x.style.fontFamily = ''; dressText(x, f, def); });
   }
 
   // Плавный переход к новой цели
@@ -547,6 +613,7 @@ const MapView = (() => {
     L._mv = { c, key: c.key, url: c.url, view, img, svg, marksBox, panel, card, marks: new Map(), routes: new Map(), S: null, raf: 0, lite: !!lite, cap: null };
     sizeVars(L);
     placeMarks(L);
+    dressLabels(L);
     placeRoutes(L, !lite);
     fillPanel(L, false);
     if (!lite) {
@@ -572,6 +639,7 @@ const MapView = (() => {
     L.style.background = c.look.bg || '#000';
     sizeVars(L);
     placeMarks(L);
+    dressLabels(L);
     placeRoutes(L, true);
     fillPanel(L, true);
     if (!M.lite) M.panel.style.transition = M.card.style.transition = `opacity ${Math.round(c.look.ms * 0.8)}ms ease, transform ${c.look.ms}ms cubic-bezier(.2,.75,.2,1)`;
@@ -580,6 +648,6 @@ const MapView = (() => {
     return true;
   }
 
-  return { TYPES, GLYPHS, ICON_NAMES, LAYOUTS, THEMES, EASE_NAMES, DEF_LOOK, ROUTE_DEF, newId, normMap, normPoint, normRoute, newMap, content, bounds, visible, colorOf, iconOf, glyph, pin, pinSet, routePath, arrowsPath, useCss, build, update, target };
+  return { TYPES, GLYPHS, ICON_NAMES, LAYOUTS, THEMES, EASE_NAMES, DEF_LOOK, ROUTE_DEF, newId, normMap, normPoint, normRoute, newMap, content, bounds, visible, colorOf, iconOf, glyph, pin, pinSet, routePath, arrowsPath, useCss, build, update, target, texts, headSize };
 })();
 if (typeof module !== 'undefined') module.exports = MapView;
