@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
-const { app, net, desktopCapturer, Notification, BrowserWindow } = require('electron');
+const { app, net, desktopCapturer, BrowserWindow } = require('electron');
 const setupAir = require('./airplay-setup');
 const { cleanPw } = setupAir;
 const sound = require('./castsound'); // громкость трансляций
@@ -24,7 +24,6 @@ const MIRACAST_RE = /^(Беспроводной дисплей|Wireless Display|
 const AIRPLAY_RE = /^MP SHOW$|uxplay|AirPlay Video Stream|Direct3D11 renderer|Direct3D renderer|OpenGL renderer/i;
 
 let control = () => null;
-let icon = '';
 let ux = null;            // процесс UxPlay
 let uxPath;               // путь к uxplay.exe; null — не найден
 let uxErr = '';           // почему не запустился
@@ -65,20 +64,8 @@ const send = (ch, data) => { const w = control(); if (w && !w.isDestroyed()) w.w
 // Событие о подключении — всем окнам: на выводе слой «ждём подключения» оживает сам
 const sendAll = (data) => { sound.connected('airplay', air.on); sound.connected('miracast', mira.on); for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('cast:event', data); };
 
-// Уведомление Windows; щелчок — окно программы наверх, раздел «Источники»
-function notify(title, body) {
-  sendAll({ notice: body });
-  if (!Notification.isSupported()) return;
-  const n = new Notification({ title, body, icon, silent: false });
-  n.on('click', () => {
-    const w = control();
-    if (!w || w.isDestroyed()) return;
-    if (w.isMinimized()) w.restore();
-    w.focus();
-    send('cast:open', null);
-  });
-  n.show();
-}
+// Сообщение оператору — островком в самой программе (sources.js), не уведомлением Windows: то могло всплыть и в зале
+const notify = (kind, title, text) => send('cast:event', { notice: { kind, title, text } });
 
 /* ----- AirPlay: UxPlay ----- */
 
@@ -336,7 +323,7 @@ function packWatch(u) {
   if (hwndOf(wins.airplay) === h) return;
   wins.airplay = `window:${h}:0`;
   air.on = true;
-  notify('Новый источник: AirPlay', `Устройство Apple показывает экран в «${airName()}» — Медиапул → Источники`);
+  notify('airplay', 'Новый источник: AirPlay', `Устройство Apple показывает экран в «${airName()}» — Медиапул → Источники`);
   sendAll({ kind: 'airplay', on: true, name: '', ready: true });
 }
 function listNeeded() {
@@ -353,11 +340,11 @@ function ownChange(what) {
   const s = own.st;
   if (what === 'size') return; // тот же захват, другой размер
   if (what === 'wait') { sendAll({ kind: 'miracast', state: true }); return; }
-  if (what === 'pin') { sendAll({ kind: 'miracast', state: true, notice: `Код для подключения по Miracast: ${s.pin}` }); return; }
+  if (what === 'pin') { notify('miracast', `Код для подключения по Miracast: ${s.pin}`, ''); sendAll({ kind: 'miracast', state: true }); return; }
   const was = mira.on;
   wins.miracast = s.hwnd ? `window:${s.hwnd}:0` : null;
   mira.on = s.on && !!s.hwnd;
-  if (mira.on && !was) notify('Новый источник: Miracast', 'Телефон или компьютер показывает экран по Miracast — Медиапул → Источники');
+  if (mira.on && !was) notify('miracast', 'Новый источник: Miracast', 'Телефон или компьютер показывает экран по Miracast — Медиапул → Источники');
   sendAll({ kind: 'miracast', on: mira.on, name: s.name, ready: mira.on, state: true });
 }
 
@@ -370,7 +357,7 @@ function miraWatch(u) {
   wins.miracast = h ? `window:${h}:0` : null;
   mira.on = !!h;
   // открыли сами кнопкой — это ещё не телефон, без уведомления
-  if (h && Date.now() - miraLaunched > 15000) notify('Новый источник: Miracast', 'Телефон или компьютер показывает экран по Miracast — Медиапул → Источники');
+  if (h && Date.now() - miraLaunched > 15000) notify('miracast', 'Новый источник: Miracast', 'Телефон или компьютер показывает экран по Miracast — Медиапул → Источники');
   sendAll({ kind: 'miracast', on: !!h, ready: !!h });
 }
 
@@ -391,7 +378,7 @@ async function watch() {
     const m = own.active() ? null : list.find((s) => MIRACAST_RE.test(s.name.trim()));
     if (a && wins.airplay !== a.id) {
       wins.airplay = a.id;
-      notify('Новый источник: AirPlay', `${air.name || 'Устройство Apple'} показывает экран в «${airName()}» — Медиапул → Источники`);
+      notify('airplay', 'Новый источник: AirPlay', `${air.name || 'Устройство Apple'} показывает экран в «${airName()}» — Медиапул → Источники`);
       sendAll({ kind: 'airplay', on: true, name: air.name, ready: true });
     }
     // Windows сама открывает «Беспроводной дисплей», когда телефон подключается
@@ -399,7 +386,7 @@ async function watch() {
       wins.miracast = m.id;
       mira.on = true;
       // открыли сами кнопкой — это ещё не телефон, без уведомления
-      if (Date.now() - miraLaunched > 15000) notify('Новый источник: Miracast', 'Телефон или компьютер показывает экран по Miracast — Медиапул → Источники');
+      if (Date.now() - miraLaunched > 15000) notify('miracast', 'Новый источник: Miracast', 'Телефон или компьютер показывает экран по Miracast — Медиапул → Источники');
       sendAll({ kind: 'miracast', on: true, ready: true });
     }
     if (!user32() && !own.active() && !m && mira.on) {
@@ -452,9 +439,8 @@ async function installAirplay() {
   return uxErr ? { error: uxErr } : { ok: true, name: airName() };
 }
 
-function setup(ipcMain, getControl, appIcon) {
+function setup(ipcMain, getControl) {
   control = getControl;
-  icon = appIcon;
   startAirplay();
   findMiracast();
   setInterval(watch, 500); // вопрос Windows — микросекунды, зато окно приёмника не успевает помелькать

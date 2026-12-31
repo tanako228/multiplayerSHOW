@@ -2808,7 +2808,7 @@ app.whenReady().then(() => {
   // Есть NDI Runtime (NDI Tools) — поиск и показ через него (ndi.js); окну вывода — полное качество
   ndi.setup(ipcMain, (wc) => outWins().some((w) => w.webContents === wc)); // окнам вывода и экранов — полное качество
   // Приём экрана с телефона: AirPlay (UxPlay, имя «MP SHOW») и Miracast (cast.js)
-  cast.setup(ipcMain, () => control, APP_ICON);
+  cast.setup(ipcMain, () => control);
   app.on('will-quit', cast.stop);
   // Сервер группы (teamsrv.js): адрес-домен, HTTPS, сертификат. Запросы https — в тот же обработчик, что у пульта.
   // Токен DNS-провайдера — зашифрован Windows (safeStorage), без шифрования — только если его нет в системе

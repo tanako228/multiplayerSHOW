@@ -7785,6 +7785,7 @@ I18n.add({
 "Например: 1234":["For example: 1234","Näiteks: 1234"],
 "Латинские буквы и цифры, от 4 до 20 знаков.":["Latin letters and digits, 4 to 20 characters.","Ladina tähed ja numbrid, 4 kuni 20 märki."],
 "iPhone, iPad и Mac спросят его при подключении. У Miracast своего пароля задать нельзя: код каждый раз придумывает Windows.":["iPhone, iPad and Mac will ask for it when connecting. You cannot set your own password for Miracast: Windows generates a new code each time.","iPhone, iPad ja Mac küsivad seda ühendumisel. Miracastile oma parooli määrata ei saa: Windows loob iga kord uue koodi."],
+"Открыть «Источники»":["Open “Sources”","Ava „Allikad“"],
 "Щёлкните, чтобы начать приём":["Click to start receiving","Klõpsake vastuvõtu alustamiseks"],
 "Код для подключения: {0}":["Connection code: {0}","Ühenduse kood: {0}"],
 "Код для подключения по Miracast: {0}":["Miracast connection code: {0}","Miracasti ühenduse kood: {0}"],

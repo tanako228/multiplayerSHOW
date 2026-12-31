@@ -43,11 +43,12 @@ async function findCast(again) {
   ];
 }
 
-// Телефон подключился/отключился: уведомление (системное — в cast.js), список обновляется
+// Телефон подключился/отключился: островок программы (castNotice), список обновляется
 if (window.api.onCastEvent) {
   window.api.onCastEvent((m) => {
     if (m.install) { airStep(m.install); return; }
-    if (m.notice) flashStatus(m.notice);
+    if (m.notice) { castNotice(m.notice); return; }
+    if (m.on === false && castIsles[m.kind]) { castIsles[m.kind].close(); delete castIsles[m.kind]; } // отключился — «Новый источник» уже неправда
     if (!$('srcPane').hidden && !$('pool').hidden && (m.ready || m.on === false || m.state)) {
       findCast().then((list) => {
         srcFound.cast = list;
@@ -144,12 +145,16 @@ if (window.api.castPw) {
   $('airPwSet').addEventListener('click', pwOpen);
 }
 
-// Щелчок по уведомлению Windows — открыть Медиапул → Источники
-if (window.api.onCastOpen) {
-  window.api.onCastOpen(() => {
-    if ($('pool').hidden) togglePool();
-    if ($('srcPane').hidden) setSrcMode(true);
-  });
+// Островок о подключении: у каждого вида — свой, новый заменяет старый (код для подключения → «Новый источник»)
+const castIsles = {};
+function castNotice({ kind, title, text }) {
+  const pin = !text; // код держим на виду, пока не подключатся
+  castIsles[kind] = Notify.show({ kind: pin ? 'info' : 'ok', title, text, id: 'cast-' + kind, sticky: pin,
+    actions: pin ? [] : [{ label: 'Открыть «Источники»', primary: true, run: castOpen }] });
+}
+function castOpen() {
+  if ($('pool').hidden) togglePool();
+  if ($('srcPane').hidden) setSrcMode(true);
 }
 
 let srcFound = {};   // вид → список источников (нет ключа — ещё ищем)

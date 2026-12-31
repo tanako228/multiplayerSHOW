@@ -241,7 +241,6 @@ contextBridge.exposeInMainWorld('api', {
   castPw: (v) => ipcRenderer.invoke('cast:pw', v), // постоянный пароль AirPlay; '' — без пароля
   castInstallStop: () => ipcRenderer.invoke('cast:installStop'),
   onCastEvent: (cb) => on('cast:event', cb),
-  onCastOpen: (cb) => on('cast:open', cb),
   fileUrl: (p) => encodeURI('file:///' + String(p).replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F'),
 
   onDisplays: (cb) => on('displays:changed', cb),
