@@ -1,0 +1,57 @@
+# Сборка для Mac: …-arm64.dmg (M1–M4), …-x64.dmg (Intel), zip и latest-mac.yml — и в выпуск с этой меткой.
+# Обе сборки получаются на любой машине, и на arm64, и на Intel.
+#   • зовёт release.yml при каждом выпуске;
+#   • вручную, если выпуск вышел без Mac: Actions → «Сборка для Mac» → Run workflow → метка (v0.1.50).
+name: Сборка для Mac
+
+on:
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
+      runner: { type: string, required: true }
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Метка уже вышедшей версии, например v0.1.50
+        type: string
+        required: true
+      runner:
+        description: Машина (если одну не дают — выберите другую)
+        type: choice
+        options: [macos-15-intel, macos-15]
+        default: macos-15-intel
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # npm ставит koffi только под эту машину — ставим сразу под обе
+      - name: koffi для M1–M4 и Intel
+        run: |
+          KV=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/koffi/package.json')).version")
+          npm install --no-save --force "@koromix/koffi-darwin-arm64@$KV" "@koromix/koffi-darwin-x64@$KV"
+          ls node_modules/@koromix
+      - name: Сборка для Mac
+        run: npx electron-builder --mac --publish never --config mac/builder.config.js
+      - name: Проверка подписи
+        run: |
+          for a in dist/mac*/*.app; do echo "$a"; codesign --verify --deep --strict --verbose=2 "$a"; find "$a" -name 'koffi.node'; done
+          ls -la dist
+      - name: В выпуск
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TAG" dist/*.dmg dist/*.zip dist/latest-mac.yml --clobber --repo "$GITHUB_REPOSITORY"
