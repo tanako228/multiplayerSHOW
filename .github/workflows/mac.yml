@@ -1,10 +1,13 @@
 # Сборка для Mac: …-arm64.dmg (M1–M4), …-x64.dmg (Intel), zip и latest-mac.yml — и в выпуск с этой меткой.
 # Обе сборки получаются на любой машине, и на arm64, и на Intel.
 #   • зовёт release.yml при каждом выпуске;
-#   • вручную, если выпуск вышел без Mac: Actions → «Сборка для Mac» → Run workflow → метка (v0.1.50).
+#   • вручную, если выпуск вышел без Mac: Actions → «Сборка для Mac» → Run workflow → метка (v0.1.50 или 0.1.50);
+#   • то же без сайта: git push origin main:refs/heads/mac/v0.1.50 (потом ветку удалить).
 name: Сборка для Mac
 
 on:
+  push:
+    branches: ['mac/v*']
   workflow_call:
     inputs:
       tag: { type: string, required: true }
@@ -26,14 +29,18 @@ permissions:
 
 jobs:
   build:
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 45
-    env:
-      TAG: ${{ inputs.tag }}
     steps:
+      - name: Метка версии
+        env:
+          IN: ${{ inputs.tag || github.ref_name }}
+        run: |
+          T="${IN#mac/}"; T="v${T#v}"
+          echo "TAG=$T" >> "$GITHUB_ENV"; echo "Версия $T"
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: refs/tags/${{ env.TAG }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
