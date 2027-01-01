@@ -2141,6 +2141,7 @@ function presMenu(e, key, item, isPl) {
     ...(lib.macros && lib.macros.length && entryByKey(key) ? [{ label: 'Привязать макрос…', fn: () => mcAttachMenu(e, { kind: 'entry', key }) }] : []),
     ...(typeof stPresMenu === 'function' ? stPresMenu(e, item) : []), // сценический макет при показе (stage.js)
     ...(typeof rmPresMenu === 'function' ? rmPresMenu(item) : []), // пульт с телефона (remote.js)
+    ...(n > 1 || item.kind === 'audio' ? [] : [{ label: 'Сохранить в PowerPoint (PPTX)…', title: 'Слайды, как на экране: текст, таблицы, диаграммы и анимации можно править в PowerPoint', fn: () => PptxSave.run(item) }]),
     { label: n > 1 ? `Экспорт презентаций (${n})…` : 'Экспорт презентации…', title: 'В файл вместе с её темами — на другом компьютере покажется так же', fn: () => exportPres(n > 1 ? selectedItems().map((y) => y.item) : [item]) },
     { label: 'Копия презентации', fn: () => addItems([{ ...JSON.parse(JSON.stringify(item)), id: newId(), name: item.name + ' (копия)', slides: Slides.copy(item.slides) }], false) },
     '-',

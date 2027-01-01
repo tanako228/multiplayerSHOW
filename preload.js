@@ -201,6 +201,7 @@ contextBridge.exposeInMainWorld('api', {
   fontsRemove: (file) => ipcRenderer.invoke('fonts:remove', file),
   onFonts: (cb) => on('fonts:changed', cb),
   saveJson: (opts) => ipcRenderer.invoke('json:save', opts),
+  savePptx: (opts) => ipcRenderer.invoke('pptx:save', opts), // { name, deck } → { ok, file, lost } | null — отмена
   openJson: (opts) => ipcRenderer.invoke('json:open', opts),
   songsOpen: (opts) => ipcRenderer.invoke('songs:open', opts), // opts.other — базы и файлы других программ
   mapsPick: (opts) => ipcRenderer.invoke('maps:pick', opts), // карты (maps.js): PNG/JPEG → { maps: [{ name, w, h, img, t, p, b }], errors }; opts.small — картинки к точке

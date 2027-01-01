@@ -955,6 +955,16 @@
     .qe-pop .dlg-head h2 { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .qe-sub { font-weight: 400; font-size: .8em; color: var(--muted); }
     .qe-fmt .qe-f { min-width: 32px; font-size: 14px; padding: 4px 8px; }
+    /* Числа диаграммы (chartedit.js) */
+    #chartDlg { width: min(860px, 94vw); }
+    #chartDlg .ce-wrap { overflow: auto; max-height: 52vh; border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); }
+    #chartDlg table { border-collapse: collapse; width: 100%; }
+    #chartDlg :is(th, td) { padding: 2px; border: 1px solid var(--line); min-width: 92px; }
+    #chartDlg td:first-child, #chartDlg th:first-child { min-width: 130px; }
+    #chartDlg td input { width: 100%; min-width: 0; box-sizing: border-box; border: 0; background: transparent; }
+    #chartDlg .ce-h { display: flex; align-items: center; gap: 4px; }
+    #chartDlg .ce-h input { flex: 1; min-width: 0; font-weight: 600; }
+    #chartDlg .ce-x { padding: 2px 7px; }
     /* Выделили слова на слайде: жирный, цвет, размер (richtext.js) */
     .rt-bar { position: fixed; z-index: 100000; display: flex; align-items: center; gap: 3px; padding: 6px; user-select: none; background: var(--panel); border: 1px solid var(--line); border-radius: calc(10px * var(--rk, 1)); box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
     .rt-bar[hidden] { display: none; }
@@ -4050,6 +4060,7 @@
               <button data-add="arrow" data-icon="arrow" class="icon-only" title="Стрелка"></button>
               <button data-add="poly" data-icon="star" class="icon-only" title="Фигура: звезда, треугольник, ромб…"></button>
               <button data-add="table" data-icon="grid" class="icon-only" title="Таблица"></button>
+              <button data-add="chart" data-icon="chart" class="icon-only" title="Диаграмма"></button>
               <button data-add="image" data-icon="image" class="icon-only" title="Картинка в шаблоне"></button>
               <button data-add="video" data-icon="video" class="icon-only" title="Видео в шаблоне"></button>
             </span>
@@ -5627,13 +5638,28 @@
     </form>
   </dialog>
 
+  <!-- Числа диаграммы (chartedit.js) -->
+  <dialog id="chartDlg">
+    <div class="dlg-head"><h2 data-icon="chart">Числа диаграммы</h2><button type="button" class="dlg-x" title="Закрыть">×</button></div>
+    <div class="dlg-body">
+      <p class="hint" style="margin:0 0 10px">Можно вставить таблицу из Excel: щёлкните по ячейке и нажмите Ctrl+V. Слайд меняется сразу.</p>
+      <div class="ce-wrap"><table id="ceTable"></table></div>
+    </div>
+    <div class="dlg-foot">
+      <button type="button" id="ceRow">＋ Строка</button>
+      <button type="button" id="ceCol">＋ Ряд</button>
+      <span class="spacer"></span>
+      <button type="button" id="ceOk" class="primary">Готово</button>
+    </div>
+  </dialog>
+
   <!-- PowerPoint: редактируемыми слайдами или картинками (playlist.js: askPptx) -->
   <dialog id="pptxDialog" style="width:min(600px, 92vw)">
     <form method="dialog">
       <div class="dlg-head"><h2 data-icon="slides">Как добавить презентацию?</h2><button type="button" class="dlg-x" title="Не добавлять">×</button></div>
       <div class="dlg-body">
         <p style="margin:0 0 12px;overflow-wrap:anywhere"><b id="pptxNames"></b></p>
-        <p class="hint" style="margin:0 0 8px"><b>Редактируемые слайды</b> — текст, картинки, таблицы, фигуры и анимации можно менять прямо здесь. Слайды, которые перенести нельзя (например, с формулами), останутся картинками.</p>
+        <p class="hint" style="margin:0 0 8px"><b>Редактируемые слайды</b> — текст, картинки, таблицы, диаграммы, фигуры и анимации можно менять прямо здесь. Редкое, что перенести нельзя (например, рукописный ввод), останется картинкой.</p>
         <p class="hint" style="margin:0"><b>Картинки</b> — точно как в PowerPoint, но без анимаций и без правки. Нужен установленный PowerPoint.</p>
       </div>
       <div class="dlg-foot">
@@ -5946,6 +5972,7 @@
   <script src="colorfly.js"></script>
   <script src="colorpicker.js"></script>
   <script src="mapview.js"></script>
+  <script src="chart.js"></script>
   <script src="scene.js"></script>
   <script src="compose.js"></script>
   <script src="bible.js"></script>
@@ -5973,6 +6000,8 @@
   <script src="vbpick.js"></script>
   <script src="layers.js"></script>
   <script src="themeeditor.js"></script>
+  <script src="chartedit.js"></script>
+  <script src="pptxsave.js"></script>
   <script src="timeline.js"></script>
   <script src="looks.js"></script>
   <script src="cmdsearch.js"></script>

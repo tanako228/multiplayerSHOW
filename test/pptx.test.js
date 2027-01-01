@@ -72,12 +72,15 @@ test('исчезновение, выделение, траектория — в 
 const anim = file('anim.pptx')[0];
 
 test('SmartArt и диаграммы — фигурами', () => {
-  assert.ok(ch.every((s) => !s.hard.length && s.objs.length > 3));
+  assert.ok(ch.every((s) => !s.hard.length && s.objs.length));
   assert.ok(ch[0].objs.some((o) => o.text === 'Надежда'));
-  const bars = ch[2].objs.filter((o) => o.kind === 'rect' && /Category/.test(o.name));
-  assert.equal(bars.length, 12); // 3 ряда × 4 категории
-  const [b1, b2] = bars; // 4,3 и 2,5 — высота по значению
-  assert.ok(Math.abs(b1.h / b2.h - 4.3 / 2.5) < 0.02);
+  const Chart = require('../chart.js');
+  const c = ch[2].objs.find((o) => o.kind === 'chart').chart;
+  assert.deepEqual([c.type, c.cats.length, c.series.map((s) => s.name), c.series[0].vals], ['col', 4, ['Series 1', 'Series 2', 'Series 3'], [4.3, 2.5, 3.5, 4.5]]);
+  const bars = Chart.draw({ ...c, legend: '' }, 100, 60).filter((p) => p.t === 'rect');
+  assert.equal(bars.length, 12); // 3 ряда × 4 категории, высота — по числу
+  assert.ok(Math.abs(bars[0].h / bars[1].h - 4.3 / 2.5) < 0.02);
+  assert.deepEqual(ch.slice(2).map((s) => s.objs.find((o) => o.kind === 'chart').chart.type), ['col', 'line', 'donut', 'area', 'bar', 'pie', 'col', 'bar', 'area']);
 });
 
 test('слайд 16:9 на экране 4:3 — по центру, с полями сверху и снизу', () => {
@@ -92,4 +95,44 @@ test('XML и цвета; не презентация — понятная оши
   const c = xml('<a:solidFill><a:schemeClr val="accent1"><a:lumMod val="50000"/><a:alpha val="40000"/></a:schemeClr></a:solidFill>').c[0];
   assert.deepEqual(color(c, { clr: { accent1: 'ff0000' }, map: {} }), { color: '#800000', op: 0.4 });
   assert.throws(() => parse(Buffer.from('не архив'), { save() {} }), /архив/);
+});
+
+test('Формулы, индексы, EMF, встроенный Excel, точки, радар и пузырьки', () => {
+  const s = parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'more.pptx')), { save: (n) => ({ url: n, path: n }), raster: true }).slides;
+  assert.ok(s.every((x) => !x.hard.length), JSON.stringify(s.map((x) => x.hard)));
+  const t = s[0].objs.filter((o) => o.kind === 'text').map((o) => o.text);
+  assert.ok(t.includes('H₂O и E=mc²') && t.includes('x=(−b±√(b²−4ac))/(2a)'), t.join(' | '));
+  assert.equal(s[0].objs.filter((o) => o.kind === 'image').length, 2); // EMF и картинка таблицы Excel
+  assert.deepEqual(s[0].objs.flatMap((o) => (o.anim && o.anim.more) || []).map((m) => m.type + ':' + m.on), ['color:fill', 'color:text']);
+  const c = s.slice(1).map((x) => x.objs[0].chart);
+  assert.deepEqual(c.map((x) => x.type), ['scatter', 'radar', 'scatter']);
+  assert.deepEqual([c[0].series[0].xs, c[2].series[0].sz], [[0.7, 1.8, 2.6], [10, 4, 8]]);
+});
+
+test('Сохранить в PPTX и прочитать обратно: текст, таблица, диаграмма, анимации', () => {
+  const { build } = require('../pptxout.js');
+  const Chart = require('../chart.js');
+  const box = (x, y, w, h) => ({ x, y, w, h });
+  const cell = (r, c, text) => ({ id: 'c' + r + c, kind: 'text', group: 'g', tb: { r, c }, text, size: 4, ...box(10 + c * 20, 50 + r * 10, 20, 10), fill: { type: 'color', color: '#dbe7ec', op: 1 } });
+  const types = Chart.TYPES.map((x) => x[0]);
+  const deck = { ratio: 16 / 9, slides: [
+    { bg: { type: 'gradient', a: '#101820', b: '#aa7452', angle: 90 }, trans: { type: 'push', ms: 600 }, objs: [
+      { kind: 'text', text: 'Бог есть <c=#ff0000>любовь</c> & <b>свет</b>\nвторая <s=1.5>строка</s>', size: 8, weight: 400, tfill: { type: 'color', color: '#ffffff', op: 1 }, align: 'left', ...box(10, 10, 60, 20), anim: { in: { type: 'fly', dir: 'left', ms: 700, trigger: 'cmd', order: 1 }, out: { type: 'fade', ms: 400, trigger: 'cmd', order: 3 }, more: [{ type: 'turn', deg: 180, ms: 900, trigger: 'cmd', order: 2 }] } },
+      cell(0, 0, 'А'), cell(0, 1, 'Б'), cell(1, 0, 'В'), cell(1, 1, 'Г'),
+      { kind: 'poly', rings: [[[0, 0], [1, 0], [0.5, 1]]], ...box(70, 10, 20, 20), fill: { type: 'color', color: '#00ff00', op: 0.5 } }] },
+    ...types.map((type) => ({ bg: { type: 'color', color: '#ffffff' }, objs: [{ kind: 'chart', ...box(5, 5, 90, 90), chart: { ...Chart.SAMPLE, type } }] })),
+  ] };
+  const r = parse(build(deck, () => null).data, { save: (n) => ({ url: n, path: n }) }).slides;
+  assert.equal(r.length, 1 + types.length);
+  const o = r[0].objs;
+  const t = o.find((x) => /любовь/.test(x.text || ''));
+  assert.match(t.text, /<c=#ff0000>любовь<\/c>/);
+  assert.match(t.text, /<b>свет<\/b>/);
+  assert.ok(Math.abs(t.x - 10) < 0.1 && Math.abs(t.w - 60) < 0.1);
+  assert.deepEqual([t.anim.in.type, t.anim.in.dir, t.anim.in.trigger, t.anim.out.trigger, t.anim.more[0].type, t.anim.more[0].deg], ['fly', 'left', 'cmd', 'cmd', 'turn', 180]);
+  assert.deepEqual(o.filter((x) => x.tb).map((x) => x.text), ['А', 'Б', 'В', 'Г']);
+  assert.equal(r[0].trans.type, 'push');
+  assert.deepEqual(r.slice(1).map((s) => s.objs[0].chart.type), types);
+  assert.deepEqual(r[1].objs[0].chart.series.map((s) => [s.name, s.vals, s.color]), Chart.SAMPLE.series.map((s) => [s.name, s.vals, s.color]));
+  assert.deepEqual(r[1].objs[0].chart.cats, Chart.SAMPLE.cats);
 });

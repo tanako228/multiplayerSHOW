@@ -1008,7 +1008,7 @@ function teRenderOverlay() {
     }
     box.addEventListener('pointerdown', (ev) => teDown(ev, o));
     // Двойной щелчок по надписи — правка прямо на холсте (текст слайда или неизменный текст); остальное — поле справа
-    box.addEventListener('dblclick', (e) => { if (teTextEdit(o, { x: e.clientX, y: e.clientY })) return; const v = $('teTextVal'); if (v) { v.focus(); v.select(); } });
+    box.addEventListener('dblclick', (e) => { if (o.kind === 'chart' && !teRO()) { ChartEdit.open(o); return; } if (teTextEdit(o, { x: e.clientX, y: e.clientY })) return; const v = $('teTextVal'); if (v) { v.focus(); v.select(); } });
     box.addEventListener('contextmenu', (ev) => { ev.preventDefault(); if (!teSel.includes(o.id)) { teSel = [o.id]; teSelChanged(); } teObjMenu(ev); });
     ov.append(box);
   }
@@ -1374,6 +1374,12 @@ async function teAddObj(kind, e) {
   if (kind === 'rect') patch = { w: 40, h: 25, fill: { type: 'color', color: '#000000', op: 0.5 }, radius: 1 };
   if (kind === 'ellipse') patch = { w: 20, h: 35.5, fill: { type: 'color', color: '#aa7452', op: 0.8 } };
   if (kind === 'line' || kind === 'arrow') patch = { w: 30, h: 4 };
+  if (kind === 'chart') {
+    // Подписи — по фону: на светлом слайде белые не видны
+    const bg = (teTpl() || {}).bg || {}, c = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec((bg.type === 'gradient' ? bg.a : bg.type === 'color' ? bg.color : '') || '');
+    const light = c && parseInt(c[1], 16) * 0.3 + parseInt(c[2], 16) * 0.59 + parseInt(c[3], 16) * 0.11 > 150;
+    patch = { w: 60, h: 60, name: 'Диаграмма', chart: { ...JSON.parse(JSON.stringify(Chart.SAMPLE)), ink: light ? '#333333' : '#ffffff' } };
+  }
   teInsert([Themes.obj(kind, patch)], true);
 }
 /* ----- Таблицы: группа текстовых блоков, у каждого tb = { r, c }. Сюда же попадают таблицы из PowerPoint (pptx.js) ----- */
@@ -1654,7 +1660,7 @@ $('teDelBtn').addEventListener('click', teDelete);
 
 /* ===== Слева внизу: объекты (сверху — передний план) ===== */
 
-const TE_KIND_ICON = { text: 'text', rect: 'rect', ellipse: 'oval', line: 'line', arrow: 'arrow', poly: 'star', image: 'image', video: 'video' };
+const TE_KIND_ICON = { text: 'text', rect: 'rect', ellipse: 'oval', line: 'line', arrow: 'arrow', poly: 'star', image: 'image', video: 'video', chart: 'chart' };
 let teDragObj = null;
 function teRenderObjs() {
   const box = $('teObjs');
@@ -2111,6 +2117,7 @@ function teInspObj(fs, o) {
   U.row(b, 'Наложение', U.sel(o, 'blend', 'normal', [['normal', 'обычное'], ['multiply', 'умножение'], ['screen', 'осветление'], ['overlay', 'перекрытие'], ['soft-light', 'мягкий свет'], ['hard-light', 'жёсткий свет'], ['color-dodge', 'осветление основы'], ['difference', 'разница'], ['luminosity', 'яркость'], ['color', 'цветность']]));
 
   if (o.kind === 'text') teInspText(fs, o);
+  if (o.kind === 'chart') ChartEdit.insp(fs, o);
   if (['rect', 'ellipse', 'poly'].includes(o.kind)) {
     b = U.sec(fs, 'Фигура', true);
     if (o.kind === 'poly') {
@@ -2404,7 +2411,7 @@ function teInspText(fs, o) {
   }
 }
 
-const TE_MORE = [['pulse', 'вздохнуть'], ['blink', 'мигнуть'], ['shake', 'покачать'], ['grow', 'увеличить или уменьшить'], ['turn', 'повернуть'], ['fade', 'приглушить'], ['path', 'передвинуть']];
+const TE_MORE = [['pulse', 'вздохнуть'], ['blink', 'мигнуть'], ['shake', 'покачать'], ['grow', 'увеличить или уменьшить'], ['turn', 'повернуть'], ['fade', 'приглушить'], ['color', 'сменить цвет'], ['path', 'передвинуть']];
 // Шаги «Дальше» этого слайда: номера по порядку. Появление, исчезновение и действия — в одном счёте
 const teOrders = (tpl) => [...new Set(tpl.objs.flatMap((o) => { const a = o.anim || {}; return [a.in && a.in.type !== 'none' && a.in.type ? a.in : null, a.out && a.out.type !== 'none' && a.out.type ? a.out : null, ...(a.more || [])].filter((x) => x && x.trigger === 'cmd').map((x) => Number(x.order) || 1); }))].sort((a, b) => a - b);
 const teNextOrder = () => (teOrders(teTpl()).pop() || 0) + 1;
@@ -2437,6 +2444,7 @@ function teInspAnim(fs, o) {
     U.row(b, 'Действие', U.sel(o, p + 'type', 'pulse', TE_MORE, true));
     if (m.type === 'grow') U.row(b, 'Во сколько раз', U.num(o, p + 'k', 1.5, { step: 0.1, min: 0.1 }));
     if (m.type === 'fade') U.row(b, 'Непрозрачность', U.num(o, p + 'k', 0.3, { step: 0.1, min: 0 }));
+    if (m.type === 'color') U.row(b, 'Новый цвет', U.color(o, p + 'c', '#ffd54a'), ...(o.kind === 'text' ? [U.sel(o, p + 'on', 'text', [['text', 'букв'], ['fill', 'заливки']])] : []));
     if (m.type === 'turn') U.row(b, 'Угол', U.num(o, p + 'deg', 360, { step: 15 }), teEl('span', 'te-hint', '°'));
     if (m.type === 'path' && !(m.pts && m.pts.length > 1)) U.row(b, 'Сдвиг', U.num(o, p + 'dx', 20, { step: 1 }), teEl('span', 'te-hint', '% вправо'), U.num(o, p + 'dy', 0, { step: 1 }), teEl('span', 'te-hint', '% вниз'));
     U.row(b, 'Длительность', U.num(o, p + 'ms', 800, { step: 50, min: 0 }), teEl('span', 'te-hint', 'мс'));

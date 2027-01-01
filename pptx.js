@@ -51,6 +51,8 @@ const N = (v, d = 0) => { const x = Number(v); return v != null && v !== '' && N
 const pct = (v, d) => (v == null ? d : /%$/.test(v) ? parseFloat(v) / 100 : N(v, d * 100000) / 100000);
 const on = (v) => v === '1' || v === 'true';
 const r2 = (v) => Math.round(v * 1000) / 1000;
+// Рисунки, которых браузер не понимает: в PNG их переводит main.js (opt.raster — умеет)
+const RASTER = /^\.(emf|wmf|tiff?)$/;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- Цвета ---------- */
@@ -153,8 +155,39 @@ function motion(d) {
   }
   return out;
 }
+/* ---------- Формулы: OMML → обычный текст («x² + y²/2», «√(a+b)») — его можно править ---------- */
+const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', n: 'ⁿ', i: 'ⁱ', x: 'ˣ', a: 'ᵃ', b: 'ᵇ', c: 'ᶜ', d: 'ᵈ', e: 'ᵉ', k: 'ᵏ', m: 'ᵐ', t: 'ᵗ', y: 'ʸ', ' ': '' };
+const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '−': '₋', '=': '₌', '(': '₍', ')': '₎', a: 'ₐ', e: 'ₑ', i: 'ᵢ', j: 'ⱼ', k: 'ₖ', m: 'ₘ', n: 'ₙ', o: 'ₒ', p: 'ₚ', r: 'ᵣ', t: 'ₜ', x: 'ₓ', ' ': '' };
+const small = (t, map) => { const s = [...t.normalize('NFKC')]; return s.every((c) => c in map) ? s.map((c) => map[c]).join('') : null; };
+function math(e) {
+  const all1 = (x) => (x ? x.c.map(math).join('') : '');
+  const g = (n) => all1(at(e, n));
+  const wrap = (t) => ([...t].length > 1 && !/^[\p{L}\d.,]+$/u.test(t) && !/^\([^()]*\)$/.test(t) ? `(${t})` : t);
+  const up = (t) => (t ? small(t, SUP) ?? '^' + wrap(t) : ''), dn = (t) => (t ? small(t, SUB) ?? '_' + wrap(t) : '');
+  const ch = (pr, k, d) => { const x = at(e, pr, k); const v = x && Object.entries(x.a).find(([n]) => /(^|:)val$/.test(n)); return v ? v[1] : d; };
+  switch (e.n) {
+    case 't': return e.t.normalize('NFKC');
+    case 'f': return `${wrap(g('num'))}/${/^\p{L}$|^[\d.,]+$/u.test(g('den')) ? g('den') : `(${g('den')})`}`;
+    case 'sSup': return wrap(g('e')) + up(g('sup'));
+    case 'sSub': return g('e') + dn(g('sub'));
+    case 'sSubSup': return g('e') + dn(g('sub')) + up(g('sup'));
+    case 'sPre': return dn(g('sub')) + up(g('sup')) + g('e');
+    case 'rad': { const d = g('deg'); return (d ? { 2: '√', 3: '∛', 4: '∜' }[d] || small(d, SUP) + '√' : '√') + wrap(g('e')); }
+    case 'nary': return ch('naryPr', 'chr', '∫') + dn(g('sub')) + up(g('sup')) + ' ' + g('e');
+    case 'd': return ch('dPr', 'begChr', '(') + e.c.filter((x) => x.n === 'e').map(all1).join(ch('dPr', 'sepChr', '|')) + ch('dPr', 'endChr', ')');
+    case 'func': return g('fName') + ' ' + g('e');
+    case 'limLow': return g('e') + dn(g('lim'));
+    case 'limUpp': return g('e') + up(g('lim'));
+    case 'acc': return g('e') + ({ '\u20d7': '\u20d7', '\u0303': '\u0303', '\u0304': '\u0304' }[ch('accPr', 'chr', '\u0302')] || '\u0302');
+    case 'bar': return [...g('e')].map((c) => c + '\u0305').join('');
+    case 'm': { const r = e.c.filter((x) => x.n === 'mr'); return r.length ? '[' + r.map((x) => x.c.filter((y) => y.n === 'e').map(all1).join(' ')).join('; ') + ']' : e.c.map(math).join(''); }
+    case 'eqArr': return e.c.filter((x) => x.n === 'e').map(all1).join('\n');
+    default: return /Pr$/.test(e.n) ? '' : e.c.map(math).join('');
+  }
+}
+
 const KIND = { entr: 'in', exit: 'out', emph: 'more', path: 'more' };
-function timing(sld) {
+function timing(sld, cx) {
   const byId = new Map();
   const lost = new Set();
   const main = all(at(sld, 'timing'), 'cTn').find((c) => c.a.nodeType === 'mainSeq');
@@ -180,13 +213,15 @@ function timing(sld) {
         if (kind === 'more') {
           const sc = all(e, 'animScale')[0], rot = all(e, 'animRot')[0], mo = all(e, 'animMotion')[0], by = sc && (at(sc, 'by') || at(sc, 'to'));
           const m = { ms: Math.round(clamp(ms, 1, 20000)), delay: Math.round(t0 + delayOf(e)), trigger: order ? 'cmd' : 'slide', order: order || 1, type: 'pulse' };
+          const cl = all(e, 'animClr')[0], to = cl && at(cl, 'to') && color(at(cl, 'to'), cx);
           if (mo) Object.assign(m, { type: 'path', pts: motion(mo.a.path) });
           else if (rot && id !== 32) Object.assign(m, { type: 'turn', deg: N(rot.a.by, 21600000) / 60000 });
           else if (id === 32) m.type = 'shake';
           else if (by && id !== 26) Object.assign(m, { type: 'grow', k: r2(pct(by.a.x, 1.5)) });
           else if (id === 9) Object.assign(m, { type: 'fade', k: 0.5 });
+          else if (to) Object.assign(m, { type: 'color', c: to.color, on: all(cl, 'attrName').some((x) => /fill/i.test(x.t)) ? 'fill' : 'text' });
           else if (id === 35) m.type = 'blink';
-          else if (id !== 26) lost.add('смена цвета в анимации');
+          else if (id !== 26) lost.add('редкий вид выделения (вместо него — «вздохнуть»)');
           if (!byId.has(tgt.a.spid)) byId.set(tgt.a.spid, []);
           const pr = at(tgt, 'txEl', 'pRg');
           byId.get(tgt.a.spid).push({ ...(pr ? { st: N(pr.a.st), end: N(pr.a.end) } : {}), kind, a: m });
@@ -380,7 +415,7 @@ function parse(buf, opt) {
     const cxOf = (map, rs) => ({ clr: th.clr, fonts: th.fonts, map, rs });
     const cxM = cxOf(baseMap, mr), cxL = cxOf({ ...baseMap, ...over(lay) }, lr), cxS = cxOf({ ...baseMap, ...over(lay), ...over(sld) }, sr);
     const hard = new Set(), lost = new Set();
-    const tm = timing(sld);
+    const tm = timing(sld, cxS);
     tm.lost.forEach((x) => lost.add(x));
     const objs = [];
     let gid = 0;
@@ -402,7 +437,7 @@ function parse(buf, opt) {
       const r = b && cx.rs[b.a['r:embed'] || ''];
       if (!r) { if (b && b.a['r:link']) hard.add('картинка по ссылке'); return null; }
       const ext = path.posix.extname(r.to).toLowerCase();
-      if (!['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.svg', '.jfif'].includes(ext)) { hard.add('рисунок ' + ext.slice(1).toUpperCase()); return null; }
+      if (!['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.svg', '.jfif'].includes(ext) && !(opt.raster && RASTER.test(ext))) { hard.add('рисунок ' + ext.slice(1).toUpperCase()); return null; }
       const m = media(r.to);
       const al = at(b, 'alphaModFix');
       return m ? { ...m, name: path.posix.basename(r.to), op: al ? pct(al.a.amt, 1) : 1 } : null;
@@ -478,8 +513,7 @@ function parse(buf, opt) {
       for (let e of tree ? tree.c : []) {
         if (e.n === 'AlternateContent') {
           const ch = at(e, 'Choice'), fb = at(e, 'Fallback');
-          if (all(ch, 'oMath').length) hard.add('формула');
-          const use = ch && all(ch, 'graphicFrame').length ? ch : fb && fb.c.length ? fb : ch;
+          const use = ch && (all(ch, 'graphicFrame').length || all(ch, 'oMath').length) ? ch : fb && fb.c.length ? fb : ch;
           walk(use, cx, gs, own, animG);
           continue;
         }
@@ -527,7 +561,7 @@ function parse(buf, opt) {
         const r = er && !er.ext ? er : !vr.ext ? vr : null;
         const ok = r && /\.(mp4|m4v|webm|mov)$/i.test(r.to) && media(r.to);
         if (ok) { push({ kind: 'video', ...base, url: ok.url, path: ok.path, mute: false, loop: false }, whole(anims)); return; }
-        hard.add('видео');
+        lost.add('видео в формате, который программа не играет (осталась картинка)');
       }
       const p = picture(at(e, 'blipFill'), cx);
       if (!p) return;
@@ -665,6 +699,8 @@ function parse(buf, opt) {
       const from = objs.length;
       let ok = false;
       let why = 'встроенный объект';
+      // Таблица Excel, документ и т. п.: рядом лежит их картинка — она и нужна на экране
+      if (/ole$/i.test(u)) { const p = all(gd, 'pic').pop(); if (p) { const n = objs.length; pic(at(p, 'spPr', 'xfrm') ? p : { ...p, c: [...p.c.filter((x) => x.n !== 'spPr'), el('spPr', {}, [{ ...at(e, 'xfrm') }])] }, cx, gs, null, [], null); ok = objs.length > n; } }
       if (/table$/.test(u)) { why = 'таблица'; ok = table(at(gd, 'tbl'), b, cx); } else if (/\/chart$/.test(u)) {
         why = 'диаграмма';
         const r = cx.rs[(at(gd, 'chart') || { a: {} }).a['r:id']];
@@ -754,143 +790,52 @@ function parse(buf, opt) {
       return f && f.type === 'color' ? { w: Math.max(0.05, HY(N(ln.a.w, 12700))), color: f.color, op: f.op } : null;
     }
 
-    // Диаграмма → фигуры и подписи: столбцы, полосы, линии, области, круговая, кольцевая. Данные — те, что сохранены в файле
+    // Диаграмма → модель chart.js. Данные — те, что сохранены в файле рядом с рисунком; в редакторе их можно менять
     function chart(cs, b, cx) {
       const ch = at(cs, 'chart'), pa = at(ch, 'plotArea');
       if (!pa) return false;
       const plots = pa.c.filter((x) => /Chart$/.test(x.n));
-      const KNOWN = /^(bar|bar3D|line|line3D|pie|pie3D|doughnut|area|area3D)Chart$/;
-      if (!plots.length || plots.some((p) => !KNOWN.test(p.n))) return false;
+      if (!plots.length || plots.some((p) => !/^(bar|bar3D|line|line3D|pie|pie3D|ofPie|doughnut|area|area3D|scatter|bubble|radar)Chart$/.test(p.n))) return false;
       const val = (e, k) => { const x = at(e, k); return x && x.a.val; };
       const read = (e) => { const c = e && all(e, 'strCache').concat(all(e, 'numCache'), all(e, 'strLit'), all(e, 'numLit'))[0]; const l = []; if (c) { const n = N(val(c, 'ptCount')); for (let i = 0; i < n; i++) l.push(''); for (const p of c.c) if (p.n === 'pt') l[N(p.a.idx)] = (at(p, 'v') || { t: '' }).t; const f = (at(c, 'formatCode') || { t: '' }).t.replace(/\[[^\]]*\]|"[^"]*"/g, ''); if (/[dy]/i.test(f) && !/general/i.test(f)) return l.map((v) => (v === '' ? v : new Date(Math.round((N(v) - 25569) * 864e5)).toISOString().slice(0, 10).split('-').reverse().join('.'))); } return l; };
       const accent = (i) => { const c = toRgb(th.clr['accent' + ((i % 6) + 1)] || '4472c4'); const k = [1, 0.6, 1.35][Math.floor(i / 6) % 3]; return '#' + c.map((x) => hex2(k > 1 ? 1 - (1 - x) / k : x * k)).join(''); };
+      const solid = (x) => (x && x.type === 'color' ? x.color : x && x.type === 'gradient' ? x.a : null);
+      const fillAt = (e) => solid(at(e, 'spPr') && fillOf(at(e, 'spPr'), cx)), lineAt = (e) => solid(at(e, 'spPr', 'ln') && fillOf(at(e, 'spPr', 'ln'), cx));
+      const kind = (p) => p.n.replace(/(3D)?Chart$/, '');
+      const nums = (e) => read(e).map((v) => (v === '' ? null : N(v, null)));
       const series = [];
       for (const p of plots) for (const s of p.c.filter((x) => x.n === 'ser')) {
-        const f = at(s, 'spPr') && (fillOf(at(s, 'spPr'), cx) || null), idx = N(val(s, 'idx'), series.length);
-        const lf = at(s, 'spPr', 'ln') && fillOf(at(s, 'spPr', 'ln'), cx);
-        const solid = (x) => (x && x.type === 'color' ? x : x && x.type === 'gradient' ? { type: 'color', color: x.a, op: 1 } : null);
-        series.push({ p, kind: p.n.replace(/(3D)?Chart$/, ''), name: read(at(s, 'tx'))[0] || '', cats: read(at(s, 'cat')), vals: read(at(s, 'val')).map((v) => (v === '' ? null : N(v, null))),
-          fill: f && f.type !== 'none' ? f : { type: 'color', color: accent(idx), op: 1 }, ink: solid(lf) || solid(f) || { type: 'color', color: accent(idx), op: 1 }, lw: at(s, 'spPr', 'ln') ? N(at(s, 'spPr', 'ln').a.w, 28575) : 28575,
-          pts: Object.fromEntries(s.c.filter((x) => x.n === 'dPt').map((d) => [val(d, 'idx'), fillOf(at(d, 'spPr') || el('x'), cx)]).filter((x) => x[1] && x[1].type !== 'none')), labels: [at(s, 'dLbls'), at(p, 'dLbls')].some((d) => d && (val(d, 'showVal') === '1' || val(d, 'showPercent') === '1')) });
+        const k = kind(p), idx = N(val(s, 'idx'), series.length), stroke = ['line', 'radar'].includes(k), rnd = /pie|dough|ofPie/i.test(k);
+        const o = { name: read(at(s, 'tx'))[0] || '', vals: nums(at(s, 'val') || at(s, 'yVal')), color: (stroke ? lineAt(s) || fillAt(s) : fillAt(s)) || (at(s, 'marker') && fillAt(at(s, 'marker'))) || accent(idx), cats: read(at(s, 'cat')) };
+        if (at(s, 'xVal')) o.xs = nums(at(s, 'xVal'));
+        if (k === 'bubble' && at(s, 'bubbleSize')) o.sz = nums(at(s, 'bubbleSize'));
+        if (k === 'line' && plots.some((q) => kind(q) !== 'line')) o.as = 'line';
+        if (at(s, 'spPr', 'ln') && stroke) o.lw = HY(N(at(s, 'spPr', 'ln').a.w, 28575));
+        const own = Object.fromEntries(s.c.filter((x) => x.n === 'dPt').map((d) => [val(d, 'idx'), fillAt(d)]).filter((x) => x[1]));
+        if (rnd) o.colors = Object.fromEntries(o.vals.map((_, i) => [i, own[i] || accent(i)])); else if (Object.keys(own).length) o.colors = own;
+        series.push(o);
       }
       if (!series.length || !series.some((s) => s.vals.some((v) => v != null))) return false;
+      const main = plots.find((p) => kind(p) !== 'line') || plots[0], k = kind(main);
+      const type = { bar: val(main, 'barDir') === 'bar' ? 'bar' : 'col', line: 'line', area: 'area', doughnut: 'donut', scatter: 'scatter', bubble: 'scatter', radar: 'radar' }[k] || 'pie';
       const tx1 = '#' + (th.clr[cx.map.tx1 || 'dk1'] || '000000');
-      const style = (e, d) => { const s = { sz: d, fill: { type: 'color', color: tx1, op: 0.75 }, font: th.fonts['+mn-lt'], b: false }; for (const x of [at(cs, 'txPr'), e]) { const r = x && all(x, 'defRPr')[0]; if (r) readRun(r, cx, s); } return s; };
-      const EM = 12700;
-      const label = (text, x, y, w, h, st, align = 'center', valign = 'middle') => { if (String(text).trim()) push({ kind: 'text', bind: 'static', text: String(text), name: snip(String(text)), ...place({ x, y, w, h, rot: 0 }), pad: 0, font: st.font, size: PT(st.sz), max: PT(st.sz), min: 1, fit: 'shrink', lh: 1.15, weight: st.b ? 700 : 400, align, valign, tfill: st.fill, tshadow: { on: false }, fill: { type: 'none' } }); };
-      const fmt = (v) => String(Math.round(v * 100) / 100).replace('.', ',');
-      const pad = 0.02 * Math.min(b.w, b.h) + 60000;
-      const A = { x: b.x + pad, y: b.y + pad, w: b.w - pad * 2, h: b.h - pad * 2 };
+      const style = (e, d) => { const q = { sz: d, fill: { type: 'color', color: tx1 }, font: th.fonts['+mn-lt'] }; for (const x of [at(cs, 'txPr'), e]) { const r = x && all(x, 'defRPr')[0]; if (r) readRun(r, cx, q); } return q; };
+      const tt = at(ch, 'title'), va = at(pa, 'valAx'), ca = at(pa, 'catAx') || at(pa, 'dateAx') || pa.c.filter((x) => x.n === 'valAx')[type === 'scatter' ? 0 : 9];
+      const vy = type === 'scatter' ? pa.c.filter((x) => x.n === 'valAx')[1] || va : va;
+      const auto = (series.length === 1 || type === 'pie') && val(ch, 'autoTitleDeleted') !== '1';
+      const title = tt ? all(at(tt, 'tx') || { c: [] }, 't').map((x) => x.t).join('') || (auto ? series[0].name : '') : auto ? series[0].name : '';
+      const dl = all(pa, 'dLbls').filter((d) => val(d, 'delete') !== '1'), shown = (q) => dl.some((d) => val(d, q) === '1');
+      const g = val(main, 'grouping') || '', gl = at(vy, 'majorGridlines'), sA = style(at(vy, 'txPr') || at(ca, 'txPr') || (at(ch, 'legend') && at(ch, 'legend', 'txPr')), 12), sT = style(tt, 18);
       const bgf = at(cs, 'spPr') && fillOf(at(cs, 'spPr'), cx);
-      if (bgf && bgf.type !== 'none') push({ kind: 'rect', name: 'Фон диаграммы', ...place({ ...b, rot: 0 }), fill: bgf });
-      // Заголовок
-      const tt = at(ch, 'title');
-      if ((tt || series.length === 1 || series.every((s) => s.kind === 'pie')) && val(ch, 'autoTitleDeleted') !== '1') { // один ряд без заголовка — PowerPoint пишет его имя сам
-        const text = all((tt && at(tt, 'tx')) || el('x'), 't').map((x) => x.t).join('') || (series.length === 1 || /pie|dough/.test(series[0].kind) ? series[0].name : '');
-        const st = style(tt, 18);
-        if (text) { const h = st.sz * EM * 1.5; label(text, A.x, A.y, A.w, h, st); A.y += h + pad / 2; A.h -= h + pad / 2; }
-      }
-      const round = series.every((s) => s.kind === 'pie' || s.kind === 'doughnut');
+      const lim = (q) => { const x = val(at(vy, 'scaling'), q); return x == null ? null : N(x); };
       const cats = series.reduce((l, s) => (s.cats.length > l.length ? s.cats : l), []);
-      const count = Math.max(cats.length, ...series.map((s) => s.vals.length));
-      // Легенда
-      const lg = at(ch, 'legend');
-      if (lg) {
-        const items = round ? cats.map((c, i) => [c, (series[0].pts[i]) || { type: 'color', color: accent(i), op: 1 }]) : series.map((s) => [s.name, s.kind === 'line' ? s.ink : s.fill]);
-        const st = style(lg, 12), h = st.sz * EM * 1.5, q = st.sz * EM * 0.6, ws = items.map(([t]) => String(t).length * st.sz * EM * 0.58 + q * 3.2);
-        const pos = val(lg, 'legendPos') || 'r';
-        const mark = (x, y, f) => push({ kind: 'rect', name: 'Легенда', ...place({ x, y: y + (h - q) / 2, w: q, h: q, rot: 0 }), fill: f });
-        if (pos === 'b' || pos === 't') {
-          let x = A.x + Math.max(0, (A.w - ws.reduce((x1, y1) => x1 + y1, 0)) / 2);
-          const y = pos === 'b' ? A.y + A.h - h : A.y;
-          items.forEach(([t, f], i) => { mark(x, y, f); label(t, x + q * 1.5, y, ws[i] - q * 1.6, h, st, 'left'); x += ws[i]; });
-          A.h -= h + pad / 2; if (pos === 't') A.y += h + pad / 2;
-        } else {
-          const w = Math.min(Math.max(...ws), A.w * 0.4), x = pos === 'l' ? A.x : A.x + A.w - w, y0 = A.y + (A.h - h * items.length) / 2;
-          items.forEach(([t, f], i) => { mark(x, y0 + i * h, f); label(t, x + q * 1.5, y0 + i * h, w - q * 1.5, h, st, 'left'); });
-          A.w -= w + pad; if (pos === 'l') A.x += w + pad;
-        }
-      }
-      if (round) {
-        const s = series[0], sum = s.vals.reduce((x, v) => x + Math.abs(v || 0), 0) || 1, d = Math.min(A.w, A.h), x = A.x + (A.w - d) / 2, y = A.y + (A.h - d) / 2;
-        const hole = s.kind === 'doughnut' ? N(val(s.p, 'holeSize'), 50) / 100 : 0, st = style(at(s.p, 'dLbls'), 12);
-        let a = N(val(s.p, 'firstSliceAng')) - 90;
-        s.vals.forEach((v, i) => {
-          const da = (Math.abs(v || 0) / sum) * 360;
-          if (!da) return;
-          const full = da > 359.9, D = (q) => Math.round(q * 60000);
-          const g = full ? Shapes.make(hole ? 'donut' : 'dodecagon', d, d, hole ? () => ((1 - hole) / 2) * 100000 : undefined) : Shapes.make(hole ? 'blockArc' : 'pie', d, d, (k, df) => (k === 'adj1' ? D(a) : k === 'adj2' ? D(a + da) : k === 'adj3' ? ((1 - hole) / 2) * 100000 : df));
-          const o = { name: String(cats[i] || 'Сектор'), ...place({ x, y, w: d, h: d, rot: 0 }), fill: s.pts[i] || { type: 'color', color: accent(i), op: 1 }, stroke: { w: 0.15, color: '#ffffff', op: 1 } };
-          push(full && !hole ? { kind: 'ellipse', ...o } : { kind: 'poly', ...o, shape: 'custom', pts: g.rings[0], rings: g.rings, lines: [] });
-          if (s.labels) { const m = ((a + da / 2) * Math.PI) / 180, r = (d / 2) * (hole ? (1 + hole) / 2 : 0.65), w = d * 0.3, h = st.sz * EM * 1.4; label(val(at(s.p, 'dLbls') || el('x'), 'showPercent') === '1' || all(s.p, 'showPercent').some((z) => z.a.val === '1') ? Math.round((Math.abs(v) / sum) * 100) + '%' : fmt(v), x + d / 2 + Math.cos(m) * r - w / 2, y + d / 2 + Math.sin(m) * r - h / 2, w, h, st); }
-          a += da;
-        });
-        return true;
-      }
-      // Оси: «круглые» деления
-      const flat = series.some((s) => s.kind === 'bar' && val(s.p, 'barDir') === 'bar');
-      const group = (s) => val(s.p, 'grouping') || 'standard';
-      const pile = (s) => /tacked$/.test(group(s));
-      const share = series.some((s) => group(s) === 'percentStacked');
-      const tot = (i) => series.filter(pile).reduce((x, s) => x + Math.abs(s.vals[i] || 0), 0) || 1;
-      const num = (s, i) => (group(s) === 'percentStacked' ? ((s.vals[i] || 0) / tot(i)) * 100 : s.vals[i]);
-      let hi = 0, lo = 0;
-      for (let i = 0; i < count; i++) { let up = 0, dn = 0; for (const s of series) { const v = num(s, i) || 0; if (pile(s)) { if (v > 0) up += v; else dn += v; } else { hi = Math.max(hi, v); lo = Math.min(lo, v); } } hi = Math.max(hi, up); lo = Math.min(lo, dn); }
-      const va = at(pa, 'valAx'), ca = at(pa, 'catAx') || at(pa, 'dateAx');
-      const smx = val(at(va, 'scaling'), 'max'), smn = val(at(va, 'scaling'), 'min');
-      const raw1 = (hi - lo || 1) / 7, m10 = 10 ** Math.floor(Math.log10(raw1)), step = N(val(va, 'majorUnit')) || [1, 2, 5, 10].map((k) => k * m10).find((k) => k >= raw1 * 0.999);
-      const top = smx != null ? N(smx) : share ? 100 : Math.ceil((hi * 1.05) / step) * step || step, low = smn != null ? N(smn) : lo < 0 ? Math.floor((lo * 1.05) / step) * step : 0;
-      const sv = style(at(va, 'txPr'), 12), sc = style(at(ca, 'txPr'), 12);
-      const showV = va && val(va, 'delete') !== '1', showC = ca && val(ca, 'delete') !== '1';
-      const ticks = [];
-      for (let v = low; v <= top + step / 1e6 && ticks.length < 40; v += step) ticks.push(v);
-      const tick = (v) => fmt(v) + (share ? '%' : '');
-      const vw = Math.max(...ticks.map((v) => tick(v).length)) * sv.sz * EM * 0.6 + pad / 2, ch1 = sc.sz * EM * 1.5, cw = Math.min(A.w * 0.3, Math.max(1, ...cats.map((c) => String(c).length)) * sc.sz * EM * 0.58 + pad / 2);
-      if (showV) { if (flat) A.h -= sv.sz * EM * 1.5; else { A.x += vw; A.w -= vw; } }
-      if (showC) { if (flat) { A.x += cw; A.w -= cw; } else A.h -= ch1; }
-      const V = (v) => (flat ? A.x + ((v - low) / (top - low)) * A.w : A.y + A.h - ((v - low) / (top - low)) * A.h);
-      const gl = at(va, 'majorGridlines') && ((at(va, 'majorGridlines', 'spPr', 'ln') && line(at(va, 'majorGridlines', 'spPr', 'ln'), cx)) || { w: 0.12, color: '#d9d9d9', op: 1 });
-      const bar = (x, y, w, h, o) => push({ kind: 'rect', ...place({ x, y, w, h, rot: 0 }), ...o });
-      for (const v of ticks) {
-        const q = V(v), t = gl ? (gl.w / 100) * H : 0;
-        if (gl) { if (flat) bar(q - t / 2, A.y, t, A.h, { name: 'Сетка', fill: { type: 'color', color: gl.color, op: gl.op } }); else bar(A.x, q - t / 2, A.w, t, { name: 'Сетка', fill: { type: 'color', color: gl.color, op: gl.op } }); }
-        if (showV) { const h = sv.sz * EM * 1.4; if (flat) label(tick(v), q - vw, A.y + A.h, vw * 2, h, sv); else label(tick(v), A.x - vw, q - h / 2, vw - pad / 2, h, sv, 'right'); }
-      }
-      const slot = (flat ? A.h : A.w) / count;
-      const revC = flat && val(at(ca, 'scaling'), 'orientation') !== 'maxMin'; // у полос первая категория — внизу
-      const pos = (i) => (revC ? count - 1 - i : i);
-      if (showC) cats.forEach((c, i) => { if (flat) label(c, A.x - cw, A.y + pos(i) * slot, cw - pad / 2, slot, sc, 'right'); else label(c, A.x + i * slot, A.y + A.h, slot, ch1, sc, 'center', 'middle'); });
-      const sl = style(null, 12);
-      const bars = series.filter((s) => s.kind === 'bar'), base = new Map();
-      const packs = bars.length && pile(bars[0]) ? 1 : bars.length;
-      const gap = bars.length ? N(val(bars[0].p, 'gapWidth'), 150) / 100 : 0, over = packs > 1 ? N(val(bars[0].p, 'overlap')) / 100 : 0;
-      const bw = bars.length ? slot / (packs - (packs - 1) * over + gap) : 0;
-      for (const s of series.filter((x) => x.kind === 'area')) {
-        const P1 = s.vals.map((v, i) => [(A.x + (count > 1 ? (i / (count - 1)) * A.w : 0)), V((num(s, i) || 0) + (pile(s) ? base.get('a' + i) || 0 : 0))]);
-        const P0 = s.vals.map((v, i) => [P1[i][0], V(pile(s) ? base.get('a' + i) || 0 : Math.max(0, low))]).reverse();
-        if (pile(s)) s.vals.forEach((v, i) => base.set('a' + i, (base.get('a' + i) || 0) + (num(s, i) || 0)));
-        const ring = [...P1, ...P0].map(([x, y]) => [r2((x - A.x) / A.w), r2((y - A.y) / A.h)]);
-        push({ kind: 'poly', name: s.name || 'Область', ...place({ ...A, rot: 0 }), shape: 'custom', pts: ring, rings: [ring], lines: [], fill: s.fill });
-      }
-      bars.forEach((s, k) => s.vals.forEach((v0, i) => {
-        const v = num(s, i);
-        if (v == null) return;
-        const key = (v < 0 ? 'n' : 'p') + i, from = pile(s) ? base.get(key) || 0 : 0;
-        if (pile(s)) base.set(key, from + v);
-        const p0 = V(clamp(from, low, top)), p1 = V(clamp(from + v, low, top)), t = pos(i) * slot + (slot * 1 - bw * (packs - (packs - 1) * over)) / 2 + (packs > 1 ? (revC ? packs - 1 - k : k) * bw * (1 - over) : 0);
-        const o = { name: `${s.name} ${cats[i] || ''}`.trim().slice(0, 40) || 'Столбец', fill: s.pts[i] || s.fill };
-        if (flat) bar(Math.min(p0, p1), A.y + t, Math.abs(p1 - p0), bw, o); else bar(A.x + t, Math.min(p0, p1), bw, Math.abs(p1 - p0), o);
-        if (s.labels) { const h = sl.sz * EM * 1.4; if (flat) label(fmt(v0), pile(s) ? Math.min(p0, p1) : p1 + pad / 3, A.y + t + bw / 2 - h / 2, pile(s) ? Math.abs(p1 - p0) : vw * 1.5, h, sl, pile(s) ? 'center' : 'left'); else label(fmt(v0), A.x + t - bw / 2, pile(s) ? (p0 + p1) / 2 - h / 2 : p1 - h, bw * 2, h, sl); }
-      }));
-      for (const s of series.filter((x) => x.kind === 'line')) {
-        const segs = [[]];
-        s.vals.forEach((v0, i) => { let v = num(s, i); if (v0 == null) { segs.push([]); return; } if (pile(s)) { v += base.get('l' + i) || 0; base.set('l' + i, v); } segs[segs.length - 1].push([A.x + (i + 0.5) * slot, V(v)]); });
-        const lines = segs.filter((l) => l.length > 1).map((l) => l.map(([x, y]) => [r2((x - A.x) / A.w), r2((y - A.y) / A.h)]));
-        if (lines.length) push({ kind: 'poly', name: s.name || 'Линия', ...place({ ...A, rot: 0 }), shape: 'custom', pts: [], rings: [], lines, fill: { type: 'none' }, stroke: { w: HY(s.lw), color: s.ink.color, op: s.ink.op } });
-        const q = s.lw * 2.6;
-        if (val(at(s.p, 'ser') && s.p.c.find((x) => x.n === 'ser' && read(at(x, 'tx'))[0] === s.name), 'marker') !== 'none' && !all(s.p, 'symbol').some((x) => x.a.val === 'none')) for (const [x, y] of segs.flat()) push({ kind: 'ellipse', name: 'Точка', ...place({ x: x - q / 2, y: y - q / 2, w: q, h: q, rot: 0 }), fill: s.ink });
-        if (s.labels) segs.flat().forEach(([x, y], i) => { const h = sl.sz * EM * 1.4; label(fmt(s.vals.filter((z) => z != null)[i]), x - slot / 2, y - h - q / 2, slot, h, sl); });
-      }
+      series.forEach((s) => delete s.cats);
+      push({ kind: 'chart', name: title || 'Диаграмма', ...place({ ...b, rot: 0 }), fill: bgf || { type: 'none' }, shadow: { on: false }, chart: {
+        type, stack: g === 'percentStacked' ? '100' : g === 'stacked' ? 'stack' : '', cats, series, title, legend: at(ch, 'legend') ? { tr: 'r' }[val(at(ch, 'legend'), 'legendPos')] || val(at(ch, 'legend'), 'legendPos') || 'r' : '',
+        labels: shown('showPercent') ? 'pct' : shown('showVal') ? 'val' : '', grid: !!gl, vAxis: !!vy && val(vy, 'delete') !== '1', cAxis: !!ca && val(ca, 'delete') !== '1', min: lim('min'), max: lim('max'),
+        gap: k === 'bar' ? N(val(main, 'gapWidth'), 150) / 100 : 1, over: k === 'bar' ? N(val(main, 'overlap')) / 100 : 0, hole: N(val(main, 'holeSize'), 50) / 100, angle: N(val(main, 'firstSliceAng')),
+        ...(val(main, 'radarStyle') === 'filled' ? { wash: true } : {}), ink: solid(sA.fill) || tx1, ...(dl[0] ? { lblInk: solid(style(at(dl[0], 'txPr'), 12).fill) || tx1 } : {}), gridInk: (gl && lineAt(gl)) || '#d9d9d9', size: PT(sA.sz), titleSize: PT(sT.sz), font: sA.font, lw: series.find((s) => s.lw) ? series.find((s) => s.lw).lw : 0.42,
+        dots: type === 'scatter' || (['line', 'radar'].includes(type) && !all(pa, 'symbol').some((x) => x.a.val === 'none') && val(main, 'marker') === '1'), rev: val(at(ca, 'scaling'), 'orientation') !== 'maxMin' } });
       return true;
     }
     const snip = (t) => plain(t).replace(/\s+/g, ' ').trim().slice(0, 24) || 'Текст';
@@ -921,12 +866,14 @@ function parse(buf, opt) {
         const runs = [];
         for (const r of p.c) {
           if (r.n === 'br') { runs.push({ t: '\n', s: readRun(at(r, 'rPr'), cx, { ...st }) }); continue; }
-          if (r.n !== 'r' && r.n !== 'fld') { if (r.n === 'AlternateContent' || r.n === 'm') hard.add('формула'); continue; }
+          if (r.n !== 'r' && r.n !== 'fld') { const t = ['m', 'oMath', 'oMathPara', 'AlternateContent'].includes(r.n) ? (r.n === 'AlternateContent' ? math(at(r, 'Choice') || r) : math(r)).trim() : ''; if (t) runs.push({ t, s: readRun(all(r, 'rPr').find((x) => x.a.sz), cx, { ...st }) }); continue; }
           const s = readRun(at(r, 'rPr'), cx, { ...st });
           if (at(r, 'rPr', 'hlinkClick') && !at(r, 'rPr', 'solidFill') && th.clr.hlink) { s.fill = { type: 'color', color: '#' + th.clr.hlink, op: 1 }; s.u = true; }
           let t = (at(r, 't') || { t: '' }).t.replace(/\u000b/g, '\n').replace(/\t/g, '\u00a0\u00a0\u00a0\u00a0');
           if (r.n === 'fld' && r.a.type === 'slidenum') t = String(no);
           if (s.cap === 'all') t = t.toUpperCase();
+          // Верхний и нижний индекс: готовым знаком, а если такого нет — мелкими буквами
+          if (s.base) { const k = small(t, s.base > 0 ? SUP : SUB); if (k) t = k; else s.sz *= 0.65; }
           if (t) runs.push({ t, s });
         }
         const len = runs.reduce((n, r) => n + r.t.trim().length, 0);

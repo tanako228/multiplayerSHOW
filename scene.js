@@ -1364,6 +1364,27 @@ const Scene = (() => {
     return el;
   }
 
+  // Диаграмма (chart.js): рисунок в «процентах высоты экрана», как все размеры объектов
+  function buildChart(o) {
+    const el = objBox(o, 'sh');
+    decorate(el, o);
+    if (typeof Chart === 'undefined') return el;
+    const K = 10; // мелкие шрифты в SVG браузер округляет — рисуем в десять раз крупнее
+    const H = Math.max(1, num(o.h, 50)), W = Math.max(1, (num(o.w, 50) * 16) / 9);
+    const mk = (n, a) => { const e = document.createElementNS(SVGNS, n); for (const [k, v] of Object.entries(a)) if (v != null && v !== '') e.setAttribute(k, v); return e; };
+    const svg = mk('svg', { viewBox: `0 0 ${W * K} ${H * K}`, class: 'chart' });
+    const m = { ...Chart.DEF, ...(o.chart || {}) };
+    svg.style.fontFamily = family(m.font);
+    for (const p of Chart.draw(m, W, H)) {
+      const q = (v) => (v * K).toFixed(1);
+      if (p.t === 'rect') svg.append(mk('rect', { x: q(p.x), y: q(p.y), width: q(p.w), height: q(p.h), fill: p.f }));
+      else if (p.t === 'oval') svg.append(mk('circle', { cx: q(p.x), cy: q(p.y), r: q(p.r), fill: p.f }));
+      else if (p.t === 'path') svg.append(mk('path', { d: 'M' + p.pts.map(([x, y]) => `${q(x)} ${q(y)}`).join('L') + (p.z ? 'Z' : ''), fill: p.f || 'none', 'fill-opacity': p.fo, stroke: p.s, 'stroke-width': p.s ? q(p.w) : '', 'stroke-opacity': p.op, 'stroke-linejoin': 'round' }));
+      else { const t = mk('text', { x: q(p.x), y: q(p.y), 'text-anchor': p.a, 'dominant-baseline': 'central', 'font-size': q(p.s), 'font-weight': p.b ? 600 : 400, fill: p.f }); t.textContent = p.text; svg.append(t); }
+    }
+    el.append(svg);
+    return el;
+  }
   function buildMediaObj(o, still) {
     if (!o.url) return null;
     const el = objBox(o, 'md');
@@ -1409,7 +1430,7 @@ const Scene = (() => {
     if (c.text2 && objs.some((o) => o.kind === 'text' && o.bind === 'content2')) c = { ...c, own2: true };
     const B = c.type === 'text' && Array.isArray(c.verses) ? bibleBoxes(c, st, objs) : null; // слайд Библии
     for (const o of objs) {
-      const el = o.kind === 'text' ? buildTextObj(o, c, B, st) : o.kind === 'image' || o.kind === 'video' ? buildMediaObj(o, st.still) : buildShape(o);
+      const el = o.kind === 'text' ? buildTextObj(o, c, B, st) : o.kind === 'image' || o.kind === 'video' ? buildMediaObj(o, st.still) : o.kind === 'chart' ? buildChart(o) : buildShape(o);
       if (!el) continue;
       objFx(el, o);
       const a = o.anim || {};
@@ -1633,7 +1654,13 @@ const Scene = (() => {
     const k = num(a.k, a.type === 'fade' ? 0.3 : 1.5);
     const f = a.type === 'grow' ? { scale: ['1', String(k)] } : a.type === 'turn' ? { rotate: ['0deg', num(a.deg, 360) + 'deg'] } : a.type === 'fade' ? { opacity: ['1', String(k)] }
       : a.type === 'path' ? { translate: [[0, 0], ...(Array.isArray(a.pts) && a.pts.length ? a.pts : [[num(a.dx, 20) / 100, num(a.dy, 0) / 100]])].map(([x, y]) => `${(x * 100).toFixed(2)}cqw ${(y * 100).toFixed(2)}cqh`) }
-      : a.type === 'blink' ? { opacity: [1, 0.1, 1, 0.1, 1] } : a.type === 'shake' ? { rotate: ['0deg', '-4deg', '4deg', '-4deg', '4deg', '0deg'] } : { scale: ['1', '1.12', '1'] };
+      : a.type === 'color' ? null : a.type === 'blink' ? { opacity: [1, 0.1, 1, 0.1, 1] } : a.type === 'shake' ? { rotate: ['0deg', '-4deg', '4deg', '-4deg', '4deg', '0deg'] } : { scale: ['1', '1.12', '1'] };
+    // Сменить цвет: букв или заливки (у объекта без текста — заливки)
+    if (!f) {
+      const fill = a.on === 'fill' || !el._tx, n = fill ? el.querySelector(':scope > .shp') || el : el._tx;
+      n.animate(fill ? { background: [getComputedStyle(n).backgroundColor, a.c || '#ffd54a'] } : { color: [getComputedStyle(n).color, a.c || '#ffd54a'] }, { duration: Math.max(1, num(a.ms, 800)), delay: Math.max(0, num(a.delay, 0)), fill: 'forwards' });
+      return;
+    }
     el.animate(f, { duration: Math.max(1, num(a.ms, 800)), delay: Math.max(0, num(a.delay, 0)), easing: a.type === 'turn' ? 'linear' : 'ease-in-out', fill: ['grow', 'turn', 'fade', 'path'].includes(a.type) ? 'forwards' : 'none' });
   }
   // Новый слой появился: анимации появления; «по команде» — ждут buildNext. same — тот же шаблон: фон и фигуры уже на экране

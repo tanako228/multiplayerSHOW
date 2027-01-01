@@ -747,6 +747,38 @@ async function mapsFrom(paths, small) {
 /* PPTX → редактируемые слайды (pptx.js), PowerPoint не нужен. Картинки и видео из файла — в userData\slides\<отпечаток>.
    Слайд, который целиком не переносится (таблица, диаграмма…), — картинкой через PowerPoint или Keynote, если они есть;
    нет — переносится то, что получилось. Ответ: { slides — как у deck, note — что сказать человеку } */
+// [[откуда, куда]] → PNG по длинной стороне до 2400 px. Ответ — какие не получились
+async function rasterize(list) {
+  const todo = list.filter(([, to]) => !fs.existsSync(to));
+  if (todo.length) {
+    const script = [
+      'Add-Type -AssemblyName System.Drawing',
+      "foreach ($l in $env:CP_LIST.Split('|')) { try { $f, $t = $l.Split('>')",
+      '  $i = [Drawing.Image]::FromFile($f); $k = [Math]::Min(8, 2400 / [Math]::Max($i.Width, $i.Height))',
+      '  $w = [Math]::Max(1, [int]($i.Width * $k)); $h = [Math]::Max(1, [int]($i.Height * $k)); $b = New-Object Drawing.Bitmap $w, $h',
+      '  $g = [Drawing.Graphics]::FromImage($b); $g.InterpolationMode = 7; $g.SmoothingMode = 4; $g.Clear([Drawing.Color]::Transparent); $g.DrawImage($i, 0, 0, $w, $h)',
+      '  $b.Save($t, [Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose(); $i.Dispose() } catch { } }',
+    ].join('\n');
+    // Имена файлов — наши (sha1 и буквы), знаков | и > в них нет; порциями — длина переменной среды ограничена
+    for (let i = 0; i < todo.length; i += 40) {
+      await new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+        { env: { ...process.env, CP_LIST: todo.slice(i, i + 40).map((x) => x.join('>')).join('|') }, windowsHide: true, timeout: 120000 }, () => resolve()));
+    }
+  }
+  return new Set(list.map((x) => x[1]).filter((to) => !fs.existsSync(to)));
+}
+// Картинка или видео для PPTX: байты, вид и размер. Чего PowerPoint не откроет (webp, svg…) — в PNG
+function pptxMedia(o) {
+  try {
+    let file = '', buf = null, ext = '';
+    if (/^data:/.test(o.url || '')) { const m = /^data:image\/(\w+)[^,]*;base64,(.*)$/s.exec(o.url); if (!m) return null; buf = Buffer.from(m[2], 'base64'); ext = m[1]; }
+    else { file = /^file:/.test(o.url || '') ? fileURLToPath(o.url.split(/[?#]/)[0]) : o.path || ''; buf = fs.readFileSync(file); ext = path.extname(file).slice(1).toLowerCase(); }
+    if (['mp4', 'm4v', 'mov'].includes(ext)) return { data: buf, ext };
+    const img = nativeImage.createFromBuffer(buf), { width: w, height: h } = img.getSize();
+    if (['png', 'jpg', 'jpeg', 'gif', 'bmp'].includes(ext)) return { data: buf, ext, w, h };
+    return img.isEmpty() ? null : { data: img.toPNG(), ext: 'png', w, h };
+  } catch { return null; }
+}
 async function importPptx(file, width, ratio) {
   const buf = await fs.promises.readFile(file);
   const dir = path.join(app.getPath('userData'), 'slides', 'e' + crypto.createHash('sha1').update(buf).digest('hex').slice(0, 20));
@@ -756,7 +788,18 @@ async function importPptx(file, width, ratio) {
     if (!fs.existsSync(to) || fs.statSync(to).size !== data.length) fs.writeFileSync(to, data);
     return { path: to, url: pathToFileURL(to).href };
   };
-  const { slides } = require('./pptx').parse(buf, { save, ratio });
+  // EMF, WMF и TIFF браузер не показывает: в Windows их переводит в PNG сама система
+  const raster = [];
+  const keep = (name, data) => {
+    if (!/\.(emf|wmf|tiff?)$/i.test(name)) return save(name, data);
+    const from = save(name, data);
+    const to = from.path + '.png';
+    raster.push([from.path, to]);
+    return { path: to, url: pathToFileURL(to).href };
+  };
+  const { slides } = require('./pptx').parse(buf, { save: keep, ratio, raster: process.platform === 'win32' });
+  const miss = await rasterize(raster);
+  if (miss.size) slides.forEach((s) => { if (s.objs.some((o) => miss.has(o.path)) || (s.bg && miss.has(s.bg.path))) s.hard.push('рисунок EMF/WMF'); });
   if (!slides.length) throw new Error('в презентации нет слайдов');
   const hard = slides.map((s, i) => (s.hard.length ? i : -1)).filter((i) => i >= 0);
   let pics = null;
@@ -2466,6 +2509,17 @@ app.whenReady().then(() => {
     if (res.canceled || !res.filePath) return null;
     fs.writeFileSync(res.filePath, JSON.stringify(data, null, 2));
     return res.filePath;
+  });
+
+  // Презентация в PPTX (pptxsave.js собирает слайды, pptxout.js пишет файл)
+  ipcMain.handle('pptx:save', async (e, { name, deck }) => {
+    const res = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Сохранить в PowerPoint', defaultPath: safeName(name) + '.pptx', filters: [{ name: 'PowerPoint', extensions: ['pptx'] }] });
+    if (res.canceled || !res.filePath) return null;
+    try {
+      const out = require('./pptxout').build(deck, pptxMedia);
+      fs.writeFileSync(res.filePath, out.data);
+      return { ok: true, file: res.filePath, lost: out.lost };
+    } catch (err) { return { ok: false, error: err && err.code === 'EBUSY' ? 'файл открыт в PowerPoint — закройте его' : String((err && err.message) || err) }; }
   });
 
   ipcMain.handle('json:open', async (e, opts) => {
