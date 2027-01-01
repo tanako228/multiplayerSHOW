@@ -59,20 +59,34 @@ jobs:
           PW: ${{ secrets.MAC_CERT_PASSWORD }}
         run: |
           if [ -z "$P12" ]; then echo "::warning::Нет секрета MAC_CERT_P12 — подпись ad-hoc, разрешения на Mac слетят после обновления"; exit 0; fi
+          # Сертификат не должен отменять выпуск: не подошёл — пишем, на чём именно, и собираем с подписью ad-hoc
+          bad() { echo "::warning::Сертификат не подошёл: $1. Подпись ad-hoc — разрешения на Mac слетят после обновления"; exit 0; }
+          # При вставке в GitHub цепляются пробелы и переводы строк; пароль из make-cert.sh — только 0-9a-f
+          P12=$(printf %s "$P12" | LC_ALL=C tr -cd 'A-Za-z0-9+/=')
+          PW=$(printf %s "$PW" | LC_ALL=C tr -cd '0-9a-f')
+          [ -n "$PW" ] || bad "пустой секрет MAC_CERT_PASSWORD"
+          [ "${#P12}" -gt 1000 ] || bad "MAC_CERT_P12 слишком короткий — вставлен не тот файл"
+          [ "${#PW}" -eq 48 ] || bad "в MAC_CERT_PASSWORD не 48 знаков — вставлен не тот файл"
           K="$RUNNER_TEMP/sign.keychain-db"; KP=$(openssl rand -hex 16); F="$RUNNER_TEMP/c.p12"
-          printf %s "$P12" | openssl base64 -d -A > "$F"
-          security create-keychain -p "$KP" "$K"
-          security set-keychain-settings -lut 7200 "$K"
-          security unlock-keychain -p "$KP" "$K"
-          security import "$F" -k "$K" -f pkcs12 -P "$PW" -T /usr/bin/codesign
+          printf %s "$P12" | openssl base64 -d -A > "$F" || bad "MAC_CERT_P12 не расшифровался"
+          security create-keychain -p "$KP" "$K" || bad "не создалась связка ключей"
+          security set-keychain-settings -lut 7200 "$K" || bad "настройка связки ключей"
+          security unlock-keychain -p "$KP" "$K" || bad "связка ключей не открылась"
+          security import "$F" -k "$K" -f pkcs12 -P "$PW" -T /usr/bin/codesign || { rm -f "$F"; bad "пароль не от этого сертификата или файл повреждён"; }
           rm -f "$F"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KP" "$K" >/dev/null
-          security list-keychains -d user -s "$K" $(security list-keychains -d user | tr -d '"')
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KP" "$K" >/dev/null || bad "нет доступа codesign к ключу"
           H=$(security find-certificate -c "multiplayerSHOW Code Signing" -Z "$K" | awk '/SHA-1/{print $NF}')
-          [ -n "$H" ] || { echo "Сертификат не найден"; exit 1; }
+          [ -n "$H" ] || bad "в файле нет сертификата multiplayerSHOW Code Signing"
+          security list-keychains -d user -s "$K" $(security list-keychains -d user | tr -d '"') || bad "связка ключей не подключилась"
           echo "MAC_SIGN_HASH=$H" >> "$GITHUB_ENV"
       - name: Сборка для Mac
-        run: npx electron-builder --mac --publish never --config mac/builder.config.js
+        run: |
+          build() { npx electron-builder --mac --publish never --config mac/builder.config.js; }
+          if build; then exit 0; fi
+          [ -n "$MAC_SIGN_HASH" ] || exit 1
+          echo "::warning::С сертификатом не собралось — повтор с подписью ad-hoc"
+          echo "MAC_SIGN_HASH=" >> "$GITHUB_ENV"; unset MAC_SIGN_HASH; rm -rf dist
+          build
       - name: Проверка подписи
         run: |
           for a in dist/mac*/*.app; do echo "$a"; codesign --verify --deep --strict --verbose=2 "$a"; codesign -d -r- "$a"

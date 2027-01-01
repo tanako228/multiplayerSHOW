@@ -3,7 +3,7 @@
 #   1) draft   — один черновик выпуска заранее (electron-builder грузит файлы параллельно, и каждая загрузка, не найдя
 #                выпуска, создавала свой — выходило два выпуска с одной меткой). Черновик программы не видят;
 #   2) windows — multiplayerSHOW-Setup-….exe + latest.yml;
-#   3) mac     — mac.yml на машине с macOS (macos-15, не дали — mac-intel на macos-15-intel): …-arm64.dmg (M1–M4), …-x64.dmg (Intel) — «перетащите в Программы»,
+#   3) mac     — mac.yml на машине с macOS (macos-15-intel, не вышло — mac-arm на macos-15): …-arm64.dmg (M1–M4), …-x64.dmg (Intel) — «перетащите в Программы»,
 #                …-arm64.zip / …-x64.zip + latest-mac.yml — для обновления изнутри программы (macupdate.js).
 #                Подпись своя, без Apple Developer (mac/builder.config.js);
 #   4) publish — открыть выпуск, когда Windows готова. Mac не собрался на обеих машинах — выпуск всё равно выходит
@@ -47,20 +47,20 @@ jobs:
     secrets: inherit
     with:
       tag: ${{ github.ref_name }}
-      runner: macos-15 # macos-14 GitHub больше не даёт: «macos-14-arm64-us-default is not supported»
+      runner: macos-15-intel # arm64 (macos-15) GitHub часто не даёт, и выпуск зря ждал 15 минут; Intel собирает обе версии
 
-  # Машину arm64 не дали («The job was not acquired by Runner») или сборка упала — то же на Mac с Intel: очередь там своя
-  mac-intel:
+  # Машину Intel не дали («The job was not acquired by Runner») или сборка упала — то же на arm64: очередь там своя
+  mac-arm:
     needs: [draft, mac]
     if: always() && needs.draft.result == 'success' && needs.mac.result != 'success'
     uses: ./.github/workflows/mac.yml
     secrets: inherit
     with:
       tag: ${{ github.ref_name }}
-      runner: macos-15-intel
+      runner: macos-15
 
   publish:
-    needs: [windows, mac, mac-intel]
+    needs: [windows, mac, mac-arm]
     if: always() && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
