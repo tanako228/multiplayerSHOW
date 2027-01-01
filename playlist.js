@@ -832,15 +832,17 @@ const VIRT_MIN = 150;   // с какого числа пунктов рисов�
 const VIRT_PAD = 24;    // строк запаса сверху и снизу
 const VIRT_EDGE = 8;    // осталось меньше стольких строк запаса — дорисовать (не на каждую строку прокрутки)
 let contentRows = null; // { entries, make, rowH, from, to }
+let contentTopSeq = 0;  // прокрутку «через кадр» отменяет всё, что после неё само прокрутило список (новая перерисовка, gotoItem)
 
 function contentFill(entries, make, keepTop) {
   const list = $('contentList'), box = $('contentBox');
+  const seq = ++contentTopSeq;
   if (entries.length < VIRT_MIN) {
     contentRows = null;
     list.style.paddingTop = list.style.paddingBottom = '';
     list.replaceChildren(...entries.map(make));
     box.scrollTop = keepTop;
-    requestAnimationFrame(() => { box.scrollTop = keepTop; });
+    requestAnimationFrame(() => { if (seq === contentTopSeq) box.scrollTop = keepTop; });
     return;
   }
   contentRows = { entries, make, rowH: (contentRows && contentRows.rowH) || 0, from: -1, to: -1 };
@@ -857,7 +859,7 @@ function contentFill(entries, make, keepTop) {
   box.scrollTop = keepTop;
   contentPaint(true);
   contentRemeasure();
-  requestAnimationFrame(() => { if (Math.abs(box.scrollTop - keepTop) > 1) { box.scrollTop = keepTop; contentPaint(); } });
+  requestAnimationFrame(() => { if (seq === contentTopSeq && Math.abs(box.scrollTop - keepTop) > 1) { box.scrollTop = keepTop; contentPaint(); } });
 }
 
 // Уточнить высоту строки — средняя по нарисованным (при масштабе она дробная, по двум строкам накапливалась бы ошибка)
@@ -2304,8 +2306,9 @@ function gotoItem(kind, id, itemId) {
   updatePlaylistLive();
   const el = contentRowEl(x.key);
   if (!el) return;
+  contentTopSeq++; // иначе отложенная прокрутка после setView вернула бы список наверх
   el.scrollIntoView({ block: 'center' });
-  el.focus();
+  el.focus({ preventScroll: true });
   el.classList.add('found');
   setTimeout(() => el.classList.remove('found'), 2000);
 }

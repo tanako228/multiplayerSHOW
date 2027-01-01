@@ -17,7 +17,7 @@ let qFiles = null;    // файлы с диска (читаются при от�
 let qRes = [];        // найденное, по порядку
 let qSel = 0;         // выбранная строка
 let qKind = 'all';
-let qPlId = '';       // в какой плейлист добавлять
+let qPlId = '';       // в какой плейлист добавлять: при каждом открытии окна — выбранный в программе, внизу окна можно взять другой
 let qText = new WeakMap(); // песня → её текст для поиска (считается раз за открытие окна)
 
 // Один сравниватель на все сортировки: localeCompare с параметрами каждый раз собирает его заново — на тысячах песен это сотни мс
@@ -518,8 +518,6 @@ async function quickAdd() {
   if (r.bl) {
     const x = bibleAddGroups(r.bl.groups, 'pl', pl);
     if (!x) return;
-    lib.lastPl = pl.id;
-    saveLib();
     const what = x.names.length > 1 ? `мест Писания: ${x.names.length}` : x.names[0];
     qMsg(`Добавлено в «${pl.name}»: ${what}`);
     flashStatus(`«${what}» → плейлист «${pl.name}»`);
@@ -537,7 +535,6 @@ async function quickAdd() {
   }
   if (!added.length) return;
   for (const it of added) pl.entries.push({ eid: newId(), item: it.id });
-  lib.lastPl = pl.id;
   saveLib();
   renderService();
   qMsg(`Добавлено в «${pl.name}»: ${r.name}`);
@@ -560,6 +557,7 @@ async function openQuick(focusSearch, kind) {
   if (!was) {
     qCollect();
     Cmds.list(true);
+    qPlId = ''; // прошлый выбор в окне не помним — снова плейлист, который выбран сейчас (curPl)
     qRenderPl();
     qSearch();
     // Файлы с диска — каждый раз заново (папки могли поменяться), список песен виден сразу
