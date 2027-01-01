@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#051822">
+<meta name="theme-color" content="#141519">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -508,8 +508,9 @@
     <div class="btns"><button id="iPcPick">Выбрать компьютер</button></div>
     <div class="row-i"><span>Песен на телефоне</span><b id="iSongs"></b></div>
     <div class="row-i"><span>Обновлено</span><b id="iAt"></b></div>
+    <div class="btns"><button id="iSwap">Обмен песнями между компьютерами</button></div>
     <div class="row-i"><span>Язык</span><select id="uiLang" class="field lang-sel" data-noi18n></select></div>
-    <div class="row-i step"><span>Фон</span><div class="seg" id="iTheme"><button data-th="dark">Чёрный</button><button data-th="gray">Серый</button><button data-th="white">Белый</button></div></div>
+    <div class="row-i step"><span>Фон</span><div class="seg" id="iTheme"><button data-th="flare" data-noi18n>Flare</button><button data-th="dark">Чёрный</button><button data-th="gray">Серый</button><button data-th="white">Белый</button></div></div>
     <label class="row-i sw"><span>Звуки пенала</span><input type="checkbox" id="iPenSnd"></label>
     <div class="btns"><button id="iMsgs">Сообщения группе</button><button id="iMetro">Метроном</button></div>
     <div class="btns"><button id="iStylus">Кнопки стилуса и педали</button></div>
@@ -537,6 +538,35 @@
     <div class="pc-list" id="pcList"></div>
     <p class="hint" id="pcHint"></p>
     <div class="btns"><button id="pcFind">Искать снова</button></div>
+  </div>
+</dialog>
+
+<!-- Обмен песнями: песни других компьютеров, что лежат на телефоне, — в этот (swap.js) -->
+<dialog class="full" id="swDlg">
+  <div class="sheet-head"><h2>Обмен песнями</h2><button class="icon" id="swX" aria-label="Закрыть">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+  <div class="sw-top">
+    <p class="hint" id="swHint"></p>
+    <div class="btns sw-file"><button id="swLoad">Взять песни из файла</button><button id="swSave">Сохранить песни в файл</button></div>
+    <input type="file" id="swFile" hidden>
+    <label class="sw-row" id="swFromBox"><span>Песни с компьютера</span><select class="field" id="swFrom" data-noi18n></select></label>
+    <label class="sw-row" id="swLibBox"><span>В библиотеку</span><select class="field" id="swLib"></select></label>
+    <input class="field" id="swQ" type="search" placeholder="Найти песню" autocomplete="off">
+    <label class="sw-all" id="swAllBox"><input type="checkbox" id="swAll"><span>Выбрать все</span></label>
+  </div>
+  <div class="sw-list" id="swList"></div>
+  <div class="sw-foot"><p class="hint" id="swNote">На компьютере появится окно: там посмотрят песни и выберут, куда их добавить.</p><p class="hint" id="swBack"></p><button class="primary" id="swGo"></button></div>
+</dialog>
+
+<dialog class="sheet" id="sfDlg">
+  <div class="sheet-head"><h2>Песни в файл</h2><button class="icon" id="sfX" aria-label="Закрыть">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+  <div class="sheet-body">
+    <p class="hint">Для другой церкви: сохраните файл, откройте на телефоне приложение той церкви и там — «Обмен песнями» → «Взять песни из файла».</p>
+    <label class="sw-row"><span>Песни с компьютера</span><select class="field" id="sfFrom" data-noi18n></select></label>
+    <label class="sw-row"><span>Библиотека</span><select class="field" id="sfLib"></select></label>
+    <label class="row-i sw"><span>Вместе с нотами</span><input type="checkbox" id="sfSheets" checked></label>
+    <div class="btns"><button class="primary" id="sfGo">Сохранить</button></div>
   </div>
 </dialog>
 
@@ -644,6 +674,7 @@
 <script src="i18n.js"></script>
 <script src="lang-app.js"></script>
 <script src="chords.js"></script>
+<script src="songkey.js"></script>
 <script src="touch.js"></script>
 <script src="pen.js"></script>
 <script src="stylus.js"></script>
@@ -653,6 +684,7 @@
 <script src="scan.js"></script>
 <script src="sheets.js"></script>
 <script src="songed.js"></script>
+<script src="swap.js"></script>
 <script src="app.js"></script>
 <script src="op.js"></script>
 </body>

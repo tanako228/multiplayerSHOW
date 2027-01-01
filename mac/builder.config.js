@@ -25,6 +25,7 @@ b.mac = {
     NSAppleEventsUsageDescription: 'Нужно, чтобы Keynote превращал презентации в слайды, а громкость Mac менялась с планшета.',
   },
 };
+b.afterSign = require('path').join(__dirname, 'after-sign.js'); // постоянная подпись, если есть сертификат
 b.dmg = {
   title: 'multiplayerSHOW ${version}',
   artifactName: '${productName}-${version}-${arch}.${ext}',

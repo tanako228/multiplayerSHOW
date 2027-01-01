@@ -284,7 +284,7 @@ async function pcUse(p) {
 let myT = 0;
 function mySyncSoon(ms) {
   clearTimeout(myT);
-  myT = setTimeout(() => { if (Store.token && conn === 'ok') Store.mySync().catch(() => { /* в следующий раз */ }); }, ms == null ? 2000 : ms);
+  myT = setTimeout(() => { if (Store.token && conn === 'ok') Store.mySync().then((r) => { if (r && r.got) return Store.relink(); }).catch(() => { /* в следующий раз */ }); }, ms == null ? 2000 : ms);
 }
 function onMyGot(set) {
   if (set.has('ls')) { try { trAll = JSON.parse(ls.get('mps.tr', '{}')) || {}; } catch { trAll = {}; } }
@@ -318,6 +318,8 @@ async function runSync(full) {
     }
     Sheets.prefetch(); // листы нот — на телефон, чтобы были без сети
     Sheets.flush();    // аккорды, исправленные без связи, — в программу
+    Store.relink().catch(() => { /* в следующий раз */ }); // пометки к тем же песням другого компьютера — сюда
+    Swap.synced(!!r.swapped); // песни, которых здесь нет: подсказать; ноты добавленных песен — дослать
     if (first || full) {
       toast(`Песни загружены: ${Store.songs.size}`);
       if (first) welcome();
@@ -445,13 +447,15 @@ function onMsg(m) {
     case 'sets': setSets(m.sets); break;
     case 'my': mySyncSoon(300); break; // другое устройство этого человека что-то пометило
     case 'me': {
+      const wasCtl = !!(Store.me && Store.me.perms && Store.me.perms.control);
       const wasOp = !!(Store.me && Store.me.perms && Store.me.perms.op);
       Store.saveMe(m.me).catch(() => {});
-      toast(m.me.perms.op && !wasOp ? 'Оператор дал полное управление — вкладка «Пульт»' : m.me.perms.control ? 'Оператор разрешил листать слайды' : 'Права изменились');
+      toast(m.me.perms.op && !wasOp ? 'Оператор дал полное управление — вкладка «Пульт»' : m.me.perms.control && !wasCtl ? 'Оператор разрешил листать слайды' : 'Права изменились');
       paintBar(); $('addSong').hidden = !canChords(); if (screen === 'Song') paintPick();
       if (typeof Op !== 'undefined') Op.perms();
       break;
     }
+    case 'offer': Swap.answered(m.n); break; // песни, которые предложили, добавлены
     case 'err': toast(m.text || 'Ошибка'); break;
     case 'bye':
       if (m.code === 'auth') { authLost().catch(() => {}); break; }
@@ -1462,7 +1466,7 @@ function paintSheet() {
     : conn === 'auth' ? 'доступ отозван' : conn === 'off' ? 'доступ приостановлен' : conn === 'closed' ? 'доступ выключен в программе' : 'подключаюсь…';
   $('iAddr').textContent = location.host + (location.protocol === 'https:' ? ' (защищённый)' : ' (простой)');
   paintPcs();
-  $('iSongs').textContent = String(Store.songs.size);
+  $('iSongs').textContent = me && me.limited ? `${Store.songs.size} · только сетлисты` : String(Store.songs.size);
   $('iAt').textContent = fmt(Store.meta.at);
   for (const id of ['iSync', 'iResync']) $(id).disabled = !!prog || conn !== 'ok';
   const st = $('iStore');
@@ -1478,18 +1482,20 @@ function paintSheet() {
   $('iPenSnd').checked = Pen.sound;
 }
 
-/* ----- Фон: чёрный, серый, белый (сплошной). Старое «Песни на светлом листе» — белый ----- */
+/* ----- Фон: Flare (по умолчанию с 01.01.2027 — тема программы, шрифт Manrope), чёрный, серый, белый (сплошной). Старое «Песни на светлом листе» — белый ----- */
 
-const THEMES = { dark: '#051822', gray: '#e4e4e9', white: '#ffffff' };
+const THEMES = { flare: '#141519', dark: '#051822', gray: '#e4e4e9', white: '#ffffff' };
 function theme() {
   const t = ls.get('mps.theme', '');
-  return THEMES[t] ? t : ls.get('mps.paper', '0') === '1' ? 'white' : 'dark';
+  return THEMES[t] ? t : ls.get('mps.paper', '0') === '1' ? 'white' : 'flare';
 }
+// Раньше чёрный записывался сам при каждом запуске, даже если его не выбирали, — один раз меняем его на Flare
+if (ls.get('mps.themeV', '') !== '2') { if (ls.get('mps.theme', '') === 'dark') ls.set('mps.theme', 'flare'); ls.set('mps.themeV', '2'); }
 function setTheme(t) {
-  if (!THEMES[t]) t = 'dark';
+  if (!THEMES[t]) t = 'flare';
   ls.set('mps.theme', t);
   document.documentElement.dataset.th = t;
-  document.body.classList.toggle('paper', t !== 'dark');
+  document.body.classList.toggle('paper', t === 'gray' || t === 'white');
   const m = document.querySelector('meta[name=theme-color]');
   if (m) m.content = THEMES[t];
   paintTheme();
@@ -1659,6 +1665,8 @@ function wire() {
   // Какой компьютер: выбор в «Сведениях», на экране входа и в «Пульте» (op.js → pcOpen)
   $('iPcPick').onclick = () => { $('sheet').close(); pcOpen(); };
   $('joinPc').onclick = () => pcOpen();
+  $('iSwap').onclick = () => { $('sheet').close(); Swap.open(); };
+  Swap.wire();
   $('pcX').onclick = () => $('pcDlg').close();
   $('pcFind').onclick = () => { pcs = null; pcOpen(); };
   $('pcDlg').addEventListener('click', (e) => { if (e.target === $('pcDlg')) $('pcDlg').close(); });

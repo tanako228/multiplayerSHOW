@@ -221,6 +221,7 @@ contextBridge.exposeInMainWorld('api', {
   musicCover: (file) => ipcRenderer.invoke('music:cover', file),
   startDrag: (file) => ipcRenderer.send('drag:start', file), // путь или массив путей
   sourcesScreens: () => ipcRenderer.invoke('sources:screens'),
+  screenAccess: (ask) => ipcRenderer.invoke('sources:access', !!ask), // Mac, «Запись экрана»: 'ok' | 'need' | 'restart'; ask — попросить
   srcAlive: (id, label) => ipcRenderer.invoke('sources:alive', id, label), // экран или окно ещё есть? → id для захвата или '' (scene.js)
   sourcesNdi: () => ipcRenderer.invoke('sources:ndi'),
   ndiFind: () => ipcRenderer.invoke('ndi:find'),
@@ -291,6 +292,7 @@ contextBridge.exposeInMainWorld('api', {
   onTeamReply: (cb) => on('team:reply', cb), // ответ со сцены с телефона: { who, t }
   onTeamChords: (cb) => on('team:chords', cb), // аккорды песни с телефона: { id, chords, key?, who, rid }
   onTeamSheets: (cb) => on('team:sheets', cb), // ноты песни с телефона: { id, add: [листы], del: имя файла, who, rid }
+  onTeamSongs: (cb) => on('team:songs', cb), // песни другого компьютера с телефона: { songs, lib, who, rid }
   onTeamSong: (cb) => on('team:song', cb), // песня с планшета: { id ('' — новая), lib, name, text, arrangements, arr, key, tempo, time, who, rid }
   onTeamEdit: (cb) => on('team:edit', cb), // правка без связи: { id, chords, key, sheets: null | [листы], who, via, rid }
   teamChordsDone: (r) => ipcRenderer.invoke('team:chordsDone', r), // ответ: { rid, err? }

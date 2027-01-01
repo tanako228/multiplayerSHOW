@@ -180,6 +180,7 @@ function grGrpPaint() {
   grSt('tmQrOnline', devs ? `В сети: ${g.online} из ${devs} (раздел «Люди и устройства»)` : '', g.online ? 'ok' : '');
 
   const box = $('tmPeople');
+  if (typeof TeamOffer !== 'undefined') { TeamOffer.opts(); $('tmOffers').replaceChildren(...TeamOffer.rows()); }
   if (!g.people.length) {
     box.replaceChildren(grEl('p', 'hint', 'Пока никого. Покажите QR-код из раздела «Подключить телефон» — кто войдёт, появится здесь.'));
     return;
@@ -215,7 +216,7 @@ function grGrpPaint() {
     });
     opc.append(cb3, document.createTextNode(' Полное управление'));
     opc.title = 'Вкладка «Пульт» в приложении: плейлисты, слайды, Библия, медиапул, слои, «Зал» и «Сцена», таймеры, сообщение сцене, плашки, макросы и картинка того, что на экране';
-    head.append(grEl('b', '', p.name), role, ctl, chd, opc, ...(p.guest ? [grEl('span', 'tm-pw', 'без профиля')] : p.pw ? [grEl('span', 'tm-pw', 'с паролем')] : []), grEl('span', 'spacer'),
+    head.append(grEl('b', '', p.name), role, ctl, chd, opc, ...(typeof TeamOffer !== 'undefined' ? TeamOffer.access(p) : []), ...(p.guest ? [grEl('span', 'tm-pw', 'без профиля')] : p.pw ? [grEl('span', 'tm-pw', 'с паролем')] : []), grEl('span', 'spacer'),
       ...(p.guest ? [] : [grBtn(p.pw ? 'Сменить пароль' : 'Пароль', async () => {
         const pw = await askName(`Пароль для «${p.name}» (не короче 4 знаков) — скажите его человеку`, '');
         if (pw) grDo({ act: 'password', id: p.id, pw }, `Пароль для «${p.name}» задан`);
@@ -253,7 +254,9 @@ let grPendSeen = new Set();
 function grBadge() {
   const list = grInfo && grInfo.grp ? grInfo.grp.pending : [];
   const b = $('teamOpen');
-  if (list.length) b.dataset.n = String(list.length); else delete b.dataset.n;
+  const n = list.length + ((grInfo && grInfo.grp && grInfo.grp.offers) || []).length; // и предложенные песни (teamoffer.js)
+  if (n) b.dataset.n = String(n); else delete b.dataset.n;
+  if (typeof TeamOffer !== 'undefined') TeamOffer.watch();
   const fresh = list.filter((r) => !grPendSeen.has(r.id));
   grPendSeen = new Set(list.map((r) => r.id));
   if (fresh.length && !$('teamDialog').open) flashStatus(`«${fresh[0].name}» просит доступ к приложению группы — окно «Группа»`, true);
@@ -268,6 +271,11 @@ const GR_EV = {
   off: (x) => `Приостановили: ${x.name} — ${x.dev}`,
   on: (x) => `Снова открыли доступ: ${x.name} — ${x.dev}`,
   revoke: (x) => `Отозвали доступ: ${x.name} — ${x.dev}`,
+  accSets: (x) => `${x.name}: видит только сетлисты`,
+  accAll: (x) => `${x.name}: видит все песни`,
+  offer: (x) => `${x.name} предложил(а) песни (${x.n}) — ${x.dev}`,
+  offerTake: (x) => `Добавлены песни от ${x.name}: ${x.n}`,
+  offerDrop: (x) => `Убраны предложенные песни от ${x.name}: ${x.n}`,
   delPerson: (x) => `Удалили из группы: ${x.name}`,
   bad: (x) => `Попытка войти с чужим или отозванным ключом — ${x.ip}`,
   ctlOn: (x) => `${x.name}: можно листать слайды с телефона`,
@@ -293,7 +301,7 @@ const GR_EV = {
   metroOff: (x) => `Метроном для группы остановил(а) ${x.name}`,
 };
 const GR_MODES = { qr: 'по QR-коду и «Пустить»', qrpass: 'с паролем сразу, без пароля — «Пустить»', pass: 'только имя и пароль' };
-const GR_KINDS = { in: ['join', 'approve', 'admit', 'reject', 'off', 'on', 'revoke', 'delPerson', 'bad', 'ctlOn', 'ctlOff', 'chdOn', 'chdOff', 'chords', 'sheets', 'song', 'edit', 'editBad', 'pwOk', 'profile', 'guest'],
+const GR_KINDS = { in: ['join', 'approve', 'admit', 'reject', 'off', 'on', 'revoke', 'delPerson', 'bad', 'ctlOn', 'ctlOff', 'chdOn', 'chdOff', 'chords', 'sheets', 'song', 'offer', 'offerTake', 'offerDrop', 'accSets', 'accAll', 'edit', 'editBad', 'pwOk', 'profile', 'guest'],
   pw: ['pwOk', 'pwBad', 'locked', 'unlock', 'pwSet', 'pwDel', 'mode'], msg: ['msg', 'metroOn', 'metroOff'] };
 let grLogN = 200; // «Весь журнал» — до 20000 строк
 let grLogT = 0;
@@ -685,6 +693,45 @@ window.api.onTeamSong((c) => {
   renderService();
   flashStatus(`Телефон (${c.who || '?'}): добавлена песня «${name}» в библиотеку «${l.name}». Ctrl+Z — вернуть`, true);
   done('', item.id);
+});
+
+// Песни другого компьютера, что лежали на телефоне («Обмен песнями», app/swap.js; teamapi.js: putImport уже отсеял те, что есть).
+// Номера песен и слайдов прежние. Библиотека — выбранная или с тем же названием, что была там. Вся пачка — один шаг Ctrl+Z
+window.api.onTeamSongs((c) => {
+  const done = (err, ids) => window.api.teamChordsDone({ rid: c && c.rid, ...(err ? { err } : { ids }) });
+  if (!c || typeof lib === 'undefined' || !lib) { done('Библиотека ещё не загружена'); return; }
+  const ids = [];
+  let put = 0;
+  // Предложенные песни (teamoffer.js): 'theirs' — библиотеки, как были там. Своя с таким же именем уже есть — их получит
+  // приписку; src — чтобы в следующий раз положить в ту же. 'mine' — в выбранную или новую newLib
+  const libsOf = (s) => {
+    const make = (name, src) => { const l = { id: newId(), name: freeName('lib', name), items: [], ...(src ? { src } : {}) }; lib.libraries.push(l); return l; };
+    if (c.mode === 'theirs') return (s.lns && s.lns.length ? s.lns : [c.pc]).map((ln) => {
+      const pc = c.sid || c.pc;
+      return lib.libraries.find((x) => x.src && x.src.pc === pc && x.src.name === ln)
+        || make(lib.libraries.some((x) => x.name === ln) ? `${ln} (${c.pc})` : ln, { pc, name: ln });
+    });
+    if (c.mode === 'mine') return [lib.libraries.find((x) => x.id === (c.lib || c.made)) || (() => { const l = make(c.newLib || c.pc); c.made = l.id; return l; })()];
+    const name = s.ln || 'Библиотека';
+    return [lib.libraries.find((x) => x.id === c.lib) || lib.libraries.find((x) => x.name === name) || make(name)];
+  };
+  const place = (id, s) => { for (const l of libsOf(s)) if (!l.items.includes(id)) { l.items.push(id); put++; } };
+  for (const s of Array.isArray(c.songs) ? c.songs : []) {
+    if (Object.hasOwn(lib.items, s.id) || !Songs.parse(s.text).groups.size) continue;
+    const song = Songs.songMeta({ text: s.text, arrangements: s.arrangements || [], arr: s.arr || '' }, s);
+    for (const k of ['text2', 'chords', 'number', 'ccli']) if (s[k]) song[k] = s[k];
+    if (Array.isArray(s.sheets) && s.sheets.length) song.sheets = s.sheets;
+    lib.items[s.id] = { id: s.id, type: 'pres', kind: 'song', name: s.name, song, slides: Songs.build(song, s.slides || []) };
+    place(s.id, s);
+    ids.push(s.id);
+  }
+  for (const h of Array.isArray(c.have) ? c.have : []) if (Object.hasOwn(lib.items, h.id)) place(h.id, h);
+  if (ids.length || put) {
+    saveLib();
+    renderService();
+    if (!c.mode) flashStatus(`Телефон (${c.who || '?'}): добавлено песен с другого компьютера — ${ids.length}. Ctrl+Z — вернуть`, true);
+  }
+  done('', ids);
 });
 
 // Правка, сделанная без связи (аккорды, тональность, ноты целиком), — подписана тем, кто может править (who),

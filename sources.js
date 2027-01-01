@@ -191,12 +191,27 @@ async function findMics() {
 }
 
 async function findScreens() {
+  // Mac без разрешения «Запись экрана»: сами не просим, показываем строку с кнопкой
+  const acc = window.api.screenAccess ? await window.api.screenAccess().catch(() => 'ok') : 'ok';
+  if (acc !== 'ok') return [scrAskRow(acc)];
   const list = window.api.sourcesScreens ? (await window.api.sourcesScreens()) || [] : [];
   const screens = list.filter((s) => s.kind === 'screen');
   return list.map((s) => ({
     type: 'screen', id: s.id, label: s.kind === 'screen' ? (screens.length > 1 ? `Экран ${screens.indexOf(s) + 1}` : 'Весь экран') : s.name,
     kind: s.kind === 'screen' ? 'Экран компьютера' : 'Окно программы', thumb: s.thumb,
   }));
+}
+
+const scrAskRow = (acc) => ({
+  type: 'screen', id: '', need: 'screen', restart: acc === 'restart', label: 'Запись экрана на Mac',
+  kind: acc === 'restart' ? 'Включите программу в настройках Mac, потом перезапустите её' : 'Нужна, только чтобы показывать экран или окно этого Mac',
+  noAdd: acc === 'restart' ? 'В настройках Mac «Запись экрана» включите multiplayerSHOW, затем нажмите «Перезапустить»' : 'Чтобы показывать экран или окно этого Mac, нажмите «Разрешить…». Для песен, Библии, видео и камеры это не нужно',
+});
+async function scrAsk(s) {
+  if (s.restart) { window.api.perfRestart(); return; }
+  await window.api.screenAccess(true).catch(() => {});
+  srcFound.screen = await findScreens();
+  renderSrcList();
 }
 
 // Есть NDI Tools (NDI Runtime) — ищем и показываем через них; нет — только имена из сети (mDNS)
@@ -242,7 +257,7 @@ function renderSrcList() {
 function srcRow(s, icon) {
   const canUse = !s.noAdd && s.type !== 'system';
   const row = Object.assign(document.createElement('div'), {
-    className: 'src-row' + (s.noAdd ? ' off' : '') + (s.need ? ' need' : ''), tabIndex: 0, draggable: canUse,
+    className: 'src-row' + (s.noAdd ? ' off' : '') + (s.need ? ' need' : '') + (s.need === 'screen' ? ' wide' : ''), tabIndex: 0, draggable: canUse,
     title: s.noAdd || `${s.label}\nДвойной щелчок — на экран, перетащите — в плейлист`,
   });
   row.classList.toggle('cur', !!srcSel && srcKey(srcSel) === srcKey(s));
@@ -251,8 +266,8 @@ function srcRow(s, icon) {
   t.append(Object.assign(document.createElement('b'), { textContent: s.label }), Object.assign(document.createElement('small'), { textContent: s.kind }));
   row.append(t);
   if (s.need) {
-    const b = Object.assign(document.createElement('button'), { className: 'primary', textContent: 'Установить…', title: 'Скачать и установить дополнение для AirPlay' });
-    b.addEventListener('click', (e) => { e.stopPropagation(); airOpen(s.need); });
+    const b = Object.assign(document.createElement('button'), { className: 'primary', textContent: s.need !== 'screen' ? 'Установить…' : s.restart ? 'Перезапустить' : 'Разрешить…', title: s.need !== 'screen' ? 'Скачать и установить дополнение для AirPlay' : s.noAdd });
+    b.addEventListener('click', (e) => { e.stopPropagation(); if (s.need === 'screen') scrAsk(s); else airOpen(s.need); });
     b.addEventListener('dblclick', (e) => e.stopPropagation());
     b.addEventListener('keydown', (e) => e.stopPropagation());
     row.append(b);
@@ -361,7 +376,7 @@ function startMeter(s) {
 const srcSlide = (s) => ({ id: newId(), k: 'live', src: { type: s.type, id: s.id, label: s.label }, name: s.label });
 
 function srcShow(s) {
-  if (s && s.need) { airOpen(s.need); return; }
+  if (s && s.need && s.need !== 'screen') { airOpen(s.need); return; }
   if (!s || s.noAdd || s.type === 'system') { if (s && s.noAdd) flashStatus(s.noAdd); return; }
   const slide = srcSlide(s);
   live = -1;

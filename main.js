@@ -2763,7 +2763,17 @@ app.whenReady().then(() => {
   /* ---------- Источники сигнала (Медиапул → Источники) ---------- */
 
   // Экраны и окна компьютера; окна самой программы не показываем
+  // Mac: без разрешения «Запись экрана» список не запрашиваем — иначе macOS спрашивает при каждом запуске (macscreen.js)
+  const macScreen = require('./macscreen');
+  const scrAccess = macScreen.create({
+    status: () => require('electron').systemPreferences.getMediaAccessStatus('screen'),
+    list: () => desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }),
+    reset: app.isPackaged ? macScreen.resetFor(APP_ID) : async () => {},
+    open: () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'),
+  });
+  ipcMain.handle('sources:access', (_e, ask) => (ask ? scrAccess.ask() : scrAccess.state()));
   ipcMain.handle('sources:screens', async () => {
+    if (!scrAccess.ok()) return [];
     try {
       const own = new Set(BrowserWindow.getAllWindows().map((w) => w.getMediaSourceId()));
       const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } });
@@ -2788,7 +2798,7 @@ app.whenReady().then(() => {
   };
   ipcMain.handle('sources:alive', async (_e, id, label) => {
     id = String(id || '');
-    if (!/^(screen|window):/.test(id)) return '';
+    if (!/^(screen|window):/.test(id) || !scrAccess.ok()) return '';
     const list = await srcNow();
     if (list.some((s) => s.id === id)) return id;
     const name = String(label || '');
@@ -2808,7 +2818,7 @@ app.whenReady().then(() => {
   // Есть NDI Runtime (NDI Tools) — поиск и показ через него (ndi.js); окну вывода — полное качество
   ndi.setup(ipcMain, (wc) => outWins().some((w) => w.webContents === wc)); // окнам вывода и экранов — полное качество
   // Приём экрана с телефона: AirPlay (UxPlay, имя «MP SHOW») и Miracast (cast.js)
-  cast.setup(ipcMain, () => control);
+  cast.setup(ipcMain, () => control, scrAccess.ok);
   app.on('will-quit', cast.stop);
   // Сервер группы (teamsrv.js): адрес-домен, HTTPS, сертификат. Запросы https — в тот же обработчик, что у пульта.
   // Токен DNS-провайдера — зашифрован Windows (safeStorage), без шифрования — только если его нет в системе
@@ -2865,6 +2875,23 @@ app.whenReady().then(() => {
         control.webContents.send('team:song', { ...c, sheets, rid });
       });
     },
+    // Песни другого компьютера с телефона, пачкой (teamapi.js: putImport → team.js: onTeamSongs); ответ — { ids } добавленных
+    // Предложенные песни (offerTake) приходят с нотами: sheets [{ name, buf }] → листы здесь
+    songs: async (c) => {
+      const songs = [];
+      for (const s of c.songs) {
+        const sheets = [];
+        for (const x of s.sheets || []) try { sheets.push(...await sheetsFrom({ buf: x.buf, name: x.name })); } catch { /* лист не открылся — песня без него */ }
+        songs.push({ ...s, sheets });
+      }
+      return new Promise((ok, no) => {
+        if (!control || control.isDestroyed()) return no(new Error('Окно программы закрыто'));
+        const rid = ++chordReq;
+        const t = setTimeout(() => { chordWait.delete(rid); no(new Error('Программа не ответила')); }, 30000);
+        chordWait.set(rid, { ok, no, t });
+        control.webContents.send('team:songs', { ...c, songs, rid });
+      });
+    },
     // Правка без связи, подписанная тем, кто может править (teamapi.js: putEdit); принёс любой телефон (via).
     // sheets: null — листы не трогать; иначе весь список: { file, name } — уже есть, { buf, name } — новый (фото → лист здесь)
     edit: async (c) => {
@@ -2916,7 +2943,7 @@ app.whenReady().then(() => {
     if (!w) return;
     chordWait.delete(r.rid);
     clearTimeout(w.t);
-    if (r.err) w.no(new Error(String(r.err))); else w.ok(r.id ? { id: String(r.id) } : {});
+    if (r.err) w.no(new Error(String(r.err))); else w.ok(Array.isArray(r.ids) ? { ids: r.ids.map(String) } : r.id ? { id: String(r.id) } : {});
   });
 
   ipcMain.handle('pool:list', async (_e, dir) => {

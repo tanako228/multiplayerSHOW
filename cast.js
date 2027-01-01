@@ -362,11 +362,12 @@ function miraWatch(u) {
 }
 
 let busy = false;
+let listOk = () => true; // Mac: есть ли разрешение «Запись экрана» (macscreen.js)
 async function watch() {
   if (busy) return;
   // Mac: список окон — уже «запись экрана», macOS спрашивает разрешение. Спрашиваем список, только когда телефон
   // подключился по AirPlay (Miracast на Mac нет) — иначе запрос выскакивал при каждом запуске. Не убирать
-  if (process.platform === 'darwin' && !air.on) return;
+  if (process.platform === 'darwin' && (!air.on || !listOk())) return;
   if (!listNeeded()) return;
   lastList = Date.now();
   busy = true;
@@ -439,8 +440,9 @@ async function installAirplay() {
   return uxErr ? { error: uxErr } : { ok: true, name: airName() };
 }
 
-function setup(ipcMain, getControl) {
+function setup(ipcMain, getControl, canList) {
   control = getControl;
+  if (canList) listOk = canList;
   startAirplay();
   findMiracast();
   setInterval(watch, 500); // вопрос Windows — микросекунды, зато окно приёмника не успевает помелькать

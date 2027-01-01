@@ -7,8 +7,8 @@
   "scope": "/app/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#051822",
-  "theme_color": "#051822",
+  "background_color": "#141519",
+  "theme_color": "#141519",
   "share_target": {
     "action": "/app/share", "method": "POST", "enctype": "multipart/form-data",
     "params": { "title": "title", "text": "text", "files": [{ "name": "file", "accept": ["text/plain", ".txt", "application/json", ".json"] }] }

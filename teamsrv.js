@@ -567,9 +567,9 @@ function route(req, res, u) {
   let rel = '';
   try { rel = decodeURIComponent(u.pathname.slice(5)) || 'index.html'; } catch { rel = ''; }
   // Значки у приложения свои (app/icon-*.png, исходник app/icon.svg); аккорды — общий chords.js программы
-  const SHARED = ['chords.js', 'i18n.js']; // общие с программой файлы из корня
-  const shared = SHARED.includes(rel);
-  const file = shared ? path.join(appDir, '..', rel) : path.normalize(path.join(appDir, rel));
+  const SHARED = { 'chords.js': 'chords.js', 'i18n.js': 'i18n.js', 'Manrope.ttf': 'fonts/ui/Manrope.ttf' }; // общие с программой файлы
+  const shared = Object.hasOwn(SHARED, rel);
+  const file = shared ? path.join(appDir, '..', SHARED[rel]) : path.normalize(path.join(appDir, rel));
   if (!rel || rel.includes('\0') || (!shared && !file.startsWith(appDir + path.sep))) { res.writeHead(404); res.end(); return true; }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('нет такой страницы'); return; }
@@ -657,7 +657,7 @@ function init(o) {
   fs.mkdirSync(dir, { recursive: true });
   load();
   loadCert();
-  api.init({ dir, libFile: o.libFile || path.join(dir, 'library.json'), ver: o.ver || '', on: () => cfg.on, notify, cmd: o.cmd, chords: o.chords, sheets: o.sheets, edit: o.edit, song: o.song,
+  api.init({ dir, libFile: o.libFile || path.join(dir, 'library.json'), ver: o.ver || '', on: () => cfg.on, notify, cmd: o.cmd, chords: o.chords, sheets: o.sheets, edit: o.edit, song: o.song, songs: o.songs, name: o.name,
     op: o.op, opWant: o.opWant, opThumb: o.opThumb, opPoolThumb: o.opPoolThumb, opLive: o.opLive, opRtc: o.opRtc, // пульт оператора (main.js)
     store: { read: readFile, write: writeFile } });
   start();

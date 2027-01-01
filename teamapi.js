@@ -26,7 +26,9 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const FMT = 4; // вид песни для телефона; поменялся (новые поля) — меняются все отпечатки, телефоны докачают песни
+const SongKey = require('./app/songkey');
+const offers = require('./teamoffers');
+const FMT = 5; // вид песни для телефона; поменялся (новые поля) — меняются все отпечатки, телефоны докачают песни
 // 2 — этап 4: тональность, темп, размер, аккорды (song.chords целиком; по слайдам раскладывает телефон — chords.js)
 // 3 — песню можно править с планшета: исходный текст с разметкой частей (text), аранжировки (arrs) и выбранная (arr)
 // 4 — второй язык песни: slides[].text2 (app/songlang.js — каждый телефон выбирает язык сам)
@@ -52,7 +54,8 @@ const LOG_MAX = 512 * 1024;  // журнал больше — старое в te
 let o = {};        // { dir, libFile, store: { read, write }, notify(), on(), ver, cmd(c) }
 let people = [];   // [{ id, name, role, at, ctl, chd }]
 let devices = [];  // [{ id, person, name, hash, at, seen, ip, off, synced }]
-let auth = { mode: 'qr' }; // как входят телефоны (team.json → auth)
+// acc — что видят новые люди: 'all' — вся база, 'sets' — только сетлисты; offer — принимать песни с телефонов
+let auth = { mode: 'qr', acc: 'all', offer: true }; // как входят телефоны (team.json → auth)
 // Номер этого компьютера (team.json → srv.id): телефон хранит ключи «на компьютер» и, придя к другому компьютеру
 // с тем же адресом (один домен дома и в церкви), не считает свой ключ отозванным — берёт ключ того компьютера или входит заново
 let srvId = '';
@@ -78,13 +81,15 @@ const DID_RE = /^[\w-]{8,40}$/; // постоянный номер устрой�
 
 /* ----- Люди и устройства: team.json ----- */
 
+// Доступ человека к песням: нет acc — вся база; { sets: null } — только сетлисты (все, и новые тоже); { sets: [id] } — только эти
+const accOk = (a) => (a && typeof a === 'object' && (a.sets === null || Array.isArray(a.sets)) ? { sets: a.sets === null ? null : a.sets.slice(0, 500).map((x) => clean(x, 40)).filter(Boolean) } : null);
 function load() {
   const j = o.store.read();
   people = (Array.isArray(j.people) ? j.people : []).filter((p) => p && p.id && p.name)
-    .map((p) => ({ id: String(p.id), name: clean(p.name, 40), role: roleOk(p.role) ? p.role : 'musician', at: Number(p.at) || 0, ctl: !!p.ctl, chd: !!p.chd, op: !!p.op, ...(p.guest ? { guest: true } : {}),
+    .map((p) => ({ id: String(p.id), name: clean(p.name, 40), role: roleOk(p.role) ? p.role : 'musician', at: Number(p.at) || 0, ctl: !!p.ctl, chd: !!p.chd, op: !!p.op, ...(p.guest ? { guest: true } : {}), ...(accOk(p.acc) ? { acc: accOk(p.acc) } : {}),
       ...(/^[0-9a-f]{64}$/.test(p.ek || '') ? { ek: p.ek } : {}),
       ...(p.pw && /^[0-9a-f]{32}$/.test(p.pw.s) && /^[0-9a-f]{64}$/.test(p.pw.h) ? { pw: { s: p.pw.s, h: p.pw.h } } : {}) }));
-  auth = { mode: j.auth && MODES.includes(j.auth.mode) ? j.auth.mode : 'qr' };
+  auth = { mode: j.auth && MODES.includes(j.auth.mode) ? j.auth.mode : 'qr', acc: j.auth && j.auth.acc === 'sets' ? 'sets' : 'all', offer: !(j.auth && j.auth.offer === false) };
   devices = (Array.isArray(j.devices) ? j.devices : []).filter((d) => d && d.id && /^[0-9a-f]{64}$/.test(d.hash) && people.some((p) => p.id === d.person))
     .map((d) => ({ id: String(d.id), person: String(d.person), name: clean(d.name, 60), hash: d.hash, at: Number(d.at) || 0, seen: Number(d.seen) || 0, ip: String(d.ip || ''), off: !!d.off, synced: Number(d.synced) || 0,
       ...(DID_RE.test(d.did || '') ? { did: d.did } : {}) }));
@@ -233,7 +238,7 @@ async function join(req, res) {
       if (t.length >= 10) return send(req, res, 429, { error: 'many', text: 'Слишком много входов — подождите несколько минут' });
       t.push(now);
       guestAt.set(ip, t);
-      p = { id: newId(), name, role, at: now, ctl: false, chd: false, op: false, guest: true };
+      p = { id: newId(), name, role, at: now, ctl: false, chd: false, op: false, guest: true, ...(auth.acc === 'sets' ? { acc: { sets: null } } : {}) };
       people.push(p);
     } else { p.name = name; p.role = role; }
     log('guest', { name, dev, ip });
@@ -259,7 +264,7 @@ async function join(req, res) {
   if (pw.length < 4) return send(req, res, 400, { error: 'pw', text: 'Пароль — не короче 4 знаков' });
   let h;
   try { h = await pwMake(pw); } catch { return send(req, res, 500, { error: 'pw', text: 'Не получилось сохранить пароль' }); }
-  if (!p) { p = { id: newId(), name, role, at: Date.now(), ctl: false, chd: false, op: false }; people.push(p); log('profile', { name, dev, ip }); }
+  if (!p) { p = { id: newId(), name, role, at: Date.now(), ctl: false, chd: false, op: false, ...(auth.acc === 'sets' ? { acc: { sets: null } } : {}) }; people.push(p); log('profile', { name, dev, ip }); }
   p.pw = h;
   log('pwSet', { name: p.name, by: 'join' });
   return send(req, res, 200, { ...admit({ p, dev, ip, did }), created: true });
@@ -292,7 +297,7 @@ function flush(r) {
 function admit(r) {
   if (r.id) pending.delete(r.id);
   let p = r.p || personByName(r.name);
-  if (!p) { p = { id: newId(), name: r.name, role: r.role, at: Date.now(), ctl: false, chd: false, op: false }; people.push(p); }
+  if (!p) { p = { id: newId(), name: r.name, role: r.role, at: Date.now(), ctl: false, chd: false, op: false, ...(auth.acc === 'sets' ? { acc: { sets: null } } : {}) }; people.push(p); }
   if (r.npw && !p.pw) { p.pw = r.npw; log('pwSet', { name: p.name, by: 'join' }); }
   const key = newKey();
   // Этот браузер раньше входил «без профиля», а теперь — в профиль: гостевая строка больше не нужна
@@ -327,7 +332,7 @@ function admit(r) {
 const syncFile = () => path.join(o.dir, 'team-sync.json');
 let sync = null;     // { v, lib, seq, songs: { id: [отпечаток, номер] }, gone: { id: номер } }
 let pay = new Map(); // id → песня, как уходит на телефон
-let ord = [];        // [{ id, n, del }] по возрастанию номера
+let ordAll = [];      // [{ id, n, del }] по возрастанию номера
 let libs = [];       // библиотеки с песнями: [{ id, name, songs: [id] }]
 let sheetFiles = new Map(); // имя листа нот (abc.jpg) → путь на диске — только листы песен (song.sheets)
 let lh = '';         // отпечаток библиотек и типов частей — телефон берёт их заново, только если поменялись
@@ -371,6 +376,7 @@ function songPay(it) {
   if (typeof s.chords === 'string' && s.chords.trim()) p.chords = s.chords.slice(0, 30000);
   // Для правки песни на планшете: текст с [Куплет 1]… и аранжировки (только порядок частей)
   if (typeof s.text === 'string' && s.text.length <= 60000) p.text = s.text;
+  if (typeof s.text2 === 'string' && s.text2.trim() && s.text2.length <= 60000) p.text2 = s.text2; // второй язык — для переноса на другой компьютер
   const arrs = (Array.isArray(s.arrangements) ? s.arrangements : []).filter((a) => a && a.id && Array.isArray(a.order))
     .map((a) => ({ id: String(a.id), name: clean(a.name, 80), order: a.order.map((x) => String(x)) }));
   if (arrs.length) { p.arrs = arrs; if (arrs.some((a) => a.id === s.arr)) p.arr = String(s.arr); }
@@ -407,7 +413,7 @@ function apply(lib) {
   }
   for (const id of Object.keys(sync.songs)) if (!now.has(id)) { delete sync.songs[id]; sync.gone[id] = ++sync.seq; ch = true; }
   pay = now;
-  ord = [
+  ordAll = [
     ...Object.entries(sync.songs).map(([id, v]) => ({ id, n: v[1], del: false })),
     ...Object.entries(sync.gone).map(([id, n]) => ({ id, n, del: true })),
   ].sort((a, b) => a.n - b.n);
@@ -431,7 +437,28 @@ function apply(lib) {
     }))
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   sh = sha(JSON.stringify(sets)).slice(0, 12);
+  views.clear();
   if (ch) saveSync();
+}
+
+/* ----- Что видит человек: вся база или только песни своих сетлистов (person.acc) -----
+   У ограниченного — свой номер «базы» (sync.lib + '.' + отпечаток набора песен): набор поменялся (другой сетлист, песню
+   добавили в плейлист, доступ сменили) — телефон начинает с нуля и стирает песни, которых больше нельзя.
+   «Полное управление» (пульт оператора) показывает всю программу, поэтому ограничение при нём не действует. */
+const views = new Map();
+function view(p) {
+  const a = p && !p.op ? p.acc : null;
+  if (!a) return { lib: sync.lib, lh, libs, sets, sh, has: (id) => pay.has(id), n: pay.size, all: true };
+  const k = JSON.stringify(a);
+  let v = views.get(k);
+  if (v) return v;
+  const mine = sets.filter((s) => !a.sets || a.sets.includes(s.id));
+  const ids = new Set(mine.flatMap((s) => s.entries.filter((e) => e.kind === 'song' && pay.has(e.item)).map((e) => e.item)));
+  const ls = libs.map((l) => ({ ...l, songs: l.songs.filter((id) => ids.has(id)) })).filter((l) => l.songs.length);
+  v = { lib: sync.lib + '.' + sha(JSON.stringify([...ids].sort())).slice(0, 12), lh: sha(JSON.stringify([ls, types])).slice(0, 12), libs: ls,
+    sets: mine, sh: sha(JSON.stringify(mine)).slice(0, 12), has: (id) => ids.has(id), n: ids.size, all: false };
+  views.set(k, v);
+  return v;
 }
 
 // Библиотека поменялась (lib:save или файл заменили — восстановление из репозитория) — разобрать заново
@@ -456,13 +483,15 @@ function libSaved(data) {
   if (socks.size) { clearTimeout(pushT); pushT = setTimeout(pushLib, 1500); }
 }
 
-function changes(req, res, u, d) {
+function changes(req, res, u, d, person) {
   refresh();
+  const v = view(person);
+  const ord = v.all ? ordAll : ordAll.filter((e) => !e.del && v.has(e.id));
   const since = Math.max(0, Math.floor(Number(u.searchParams.get('since')) || 0));
   const limit = Math.min(1000, Math.max(50, Math.floor(Number(u.searchParams.get('limit')) || 400)));
-  const base = { fmt: FMT, lib: sync.lib, seq: sync.seq };
+  const base = { fmt: FMT, lib: v.lib, seq: sync.seq };
   // Другая «база» (файл синхронизации потерян) или номер из будущего — телефон начинает с нуля
-  if (since > 0 && (u.searchParams.get('lib') !== sync.lib || since > sync.seq)) return send(req, res, 200, { ...base, reset: true });
+  if (since > 0 && (u.searchParams.get('lib') !== v.lib || since > sync.seq)) return send(req, res, 200, { ...base, reset: true });
   let i = 0;
   while (i < ord.length && ord[i].n <= since) i++;
   const rest = ord.length - i;
@@ -470,7 +499,7 @@ function changes(req, res, u, d) {
   const more = rest > limit;
   const out = { ...base, since, next: more ? page[page.length - 1].n : sync.seq, more, total: rest, songs: [], gone: [] };
   for (const e of page) { if (e.del) out.gone.push(e.id); else if (pay.has(e.id)) out.songs.push(pay.get(e.id)); }
-  if (!more && u.searchParams.get('lh') !== lh) { out.libs = libs; out.types = types; out.lh = lh; }
+  if (!more && u.searchParams.get('lh') !== v.lh) { out.libs = v.libs; out.types = types; out.lh = v.lh; }
   if (!more) { d.synced = Date.now(); seenDirty = true; o.notify(); }
   send(req, res, 200, out);
 }
@@ -478,6 +507,7 @@ function changes(req, res, u, d) {
 /* ----- Запросы телефонов: /api/v1/… ----- */
 
 function me(d, p) {
+  const v = view(p);
   // Ключ подписи правок: телефон подписывает ими правку без связи, а донести до программы может любой телефон группы (putEdit)
   if (can(p, 'chords') && !p.ek) { p.ek = crypto.randomBytes(32).toString('hex'); saveTeam(); }
   return {
@@ -485,9 +515,10 @@ function me(d, p) {
     person: { id: p.id, name: p.name, role: p.role, roleName: roleName(p.role), ...(p.guest ? { guest: true } : {}) },
     ...(can(p, 'chords') ? { ek: p.ek } : {}),
     perms: Object.fromEntries(Object.keys(PERMS).map((k) => [k, can(p, k)])),
-    server: { app: 'church-presenter', name: 'multiplayerSHOW', ver: o.ver || '', id: srvId },
+    server: { app: 'church-presenter', name: 'multiplayerSHOW', ver: o.ver || '', id: srvId, pc: clean(typeof o.name === 'function' ? o.name() : '', 60) || require('os').hostname() },
     my: p.guest ? 0 : myOf(p.id).seq, // номер своих данных человека (пометки, заметки, мои версии) — телефон докачает, если отстал
-    lib: sync.lib, seq: sync.seq, lh, songs: pay.size, time: Date.now(),
+    lib: v.lib, seq: sync.seq, lh: v.lh, songs: v.n, time: Date.now(),
+    limited: !v.all, offer: auth.offer, // видит только сетлисты; можно предложить песни этому компьютеру
   };
 }
 function touch(d, ip) {
@@ -530,7 +561,7 @@ function handle(req, res, u) {
   if (p === '/my/put' && req.method === 'POST') { myPut(req, res, d, person); return; }
   if (p === '/songs/changes') {
     if (!can(person, 'songs')) return send(req, res, 403, { error: 'perm', text: 'Нет права смотреть песни' });
-    return changes(req, res, u, d);
+    return changes(req, res, u, d, person);
   }
   // Аккорды песни с телефона — только с правом «Может править аккорды»; пишет окно оператора (o.chords), отменяется Ctrl+Z
   if (p === '/songs/chords' && req.method === 'POST') { putChords(req, res, d, person); return; }
@@ -540,6 +571,7 @@ function handle(req, res, u) {
   if (p.startsWith('/sheets/') && req.method === 'GET') {
     if (!can(person, 'songs')) return send(req, res, 403, { error: 'perm', text: 'Нет права смотреть песни' });
     refresh();
+    if (!view(person).all && ![...pay.values()].some((s) => s.sheets && view(person).has(s.id) && s.sheets.some((x) => x.f === p.slice(8)))) return send(req, res, 404, { error: 'nf', text: 'Такого листа нот уже нет' });
     return getSheet(req, res, p.slice(8));
   }
   if (p === '/songs/sheets' && req.method === 'POST') { putSheets(req, res, d, person); return; }
@@ -547,6 +579,10 @@ function handle(req, res, u) {
   if (p === '/songs/edit' && req.method === 'POST') { putEdit(req, res, d, person); return; }
   // Новая песня или текст и аранжировки песни — с планшета (то же право, что аккорды)
   if (p === '/songs/put' && req.method === 'POST') { putSong(req, res, d, person); return; }
+  // Песни с другого компьютера, что лежат на телефоне, — пачкой
+  if (p === '/songs/import' && req.method === 'POST') { putImport(req, res, d, person); return; }
+  const of = /^\/songs\/offer(?:\/(sheet|done))?$/.exec(p);
+  if (of && req.method === 'POST') { putOffer(req, res, d, person, of[1] || ''); return; }
   // Пульт оператора (право «Полное управление»): картинки слайдов, миниатюры медиапула, кадры экрана
   if (p.startsWith('/op/')) {
     if (!can(person, 'op')) return send(req, res, 403, { error: 'perm', text: 'Пульт оператора разрешает оператор в окне «Группа» («Полное управление»)' });
@@ -606,7 +642,7 @@ async function putSong(req, res, d, person) {
   const nid = /^[\w-]{4,60}$/.test(String(b.nid || '')) ? String(b.nid) : '';
   if (!b.id && nid && made.has(nid) && pay.has(made.get(nid))) return send(req, res, 200, { ok: true, id: made.get(nid), same: true });
   const id = String(b.id || '');
-  const it = id ? pay.get(id) : null;
+  const it = id && view(person).has(id) ? pay.get(id) : null;
   if (id && !it) return send(req, res, 404, { error: 'nf', text: 'Такой песни в программе уже нет' });
   const chords = typeof b.chords === 'string' ? b.chords.split(String.fromCharCode(13)).join('').trimEnd() : undefined;
   if (chords !== undefined && chords.length > 30000) return send(req, res, 400, { error: 'body', text: 'Аккорды слишком длинные' });
@@ -641,6 +677,135 @@ async function putSong(req, res, d, person) {
     send(req, res, 200, { ok: true, ...(r || {}) });
   } catch (e) { send(req, res, 503, { error: 'off', text: (e && e.message) || 'Окно программы не ответило' }); }
 }
+/* ----- Обмен песнями (app/swap.js): песни другого компьютера с телефона — сюда -----
+   POST /songs/import { lib: id библиотеки ('' — в библиотеку с тем же названием, ln песни), songs: [песня в виде songPay + ln] }.
+   Номера песни и слайдов прежние: пометки людей подходят сразу, облако не заведёт вторую. Такая песня уже есть (номер или
+   текст, app/songkey.js) — не добавляем. Вся пачка — одно действие (Ctrl+Z). Ноты телефон шлёт следом (/songs/sheets). */
+const SONG_ID = /^[A-Za-z0-9][\w-]{3,59}$/;
+// Песня с телефона → то, что можно отдать окну программы; null — не песня
+function cleanSong(x) {
+  if (!x || typeof x !== 'object') return null;
+  const id = String(x.id || '');
+  const lines = (t) => (typeof t === 'string' ? t.split('\r').join('').replace(/\s+$/, '') : '');
+  const name = clean(x.name, 200);
+  const text = lines(x.text);
+  if (!SONG_ID.test(id) || !name || !text.trim() || text.length > 60000) return null;
+  const arrs = (Array.isArray(x.arrs) ? x.arrs : []).slice(0, 30).filter((a) => a && ARR_ID.test(String(a.id)) && Array.isArray(a.order))
+    .map((a) => ({ id: String(a.id), name: clean(a.name, 80) || 'Аранжировка', order: a.order.slice(0, 200).map((y) => clean(y, 80)).filter(Boolean) }));
+  const text2 = lines(x.text2).slice(0, 60000);
+  const chords = lines(x.chords).slice(0, 30000);
+  const lns = [...new Set((Array.isArray(x.lns) ? x.lns : []).slice(0, 20).map((n) => clean(n, 80)).filter(Boolean))]; // библиотеки, где песня лежала
+  return { id, name, text, ...(text2.trim() ? { text2 } : {}), ...(chords.trim() ? { chords } : {}), arrangements: arrs, arr: arrs.some((a) => a.id === String(x.arr || '')) ? String(x.arr) : '',
+    number: clean(x.number, 20), ccli: clean(x.ccli, 30), key: clean(x.key, 8), tempo: Number(x.tempo) || 0, time: clean(x.time, 8), ln: clean(x.ln, 80) || lns[0] || '', lns,
+    slides: (Array.isArray(x.slides) ? x.slides : []).slice(0, 400).filter((z) => z && SONG_ID.test(String(z.id)))
+      .map((z) => ({ id: String(z.id), part: clean(z.part, 80), occ: Number(z.occ) || 1, pi: Number(z.pi) || 0 })) };
+}
+async function putImport(req, res, d, person) {
+  if (!can(person, 'chords')) return send(req, res, 403, { error: 'perm', text: 'Добавлять и править песни разрешает оператор в окне «Группа»' });
+  let b;
+  try { b = await readBody(req, 16 * 1024 * 1024); } catch { return send(req, res, 400, { error: 'body', text: 'Слишком много данных за раз' }); }
+  if (!o.songs) return send(req, res, 503, { error: 'off', text: 'Программа не готова принять песню — её нужно закрыть полностью и запустить заново (обновление не применилось)' });
+  if (d.imBusy) return send(req, res, 429, { error: 'rate', text: 'Подождите секунду' });
+  d.imBusy = true;
+  try {
+    refresh();
+    const keys = new Set();
+    for (const p of pay.values()) { const k = SongKey.key(p); if (k) keys.add(k); }
+    const songs = [];
+    const same = [];
+    const bad = [];
+    for (const x of (Array.isArray(b.songs) ? b.songs : []).slice(0, 300)) {
+      if (!x || typeof x !== 'object') continue;
+      const s = cleanSong(x);
+      if (!s) { bad.push(String(x.id || '')); continue; }
+      const k = SongKey.key(s);
+      if (pay.has(s.id) || !k || keys.has(k)) { same.push(s.id); continue; }
+      keys.add(k);
+      songs.push(s);
+    }
+    const r = songs.length ? await o.songs({ songs, lib: typeof b.lib === 'string' ? b.lib : '', who: person.name }) : { ids: [] };
+    const added = Array.isArray(r && r.ids) ? r.ids.map(String) : [];
+    if (added.length) log('song', { name: person.name, song: added.length === 1 ? songs[0].name : 'песен: ' + added.length, add: true });
+    send(req, res, 200, { ok: true, added, same, bad });
+  } catch (e) { send(req, res, 503, { error: 'off', text: (e && e.message) || 'Окно программы не ответило' }); } finally { delete d.imBusy; }
+}
+
+/* ----- Предложить песни этому компьютеру (app/swap.js, хранит teamoffers.js) -----
+   POST /songs/offer { oid, pc, sid, songs } — порциями, /songs/offer/sheet { oid, id, f, name, data } — ноты, /songs/offer/done { oid } — всё.
+   Права не нужны: в библиотеку ничего не попадает, пока оператор не добавит сам (окно «Предложенные песни»). */
+async function putOffer(req, res, d, person, what) {
+  if (!auth.offer) return send(req, res, 403, { error: 'perm', text: 'Этот компьютер сейчас не принимает песни с телефонов — включает оператор: «Группа» → «Профили»' });
+  let b;
+  try { b = await readBody(req, what === 'sheet' ? 44 * 1024 * 1024 : 16 * 1024 * 1024); } catch { return send(req, res, 400, { error: 'body', text: 'Слишком много данных за раз' }); }
+  const oid = String(b.oid || '');
+  if (!/^[\w-]{8,40}$/.test(oid)) return send(req, res, 400, { error: 'body', text: 'Не получилось прочитать запрос' });
+  try {
+    if (what === 'sheet') {
+      const buf = typeof b.data === 'string' ? Buffer.from(b.data, 'base64') : null;
+      if (!buf || buf.length < 100 || buf.length > 30e6) return send(req, res, 400, { error: 'body', text: 'Пустой лист нот' });
+      return send(req, res, 200, { ok: offers.sheet(person.id, oid, { id: String(b.id || ''), f: clean(b.f, 80), name: clean(b.name, 120) || 'Ноты', buf }) });
+    }
+    if (what === 'done') {
+      const r = offers.done(person.id, oid);
+      if (!r) return send(req, res, 404, { error: 'nf', text: 'Песни не дошли — отправьте ещё раз' });
+      if (r.first) { log('offer', { name: person.name, dev: d.name, n: r.o.songs.length }); o.notify(); }
+      return send(req, res, 200, { ok: true, n: r.o.songs.length });
+    }
+    const songs = (Array.isArray(b.songs) ? b.songs : []).slice(0, 300).map(cleanSong).filter(Boolean);
+    offers.add(person, oid, { dev: d.name, pc: clean(b.pc, 60), sid: SONG_ID.test(String(b.sid || '')) ? String(b.sid) : '' }, songs);
+    send(req, res, 200, { ok: true, n: songs.length });
+  } catch (e) { send(req, res, 507, { error: 'full', text: (e && e.message) || 'Не записалось на диск' }); }
+}
+const offerOf = (id) => { const x = offers.get(id); if (!x) throw new Error('Этих песен уже нет — их добавили или убрали'); return x; };
+// Какие из предложенных песен здесь уже есть: id → { id, name } здешней
+function offerSame(x) {
+  refresh();
+  const keys = new Map();
+  for (const p of pay.values()) { const k = SongKey.key(p); if (k && !keys.has(k)) keys.set(k, p); }
+  const out = new Map();
+  for (const s of x.songs) { const p = pay.get(s.id) || keys.get(SongKey.key(s)); if (p) out.set(s.id, p); }
+  return out;
+}
+function offerInfo(id) {
+  const x = offerOf(id);
+  const same = offerSame(x);
+  const names = new Set([...pay.values()].map((p) => SongKey.name(p.name)));
+  const sh = new Map();
+  for (const y of x.sheets) sh.set(y.id, (sh.get(y.id) || 0) + 1);
+  return { id: x.id, at: x.at, who: x.who, dev: x.dev, pc: x.pc, sid: x.sid,
+    songs: x.songs.map((s) => ({ id: s.id, name: s.name, number: s.number, text: s.text, lns: s.lns, chords: !!s.chords, text2: !!s.text2, sheets: sh.get(s.id) || 0,
+      same: same.has(s.id) ? same.get(s.id).name : '', twin: !same.has(s.id) && names.has(SongKey.name(s.name)) })) };
+}
+// { id, ids, mode: 'mine' — в библиотеку lib (или новую newLib); 'theirs' — создать их библиотеки }
+async function offerTake(a) {
+  const x = offerOf(a.id);
+  if (!o.songs) throw new Error('Программа не готова принять песню — её нужно закрыть полностью и запустить заново (обновление не применилось)');
+  if (x.busy) throw new Error('Подождите секунду');
+  Object.defineProperty(x, 'busy', { value: true, configurable: true }); // не попадает в файл
+  try {
+    const want = new Set((Array.isArray(a.ids) ? a.ids : []).map(String));
+    const same = offerSame(x);
+    const songs = [];
+    const have = []; // уже есть здесь — второй раз не заводим, только кладём в библиотеку
+    const keys = new Map();
+    const got = x.songs.filter((s) => want.has(s.id));
+    for (const s of got) {
+      const p = same.get(s.id);
+      const k = SongKey.key(s);
+      const id = p ? p.id : keys.get(k);
+      if (id) { have.push({ id, lns: s.lns }); continue; }
+      if (k) keys.set(k, s.id);
+      songs.push({ ...s, sheets: x.sheets.filter((y) => y.id === s.id).map((y) => ({ name: y.name, buf: offers.sheetBuf(x, y) })).filter((y) => y.buf) });
+    }
+    if (!got.length) throw new Error('Выберите песни');
+    const r = await o.songs({ songs, have, mode: a.mode === 'theirs' ? 'theirs' : 'mine', lib: String(a.lib || ''), newLib: clean(a.newLib, 80), pc: x.pc || x.who, sid: x.sid, who: x.who });
+    const n = Array.isArray(r && r.ids) ? r.ids.length : 0;
+    const left = offers.took(x, got.map((s) => s.id));
+    log('offerTake', { name: x.who, n });
+    for (const c of socks) if (c.d.person === x.pid) wsSend(c, { t: 'offer', n });
+    return { n, have: have.length, left };
+  } finally { delete x.busy; }
+}
 function getSheet(req, res, f) {
   const file = SHEET_RE.test(f) ? sheetFiles.get(f) : null;
   if (!file) return send(req, res, 404, { error: 'nf', text: 'Такого листа нот уже нет' });
@@ -657,8 +822,9 @@ async function putSheets(req, res, d, person) {
   if (!can(person, 'chords')) return send(req, res, 403, { error: 'perm', text: 'Править ноты разрешает оператор в окне «Группа»' });
   let b;
   try { b = await readBody(req, 40 * 1024 * 1024); } catch { return send(req, res, 400, { error: 'body', text: 'Файл слишком большой (больше 30 МБ) или не прочитался' }); }
+  refresh();
   const id = String(b.id || '');
-  const it = pay.get(id);
+  const it = view(person).has(id) ? pay.get(id) : null;
   if (!it) return send(req, res, 404, { error: 'nf', text: 'Такой песни в программе уже нет' });
   if (!o.sheets) return send(req, res, 503, { error: 'off', text: 'Программа не готова принять ноты — её нужно закрыть полностью и запустить заново (обновление не применилось)' });
   const c = { id, who: person.name };
@@ -698,7 +864,7 @@ async function putChords(req, res, d, person) {
   let b;
   try { b = await readBody(req, 160 * 1024); } catch { return send(req, res, 400, { error: 'body', text: 'Не получилось прочитать запрос' }); }
   const id = String(b.id || '');
-  const it = pay.get(id);
+  const it = view(person).has(id) ? pay.get(id) : null;
   if (!it) return send(req, res, 404, { error: 'nf', text: 'Такой песни в программе уже нет' });
   if (typeof b.chords !== 'string' || b.chords.length > 30000) return send(req, res, 400, { error: 'body', text: 'Аккорды слишком длинные' });
   if (Date.now() - (d.chAt || 0) < 800) return send(req, res, 429, { error: 'rate', text: 'Подождите секунду' });
@@ -743,13 +909,13 @@ async function putEdit(req, res, d, person) {
   if (!editShape(e)) return send(req, res, 400, { error: 'body', text: 'Правка повреждена' });
   refresh();
   const drop = (why, text) => send(req, res, 200, { ok: false, drop: true, why, text });
-  if (e.lib !== sync.lib) return drop('other', 'Правка сделана для другой программы — сюда не подходит');
+  if (e.lib.split('.')[0] !== sync.lib) return drop('other', 'Правка сделана для другой программы — сюда не подходит');
   const signer = people.find((x) => x.id === e.by);
   if (!signer || !signer.ek) return drop('who', 'Того, кто правил, в программе уже нет');
   const want = crypto.createHmac('sha256', Buffer.from(signer.ek, 'hex')).update(editMsg(e)).digest();
   if (!crypto.timingSafeEqual(want, Buffer.from(e.sig, 'hex'))) { log('editBad', { name: person.name, dev: d.name }); return drop('sig', 'Правка повреждена или изменена после подписи — не принята'); }
   if (!can(signer, 'chords')) return drop('perm', `У «${signer.name}» больше нет права править аккорды и ноты — правка не принята`);
-  const it = pay.get(e.sid);
+  const it = view(signer).has(e.sid) ? pay.get(e.sid) : null;
   if (!it) return drop('nf', 'Такой песни в программе уже нет');
   const rank = e.at * 2 + (e.sh ? 1 : 0);
   const st = edits.songs[e.sid] || { r: 0, sig: '' };
@@ -865,17 +1031,17 @@ function state() {
     pending: [...pending.values()].filter((r) => !r.ok && !r.no).map((r) => ({ id: r.id, name: r.name, role: r.role, dev: r.dev, ip: r.ip, at: r.at, pw: !!r.npw })),
     people: people.map((p) => ({
       id: p.id, name: p.name, role: p.role, at: p.at,
-      ctl: !!p.ctl, chd: !!p.chd, op: !!p.op, pw: !!p.pw, guest: !!p.guest,
+      ctl: !!p.ctl, chd: !!p.chd, op: !!p.op, pw: !!p.pw, guest: !!p.guest, acc: p.acc || null,
       devices: devices.filter((d) => d.person === p.id).map((d) => ({ id: d.id, name: d.name, ip: d.ip, at: d.at, seen: d.seen, off: d.off, synced: d.synced, online: isOn(d, now) })),
     })),
     online: devices.filter((d) => isOn(d, now)).length,
     songs: pay.size,
-    auth: { ...auth }, locks: locks(),
+    auth: { ...auth }, locks: locks(), offers: offers.list(),
     msgs: msgs.slice(-40), metro: { ...metro },
   };
 }
 
-function act(a) {
+async function act(a) {
   a = a || {};
   const dev = () => { const d = devices.find((x) => x.id === a.id); if (!d) throw new Error('Такого устройства уже нет'); return d; };
   const per = () => { const p = people.find((x) => x.id === a.id); if (!p) throw new Error('Такого человека уже нет'); return p; };
@@ -905,8 +1071,14 @@ function act(a) {
       if (typeof a.ctl === 'boolean' && a.ctl !== p.ctl) { p.ctl = a.ctl; log(p.ctl ? 'ctlOn' : 'ctlOff', { name: p.name }); }
       if (typeof a.chd === 'boolean' && a.chd !== !!p.chd) { p.chd = a.chd; log(p.chd ? 'chdOn' : 'chdOff', { name: p.name }); }
       if (typeof a.op === 'boolean' && a.op !== !!p.op) { p.op = a.op; log(p.op ? 'opOn' : 'opOff', { name: p.name }); }
+      if (a.acc !== undefined) {
+        const x = accOk(a.acc);
+        if (x) p.acc = x; else delete p.acc;
+        log(x ? 'accSets' : 'accAll', { name: p.name });
+      }
       saveTeam();
-      for (const c of socks) if (c.d.person === p.id) { if (!p.op) c.opSub = false; wsSend(c, { t: 'me', me: me(c.d, p) }); } // роль и права — телефону сразу
+      refresh();
+      for (const c of socks) if (c.d.person === p.id) { if (!p.op) c.opSub = false; wsSend(c, { t: 'me', me: me(c.d, p) }); pushView(c); } // роль и права — телефону сразу
       opCount();
       break;
     }
@@ -930,6 +1102,12 @@ function act(a) {
       log('mode', { mode: a.mode });
       break;
     }
+    // Что видят новые люди и принимать ли песни с телефонов
+    case 'accNew': auth.acc = a.acc === 'sets' ? 'sets' : 'all'; saveTeam(); break;
+    case 'offerOn': auth.offer = !!a.on; saveTeam(); for (const c of socks) wsSend(c, { t: 'me', me: me(c.d, personOf(c.d)) }); break;
+    case 'offer': return offerInfo(a.id);
+    case 'offerTake': { const r = await offerTake(a); o.notify(); return r; }
+    case 'offerDrop': { const x = offerOf(a.id); offers.drop(x.id); log('offerDrop', { name: x.who, n: x.songs.length }); break; }
     case 'password': return setPw(per(), a.pw);
     case 'unlock': fails.clear(); log('unlock', {}); break;
     case 'msg': if (!postMsg('Оператор', 'op', a.text)) throw new Error('Пустое сообщение'); return null;
@@ -1002,7 +1180,7 @@ const socks = new Set(); // { ws, d, ip, last } — только вошедши�
 let live = { kind: 'none' };
 let liveSig = '';
 let slidesSig = '';
-let sent = { lib: '', seq: -1, lh: '', sh: '' }; // что разослали последним
+const sentOf = (p) => { const v = view(p); return { lib: v.lib, seq: sync.seq, lh: v.lh, sh: v.sh }; }; // что телефон уже знает (c.sent)
 let pushT = 0;
 
 function wsSend(c, m) {
@@ -1064,7 +1242,8 @@ function onMsg(c, m) {
     touch(c.d, c.ip);
     o.notify();
     refresh();
-    wsSend(c, { t: 'welcome', v: 1, me: me(c.d, a.p), live, sets, sh, msgs: recentMsgs(), metro, time: Date.now() });
+    wsSend(c, { t: 'welcome', v: 1, me: me(c.d, a.p), live, sets: view(a.p).sets, sh: view(a.p).sh, msgs: recentMsgs(), metro, time: Date.now() });
+    c.sent = sentOf(a.p);
     return;
   }
   const p = personOf(c.d);
@@ -1201,9 +1380,17 @@ const opReset = () => { opSt = {}; for (const k of Object.keys(opSig)) delete op
 function pushLib() {
   if (!socks.size) return;
   refresh();
-  if (sent.lib !== sync.lib || sent.seq !== sync.seq || sent.lh !== lh) broadcast({ t: 'lib', lib: sync.lib, seq: sync.seq, lh }, 'songs');
-  if (sent.sh !== sh) broadcast({ t: 'sets', sets, sh }, 'songs');
-  sent = { lib: sync.lib, seq: sync.seq, lh, sh };
+  for (const c of socks) pushView(c);
+}
+// Песни, библиотеки или сетлисты, которые видит этот телефон, поменялись — сказать ему
+function pushView(c) {
+  const p = personOf(c.d);
+  if (!can(p, 'songs')) return;
+  const was = c.sent || {};
+  const v = view(p);
+  c.sent = sentOf(p);
+  if (was.lib !== v.lib || was.seq !== sync.seq || was.lh !== v.lh) wsSend(c, { t: 'lib', lib: v.lib, seq: sync.seq, lh: v.lh });
+  if (was.sh !== v.sh) wsSend(c, { t: 'sets', sets: v.sets, sh: v.sh });
 }
 
 /* ----- Запуск ----- */
@@ -1211,6 +1398,7 @@ function pushLib() {
 function init(opt) {
   o = opt;
   load();
+  offers.init(o.dir);
   loadSync();
   loadEdits();
   // Библиотеку разбираем не при запуске программы (7 МБ — заметная пауза), а по первому запросу телефона

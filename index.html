@@ -1104,6 +1104,7 @@
     .src-row.off { opacity: .6; }
     .src-row > button { flex: none; margin-left: auto; padding: 3px 10px; font-size: 12px; }
     .src-row.need { opacity: 1; }
+    .src-row.wide { grid-column: 1 / -1; justify-self: start; } /* просьба о разрешении — текст целиком */
     /* Окно «Подключить AirPlay» (sources.js: airDlg…) */
     #airDlg, #airPwDlg { width: min(460px, 92vw); }
     #airPwDlg .dlg-body p { margin: 0 0 10px; line-height: 1.45; }
@@ -1206,6 +1207,28 @@
     .tm-msg-row { display: flex; gap: 8px; max-width: 620px; }
     .tm-msg-row input { flex: 1; min-width: 0; }
     #tmMsgs { margin-top: 10px; max-width: 620px; max-height: 260px; overflow: auto; font-size: 13px; }
+    .tm-acc { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+    /* Предложенные песни (teamoffer.js) */
+    #offDlg { width: min(860px, 94vw); }
+    #offDlg .dlg-body { flex: 1; min-height: 0; display: flex; flex-direction: column; max-height: none; overflow: hidden; }
+    #offDlg .hint { margin: 0 0 8px; }
+    #offQ { width: 220px; }
+    .off-all { padding: 4px 11px 8px; }
+    #offList { flex: 1; min-height: 120px; overflow-y: auto; }
+    #tmAccList { max-height: 50vh; overflow-y: auto; }
+    .off-it { background: var(--field); border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); margin-bottom: 6px; content-visibility: auto; contain-intrinsic-size: auto 50px; }
+    .off-it.on { background: color-mix(in srgb, var(--live) 22%, var(--field)); }
+    .off-line { display: flex; align-items: center; gap: 8px; padding-right: 10px; }
+    .off-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 10px; cursor: pointer; }
+    .off-row .who { flex: 1; min-width: 0; }
+    .off-row b { font-size: 13px; }
+    .off-line button { padding: 4px 10px; font-size: 12px; }
+    .off-tag::before { content: ' · '; }
+    .off-tag:first-child::before { content: ''; }
+    .off-st { color: var(--muted); font-size: 12px; }
+    .off-text { margin: 0; padding: 8px 14px 12px; border-top: 1px solid var(--line); font: inherit; font-size: 13px; white-space: pre-wrap; user-select: text; }
+    .off-to { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .off-to > :first-child { grid-column: 1 / -1; }
     .tm-h3 { margin: 22px 0 6px; font-size: 14px; }
     .tm-btns label { display: inline-flex; align-items: center; gap: 6px; }
     .tm-logf { max-width: 560px; margin: 0 0 8px; }
@@ -5146,6 +5169,47 @@
     </div>
   </dialog>
 
+  <!-- Песни, которые предложил телефон (teamoffer.js) -->
+  <dialog id="offDlg" class="wide">
+    <div class="dlg-head">
+      <h2 id="offTitle">Предложенные песни</h2>
+      <input type="text" id="offQ" placeholder="Найти песню" aria-label="Найти песню" autocomplete="off">
+      <button class="dlg-x" title="Закрыть">×</button>
+    </div>
+    <div class="dlg-body">
+      <p class="hint" id="offWho"></p>
+      <label class="check off-all"><input type="checkbox" id="offAll"> Выбрать все</label>
+      <div id="offList"></div>
+      <div class="off-to">
+        <label class="check"><input type="radio" name="offTo" id="offTheirs"> Создать их библиотеки: <span id="offLibs" data-noi18n></span></label>
+        <label class="check"><input type="radio" name="offTo" id="offMine"> Добавить в мою библиотеку</label>
+        <select id="offLib" aria-label="Моя библиотека"></select>
+        <input type="text" id="offNew" maxlength="80" placeholder="Название новой библиотеки" aria-label="Название новой библиотеки">
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <button id="offDrop">Убрать всё</button>
+      <span class="spacer"></span>
+      <button class="dlg-x">Решить позже</button>
+      <button id="offGo" class="primary"></button>
+    </div>
+  </dialog>
+  <dialog id="tmAccDlg">
+    <div class="dlg-head">
+      <h2 id="tmAccTitle">Сетлисты</h2>
+      <button class="dlg-x" title="Закрыть">×</button>
+    </div>
+    <div class="dlg-body">
+      <p class="hint">Человек увидит на телефоне только отмеченные сетлисты и песни из них.</p>
+      <div id="tmAccList"></div>
+    </div>
+    <div class="dlg-foot">
+      <span class="spacer"></span>
+      <button class="dlg-x">Отмена</button>
+      <button id="tmAccGo" class="primary">Сохранить</button>
+    </div>
+  </dialog>
+
   <!-- Группа: приложение для телефонов музыкантов (team.js, сервер — teamsrv.js). ТЗ-8-Группа.md -->
   <dialog id="teamDialog" class="wide">
     <div class="dlg-head">
@@ -5184,6 +5248,11 @@
         </section>
         <section class="tm-sec" data-tm="dev" hidden>
           <p class="hint" style="margin:0 0 12px">Телефоны входят сами, без «Пустить»: по имени и паролю — в свой профиль (нет такого — он заводится; пометки и заметки общие на всех устройствах человека), или «без профиля» — пометки только на телефоне. Здесь — кто есть, их устройства и права.</p>
+          <div class="tm-auth">
+            <div class="field"><span>Новые люди видят</span><select id="tmAccNew" aria-label="Что видят новые люди"><option value="all">всю базу песен</option><option value="sets">только сетлисты</option></select></div>
+            <div class="field"><label class="check"><input type="checkbox" id="tmOfferOn"> Принимать песни с телефонов (в библиотеку они попадут, только если вы их добавите)</label></div>
+          </div>
+          <div id="tmOffers" class="tm-pend"></div>
           <p class="tm-st" id="tmLocks"></p>
           <div id="tmPeople"></div>
         </section>
@@ -5811,6 +5880,7 @@
   <script src="qr.js"></script>
   <script src="remote.js"></script>
   <script src="team.js"></script>
+  <script src="teamoffer.js"></script>
   <script src="service.js"></script>
   <script src="opctl.js"></script>
   <script src="opcast.js"></script>

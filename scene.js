@@ -387,7 +387,8 @@ const Scene = (() => {
      (Chromium 130, FATAL) — монитор отключили, окно закрыли, плейлист с другого компьютера. Нет — отказ (надпись в buildLive);
      id сменился (монитор переподключили) — main.js отдаёт новый по номеру экрана или названию окна */
   function screenStream(src) {
-    return api.srcAlive(src.id, src.label).then((id) => {
+    return api.srcAlive(src.id, src.label).then(async (id) => {
+      if (!id && api.screenAccess && (await api.screenAccess().catch(() => 'ok')) !== 'ok') throw Object.assign(new Error('нет разрешения'), { denied: true });
       if (!id) throw Object.assign(new Error('экран не найден'), { gone: true });
       return navigator.mediaDevices.getUserMedia(LIVE.screen({ id }));
     });
@@ -545,7 +546,8 @@ const Scene = (() => {
           if (!st._ndiLive) msg(`NDI «${name}» — нет сигнала, ждём`);
         };
         if (st._close) { st.addEventListener('ndistate', ndiState); ndiState(); }
-      }, () => lost(p, src.type === 'cast' ? `«${name}» — ждём: на телефоне «Повтор экрана» → MP SHOW`
+      }, (err) => lost(p, err && err.denied ? 'Mac не разрешил запись экрана: Медиапул → «Источники» → «Разрешить…»'
+        : src.type === 'cast' ? `«${name}» — ждём: на телефоне «Повтор экрана» → MP SHOW`
         : src.type === 'screen' ? (String(src.id).startsWith('window:') ? `Окно «${name}» закрыто — откройте его или выберите заново в «Источниках»` : `«${name}» не найден — подключите монитор или выберите экран заново в «Источниках»`)
         : `«${name}» не найден — подключите устройство`));
     };

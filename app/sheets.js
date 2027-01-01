@@ -58,6 +58,8 @@ const Sheets = (() => {
       const have = new Set(await Store.allKeys('sheets'));
       // листы, на которые ссылается правка без связи (пришли в файле), — не стирать, пока она не ушла
       const keep = new Set(need);
+      // и листы песен других компьютеров (отложены — их можно добавить сюда, swap.js)
+      for (const h of await Store.shelves()) for (const s of h.songs) for (const x of s.sheets || []) keep.add(x.f);
       for (const r of got.values()) for (const [k, a] of (r.ed && r.ed.sh) || []) if (k === 'f') keep.add(a);
       for (const f of have) if (!keep.has(f)) await Store.delRec('sheets', f).catch(() => {});
       for (const f of need) if (!have.has(f)) { try { await fetchSheet(f); } catch { break; } } // нет связи — в другой раз
@@ -1111,5 +1113,5 @@ const Sheets = (() => {
     }
     if (b.children.length) body.append(b);
   }
-  return { init, wire, prefetch, synced, flush, keepRec, toTwin, cleanExt, extBar, shareRec, jpeg: toJpeg, b64, saveMyChords, saveMyEdit, canSign, dropPend, bar, open, auto, share, canShare, openFile, openText, fromShare, fromLink, pasteLink, extList, openExt, delExt, got: (id) => got.get(id) || null };
+  return { init, wire, prefetch, synced, flush, keepRec, toTwin, cleanExt, extBar, shareRec, jpeg: toJpeg, b64, saveMyChords, saveMyEdit, fromB64, canSign, dropPend, bar, open, auto, share, canShare, openFile, openText, fromShare, fromLink, pasteLink, extList, openExt, delExt, got: (id) => got.get(id) || null };
 })();

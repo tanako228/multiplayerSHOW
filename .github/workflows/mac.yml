@@ -52,11 +52,32 @@ jobs:
           KV=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/koffi/package.json')).version")
           npm install --no-save --force "@koromix/koffi-darwin-arm64@$KV" "@koromix/koffi-darwin-x64@$KV"
           ls node_modules/@koromix
+      # Свой сертификат из секретов (mac/make-cert.sh) — чтобы разрешения macOS не слетали после обновления. Нет — подпись ad-hoc
+      - name: Сертификат подписи
+        env:
+          P12: ${{ secrets.MAC_CERT_P12 }}
+          PW: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then echo "::warning::Нет секрета MAC_CERT_P12 — подпись ad-hoc, разрешения на Mac слетят после обновления"; exit 0; fi
+          K="$RUNNER_TEMP/sign.keychain-db"; KP=$(openssl rand -hex 16); F="$RUNNER_TEMP/c.p12"
+          printf %s "$P12" | openssl base64 -d -A > "$F"
+          security create-keychain -p "$KP" "$K"
+          security set-keychain-settings -lut 7200 "$K"
+          security unlock-keychain -p "$KP" "$K"
+          security import "$F" -k "$K" -f pkcs12 -P "$PW" -T /usr/bin/codesign
+          rm -f "$F"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KP" "$K" >/dev/null
+          security list-keychains -d user -s "$K" $(security list-keychains -d user | tr -d '"')
+          H=$(security find-certificate -c "multiplayerSHOW Code Signing" -Z "$K" | awk '/SHA-1/{print $NF}')
+          [ -n "$H" ] || { echo "Сертификат не найден"; exit 1; }
+          echo "MAC_SIGN_HASH=$H" >> "$GITHUB_ENV"
       - name: Сборка для Mac
         run: npx electron-builder --mac --publish never --config mac/builder.config.js
       - name: Проверка подписи
         run: |
-          for a in dist/mac*/*.app; do echo "$a"; codesign --verify --deep --strict --verbose=2 "$a"; find "$a" -name 'koffi.node'; done
+          for a in dist/mac*/*.app; do echo "$a"; codesign --verify --deep --strict --verbose=2 "$a"; codesign -d -r- "$a"
+            if [ -n "$MAC_SIGN_HASH" ]; then codesign -d -r- "$a" 2>&1 | grep -qi "certificate leaf = H\"$MAC_SIGN_HASH\""; fi
+            find "$a" -name 'koffi.node'; done
           ls -la dist
       - name: В выпуск
         env:

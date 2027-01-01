@@ -44,6 +44,7 @@ jobs:
   mac:
     needs: draft
     uses: ./.github/workflows/mac.yml
+    secrets: inherit
     with:
       tag: ${{ github.ref_name }}
       runner: macos-15 # macos-14 GitHub больше не даёт: «macos-14-arm64-us-default is not supported»
@@ -53,6 +54,7 @@ jobs:
     needs: [draft, mac]
     if: always() && needs.draft.result == 'success' && needs.mac.result != 'success'
     uses: ./.github/workflows/mac.yml
+    secrets: inherit
     with:
       tag: ${{ github.ref_name }}
       runner: macos-15-intel
