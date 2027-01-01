@@ -53,7 +53,7 @@ window.api.onVoiceText((m) => {
   }
   if (!m.text) return;
   vcHeard = m.text;
-  if (vsOn()) vsFeed(m.text, m.final); // поиск места по словам (ниже)
+  vsFeed(m.text, m.final); // поиск места по словам (ниже)
   // Места ищем и в частичном тексте (быстрее), повтор того же места за 40 с — просто поднимается наверх
   // vcHear (voiceparse.js): склейка с прошлой фразой и два контекста. Запасные догадки («или») кладём первыми —
   // они уходят под вероятное место
@@ -148,15 +148,22 @@ function vcPeek(s) { openChapter(s.bi, s.ci); if (!s.whole) { refSel = { v1: s.v
     .vc-ui .vc-bar { height: 6px; background: var(--field); border-radius: 3px; overflow: hidden; }
     .vc-ui .vc-bar > i { display: block; height: 100%; background: var(--live); }
     .vc-ui select { max-width: 100%; }
-    .vc-ui .vc-wd { padding: 3px 6px; display: inline-flex; align-items: center; }
-    .vc-ui .vc-wd.on { background: var(--live); border-color: var(--live); }
-    .vc-ui .vc-wdl { color: var(--muted); font-size: 12px; }
     .vc-ui .vc-sug .top { display: flex; align-items: center; gap: 6px; }
     .vc-ui .vc-by { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--field); color: var(--muted); white-space: nowrap; }
     .vc-ui .vc-lh { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
     .vc-ui .vc-lh span { flex: 1; }
     .vc-ui .vc-lh:empty { display: none; }
     .vc-ui .vc-sugs { overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+    /* Своя высота списка (vcGrip): полоски — как под «Предпросмотром» */
+    .vc-ui .vc-sugs.sized, .vc-ui .vc-sugs.sized:empty { display: flex; flex: none; }
+    .vc-ui .vc-sugs.sized > .vc-sug { flex: none; }
+    .vc-ui .vc-body.sized { max-height: none; }
+    .vc-ui .vc-grip { height: 10px; cursor: ns-resize; position: relative; touch-action: none; }
+    .vc-ui .vc-grip::after { content: ''; position: absolute; left: calc(50% - 20px); top: 3px; width: 40px; height: 3px; border-radius: 2px; background: var(--line); }
+    .vc-ui .vc-grip:hover::after, .vc-ui .vc-grip.drag::after { background: var(--live); left: 8px; width: calc(100% - 16px); }
+    #vcPanel .vc-grip.top { position: absolute; left: 12px; right: 12px; top: -5px; z-index: 1; }
+    #vcPanel .vc-grip.top::after { opacity: 0; }
+    #vcPanel .vc-grip.top:hover::after, #vcPanel .vc-grip.top.drag::after { opacity: 1; }
     .vc-ui .vc-dk { padding: 3px 6px; display: inline-flex; align-items: center; }
     #vcDockIn .vc-head { cursor: default; padding: 4px 6px 6px; }
     #vcDockIn .vc-head b { font-size: 11px; font-weight: 400; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); } /* как «Макросы», «Таймеры» */
@@ -238,6 +245,61 @@ function vcDrag(e, p) {
   window.addEventListener('pointerup', up);
 }
 
+/* Высота списка мест — тянуть полоску под панелью (у плавающего окна и верхний край): settings.vcListH, 0 — сама (vcFit).
+   Одна и та же для окна и для блока под предпросмотром. Двойной щелчок — снова сама */
+const VC_MIN_H = 60;
+function vcGrip(top) {
+  const g = svEl('div', 'vc-grip' + (top ? ' top' : ''));
+  g.title = 'Потяните вверх или вниз — сколько найденных мест видно. Двойной щелчок — обычный размер';
+  g.addEventListener('pointerdown', (e) => vcGripDrag(e, g, top));
+  g.addEventListener('dblclick', () => {
+    settings.vcListH = 0;
+    saveSettings();
+    const l = vcHost().querySelector('.vc-sugs');
+    if (l) vcFit(l);
+  });
+  return g;
+}
+function vcGripDrag(e, g, top) {
+  if (e.button !== 0) return;
+  const p = vcHost();
+  const list0 = p.querySelector('.vc-sugs');
+  if (!list0) return;
+  e.preventDefault();
+  const docked = vcDocked();
+  const y0 = e.clientY;
+  const h0 = list0.offsetHeight;
+  const r0 = p.getBoundingClientRect();
+  // Плавающее окно не выходит за край программы
+  const cap = docked ? window.innerHeight * 2 : h0 + (top ? r0.top - 8 : window.innerHeight - r0.bottom - 8);
+  vcDragging = true; // пока тянут, панель целиком не пересобирается — иначе полоска пропала бы из-под мыши
+  g.classList.add('drag');
+  const move = (ev) => {
+    const d = top ? y0 - ev.clientY : ev.clientY - y0;
+    if (!settings.vcListH && Math.abs(d) < 3) return; // просто щелчок — размер не трогаем
+    settings.vcListH = Math.round(Math.max(VC_MIN_H, Math.min(cap, h0 + d)));
+    const l = p.querySelector('.vc-sugs');
+    if (l) vcFit(l);
+    if (docked) g.scrollIntoView({ block: 'nearest' });
+    else if (!top) p.style.bottom = Math.round(window.innerHeight - r0.top - p.offsetHeight) + 'px'; // верх стоит на месте
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    g.classList.remove('drag');
+    vcDragging = false;
+    if (!docked && p.style.bottom) settings.vcPos = { r: parseInt(p.style.right, 10) || 0, b: parseInt(p.style.bottom, 10) || 0 };
+    saveSettings();
+    if (vcLate) vcPaint();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+let vcDragging = false;
+let vcLate = false; // просили пересобрать, пока тянули
+
 async function vcMicMenu(e) {
   let ins = [];
   try { ins = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput'); } catch { /* нет доступа */ }
@@ -281,6 +343,8 @@ function vcPaint(fromText) {
       return;
     }
   }
+  if (vcDragging) { vcLate = true; return; }
+  vcLate = false;
   const head = svEl('div', 'vc-head');
   if (!docked) head.addEventListener('pointerdown', (e) => vcDrag(e, p));
   head.append(svEl('span', 'vc-dot ' + (vcState === 'on' ? 'on' : vcState === 'loading' ? 'loading' : '')), svEl('b', '', 'Библия по голосу'));
@@ -293,11 +357,7 @@ function vcPaint(fromText) {
   const dk = svBtn('', () => vcDockSet(!docked), 'vc-dk');
   dk.prepend(Icons.el(docked ? 'up' : 'down'));
   dk.title = docked ? 'Сделать плавающим окном' : 'Перенести в нижнюю панель под предпросмотром (рядом с «Макросами», «Таймерами», «Слоями»)';
-  // Значок «по словам» (Шазам): ищет стих по тексту, который читают, — вместе с поиском названных мест
-  const wd = svBtn('', vsToggle, 'vc-wd' + (c.words ? ' on' : ''));
-  wd.prepend(Icons.el('vtext'));
-  wd.title = c.words ? 'Поиск места по словам включён: стих, который читают, найдётся по тексту — нажмите, чтобы выключить' : 'Поиск места по словам выключен: нажмите — программа будет находить стих по тексту, который читают (если прослушали, какое место назвали)';
-  head.append(wd, tg, dk, x);
+  head.append(tg, dk, x);
   const body = svEl('div', 'vc-body');
   const ms = (vcModels && vcModels.models) || [];
   const m = ms.find((y) => y.id === c.lang);
@@ -326,10 +386,9 @@ function vcPaint(fromText) {
     lvl.append(li);
     body.append(lvl, svEl('div', 'vc-heard', vcHeardText()));
     if (vcWarn) body.append(svEl('div', 'vc-warn', vcWarn));
-    if (c.words) body.append(svEl('div', 'vc-wdl', 'Поиск по словам включён: стих, который читают, появится ниже с пометкой «по словам».'));
   } else if (vcState === 'error') {
     body.append(svEl('p', 'vc-err', 'Не включилось: ' + vcErr), svEl('p', 'hint', 'Попробуйте «Микрофон ▾» → «Как в Windows» и включите снова кнопкой вверху. Подробности — в файле voice\\log.txt в папке данных программы.'));
-  } else body.append(svEl('p', 'hint', 'Сейчас выключено. Нажмите «Выкл» вверху — станет «Вкл», и программа начнёт слушать проповедника; когда он называет место Писания, стих появится здесь. На экран — только по кнопке «Показать».'));
+  } else body.append(svEl('p', 'hint', 'Сейчас выключено. Нажмите «Выкл» вверху — станет «Вкл», и программа начнёт слушать проповедника; когда он называет место Писания или читает стих, место появится здесь. На экран — только по кнопке «Показать».'));
   if (!bible) body.append(svEl('p', 'hint', 'Перевод Библии не загружен — места искать негде.'));
   // Найденные места: шапка «Найдено: N · Очистить всё» и список с прокруткой
   const lh = svEl('div', 'vc-lh');
@@ -340,14 +399,16 @@ function vcPaint(fromText) {
   const st = old ? old.scrollTop : 0;
   const lst = old ? old.querySelector('.vc-sugs') : null;
   const lsTop = lst ? lst.scrollTop : 0;
-  p.replaceChildren(head, body);
+  const parts = [head, body];
+  if (vcState === 'on' || vcSugs.length) { parts.push(vcGrip(false)); if (!docked) parts.push(vcGrip(true)); } // пусто и выключено — тянуть нечего
+  p.replaceChildren(...parts);
   if (fromText) body.scrollTop = st;
   list.scrollTop = lsTop;
   vcFit(list);
   const h = p.querySelector('.vc-heard');
   if (h) h.dataset.noi18n = '';
 }
-const vcHeardText = () => (vcHeard ? '«' + vcHeard + '»' : 'Слушаю… Назовите место: «Иоанна три шестнадцать».');
+const vcHeardText = () => (vcHeard ? '«' + vcHeard + '»' : '');
 // Карточки мест; перерисовываются, только когда список или подсветка «нового» поменялись
 function vcCards(list) {
   const key = vcSugs.map((s, i) => s.ref + '@' + s.at + (i === 0 && Date.now() - s.at < 8000 ? '!' : '')).join('|');
@@ -389,17 +450,22 @@ function vcCards(list) {
   if (list.dataset.first !== firstOld) list.dataset.top = '1';
   if (list.isConnected) vcFit(list); // при сборке панели — vcFit после вставки (vcPaint)
 }
-// Высота списка: первое место целиком, следующее — наполовину (видно, что дальше есть ещё); новое место — прокрутка вверх
+// Высота списка: своя (полоска, settings.vcListH); не задана — первое место целиком, следующее — наполовину (видно, что дальше есть ещё); новое место — прокрутка вверх
 function vcFit(list) {
+  const own = (vcState === 'on' || vcSugs.length) && settings.vcListH ? Math.max(VC_MIN_H, settings.vcListH) : 0;
+  list.classList.toggle('sized', !!own);
+  list.parentNode.classList.toggle('sized', !!own);
+  // Плавающее окно с большой высотой (или маленькое окно программы) — не выше программы
+  list.style.height = own ? (vcDocked() ? own + 'px' : `min(${own}px, calc(100vh - 240px))`) : '';
   const [a, b] = list.children;
-  list.style.maxHeight = a && b ? Math.round(a.offsetHeight + 8 + b.offsetHeight / 2) + 'px' : '';
+  list.style.maxHeight = own ? '' : a && b ? Math.round(a.offsetHeight + 8 + b.offsetHeight / 2) + 'px' : '';
   if (list.dataset.top) { list.scrollTop = 0; delete list.dataset.top; }
 }
 // Подсветка «нового» гаснет сама
 setInterval(() => { if (vcSugs[0] && Date.now() - vcSugs[0].at < 9000) vcPaint(true); }, 3000);
 
 /* ---------- Поиск места по словам («Шазам») ----------
-   Значок рядом с «Вкл/Выкл» в шапке панели (settings.voice.words). Включён — вместе с поиском названных мест
+   Всегда вместе с поиском названных мест (своей кнопки нет — владелец, 01.01.2027):
    программа всё время сравнивает последние 40 услышанных слов с текстом открытого перевода (основы слов,
    редкие слова весят больше, пары слов подряд как в стихе — ещё больше). Один стих явно впереди — карточка
    в общем списке с пометкой «по словам»; слова сбрасываются, поиск идёт дальше. Читают дальше той же главы —
@@ -411,7 +477,6 @@ let vsSkipN = 0;      // столько первых слов текущей ф�
 let vsIdx = null;     // указатель по переводу (vsIndex)
 let vsLast = '';      // слова, по которым уже искали
 const VS_WIN = 40;    // ищем по последним 40 словам
-const vsOn = () => !!vcCfg().words;
 
 // Слова: строчные, ё → е, без разметки и знаков
 const vsWords = (t) => String(t || '').toLowerCase().replace(/<[^>]*>/g, ' ').replace(/ё/g, 'е').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -496,21 +561,8 @@ function vsSure(res, nWords) {
 }
 
 
-// Значок в шапке: включить/выключить поиск по словам. Распознавание выключено — включаем и его
-function vsToggle() {
-  const c = vcCfg();
-  c.words = !c.words;
-  saveSettings();
-  vsReset(0);
-  if (c.words) {
-    flashStatus('Поиск места по словам включён');
-    vsPrep();
-    if (!vcOn()) { vcOpen(); if (vcTap()) vcStart(); }
-  } else flashStatus('Поиск места по словам выключен');
-  vcPaint();
-}
 // Указатель заранее, чтобы первая фраза не ждала ~0,6 с
-function vsPrep() { setTimeout(() => { if (vsOn() && bible && bible.books && (!vsIdx || vsIdx.b !== bible)) vsIdx = vsIndex(bible); }, 300); }
+function vsPrep() { setTimeout(() => { if (bible && bible.books && (!vsIdx || vsIdx.b !== bible)) vsIdx = vsIndex(bible); }, 300); }
 function vsReset(skip) { vsDone = ''; vsPart = ''; vsSkipN = skip; vsLast = ''; }
 
 // Новый текст от распознавания: частичный кусок растёт до окончательного, потом начинается новая фраза

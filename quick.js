@@ -312,11 +312,12 @@ function qRenderList() {
     if (r.cmd) { row.classList.toggle('q-keyed', !!r.cmd.key); row.addEventListener('click', () => qOpen(r)); rows.push(row); continue; }
     row.addEventListener('dblclick', () => qOpen(r));
     if (r.bl) { rows.push(row); continue; }
-    row.addEventListener('mouseenter', () => qTipArm(row, r));
+    row.addEventListener('mousemove', (e) => { if (e.movementX || e.movementY) qTipArm(row, r); }); // не mouseenter: он приходит и стоящей мыши, когда строки под ней сменились
     row.addEventListener('mouseleave', qTipHide);
     rows.push(row);
   }
   if (!qRes.length) rows.push(Object.assign(document.createElement('div'), { className: 'q-none', textContent: qKind === 'bible' && !$('qInput').value.trim() ? 'Напишите место (Ин 3:16), слова из стиха или вставьте список мест' : qKind === 'bible' && !bible ? 'Сначала добавьте перевод Библии' : qAll.length || qKind === 'bible' ? 'Ничего не найдено' : 'Пока нет ни песен, ни файлов' }));
+  qTipHide(); // строки новые — mouseleave от прежней не придёт, и всплывашка осталась бы висеть
   box.replaceChildren(...rows);
 }
 
@@ -460,19 +461,22 @@ function qMapPreview(box, r) {
 }
 
 /* Всплывашка «где лежит»: мышь простояла на строке полсекунды — все библиотеки и плейлисты пункта
-   (у точки карты — карта, у файла — папка). Пропадает, как только мышь ушла, щёлкнули или прокрутили список */
+   (у точки карты — карта, у файла — папка). Пропадает, как только мышь ушла, щёлкнули, прокрутили или список сменился */
 let qTipT = 0;
+let qTipRow = null; // строка, для которой всплывашка уже показана или ждёт
 function qTipArm(row, r) {
-  clearTimeout(qTipT);
+  if (qTipRow === row) return;
+  qTipHide();
+  qTipRow = row;
   qTipT = setTimeout(() => { if (row.isConnected && quickOpen()) qTipShow(row, r); }, 500);
 }
 function qTipHide() {
   clearTimeout(qTipT);
+  qTipRow = null;
   const t = $('qTip');
   if (t) t.remove();
 }
 function qTipShow(row, r) {
-  qTipHide();
   const tip = qEl('div', 'ui-pop q-tip');
   tip.id = 'qTip';
   tip.append(qEl('div', 'q-tip-h', 'Где лежит'));

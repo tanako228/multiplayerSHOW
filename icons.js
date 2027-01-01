@@ -196,9 +196,10 @@ const Icons = (() => {
   // Плитка Multi Play: градиент a → b, блик, белый знак glyph ({d} — тёмный цвет плитки). Её же берёт iconlib.js
   function tile(a, b, glyph) {
     const id = 'mpi' + ++seq;
+    // --ic — цвет плитки: в теме Lime плитки нет, этим цветом рисуется знак у макросов.
     // Две плитки: обычная (rx) и плавная (суперэллипс); какая видна — решает класс ui-sq у <html> (index.html).
     // Без этих стилей (другие окна, планшет) видна обычная: у плавной display="none"
-    return `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>`
+    return `<svg viewBox="0 0 24 24" aria-hidden="true" style="--ic:${a}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>`
       // тень под плиткой — нарисованная подложка (видна в index.html), а не filter: drop-shadow на каждом значке
       + '<rect class="mpi-sh" display="none" x=".2" y="1.5" width="23.6" height="23.6" rx="7" fill="#000" opacity=".28"/>'
       + `<g class="mpi-r"><rect width="24" height="24" rx="6" fill="url(#${id})"/><path d="M6 0h12a6 6 0 0 1 6 6v3.2C18 11 6 11 0 9.2V6a6 6 0 0 1 6-6z" fill="#fff" opacity=".16"/>`

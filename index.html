@@ -2820,6 +2820,8 @@
     .ui-th-pv[data-deco=coral] { background: radial-gradient(60% 60% at 15% 100%, color-mix(in srgb, var(--e) 35%, transparent), transparent 70%), linear-gradient(180deg, #3b4350, var(--a)); }
     .ui-th-pv[data-deco=coral] i:nth-child(1) { border-radius: 4px; background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--e) 50%, transparent); }
     .ui-th-pv[data-deco=coral] i:nth-child(3) { border-radius: 999px; corner-shape: round; background: var(--e); box-shadow: 0 0 10px var(--e); }
+    .ui-th-pv[data-deco=lime] i:nth-child(1) { background: linear-gradient(90deg, color-mix(in srgb, var(--e) 55%, transparent), transparent 60%), var(--b); }
+    .ui-th-pv[data-deco=lime] i:nth-child(3) { box-shadow: 0 0 8px color-mix(in srgb, var(--e) 60%, transparent); }
     .ui-th-pv[data-deco=flare] { background: radial-gradient(45% 60% at 20% 100%, color-mix(in srgb, var(--e) 45%, transparent), transparent 70%),
       radial-gradient(40% 55% at 90% 10%, rgba(138, 61, 255, .45), transparent 70%), var(--a); }
     .ui-th-pv[data-deco=flare] i:nth-child(1) { border-radius: 5px; background: rgba(255, 255, 255, .07); }
@@ -3355,6 +3357,88 @@
     html[data-ui-deco=flare] .ui-knob .kn-arc { background: conic-gradient(from -136deg, var(--live), var(--brown) calc(var(--pct, 0%) * .75), transparent 0); filter: none; }
     html[data-ui-deco=flare] .ui-knob .kn-cap { background: linear-gradient(180deg, #34363d, #1d1e23); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 4px 10px rgba(0, 0, 0, .55); }
     html[data-ui-deco=flare] ::-webkit-scrollbar-thumb { border-radius: 999px; corner-shape: round; background-color: rgba(255, 255, 255, .12); }
+  </style>
+  <style data-deco-css="lime" media="not all">
+    /* ----- Тема «Lime» (deco: 'lime', 01.01.2027, по картинке владельца): нейтральный графит, тонкие линии, одноцветные светлые значки,
+       лаймовый акцент. Выбранное — плашка с лаймовым отсветом слева и светящаяся полоска у края панели. Фон ровный: ни стекла, ни размытия,
+       ни анимаций; свечение — только у выбранного, показанного и главной кнопки ----- */
+    html[data-ui-deco=lime] { --gl-bar: var(--live); --lm-glow: color-mix(in srgb, var(--live) 55%, transparent); --lm-dim: color-mix(in srgb, var(--live) 12%, transparent);
+      --lm-pale: color-mix(in srgb, var(--live) 55%, #fff); --lm-edge: color-mix(in srgb, var(--text) 9%, transparent); --lm-hov: color-mix(in srgb, var(--text) 6%, transparent);
+      --lm-sel: linear-gradient(90deg, color-mix(in srgb, var(--live) 42%, transparent), color-mix(in srgb, var(--live) 12%, transparent) 34px, transparent 84px) border-box,
+        linear-gradient(180deg, color-mix(in srgb, var(--text) 13%, var(--panel)), color-mix(in srgb, var(--text) 6%, var(--panel)));
+      --lm-selsh: inset 1px 0 0 color-mix(in srgb, var(--live) 75%, transparent), inset 0 1px 0 var(--lm-edge); }
+    /* Панели и окна: плоские, тонкая линия */
+    html[data-ui-deco=lime] :is(dialog, .ctx-menu, .note-pop, .ly-pop, #srcPop, .st-pop, .ui-pop, #quick) { border: 1px solid var(--lm-edge); box-shadow: 0 24px 60px -16px rgba(0, 0, 0, .75); }
+    html[data-ui-deco=lime] dialog::backdrop { background: rgba(10, 10, 10, .6); backdrop-filter: none; }
+    html[data-ui-deco=lime] :is(.svc-head, .ly-title) { letter-spacing: .08em; font-weight: 600; }
+    /* Кнопки — мягкие плашки без рамки. Вес (0,1,1): выделение строк списков (0,2,0) сильнее */
+    :where(html[data-ui-deco=lime]) :is(button, select):not(.tab):where(:not(.primary)) { border-color: transparent; } /* фон не задаём: у строк списков и значков он свой — прозрачный */
+    :where(html[data-ui-deco=lime]) :is(button, select):not(.tab):where(:not(.primary):not(:disabled):hover) { background-color: color-mix(in srgb, var(--text) 9%, var(--field)); }
+    html[data-ui-deco=lime] button.primary:not(.on) { box-shadow: 0 4px 16px -6px var(--lm-glow); }
+    html[data-ui-deco=lime] button.primary:not(.on):not(:disabled):hover { background: color-mix(in srgb, var(--live) 85%, #fff); }
+    html[data-ui-deco=lime] :is(input[type=text], input[type=number], input[type=search], textarea) { border-color: transparent; background-color: var(--field); }
+    html[data-ui-deco=lime] :is(select, input[type=text], input[type=number], input[type=search], textarea):focus { outline: none; border-color: color-mix(in srgb, var(--live) 70%, transparent); box-shadow: none; }
+    html[data-ui-deco=lime] :is(button, select, input, .tile, .tab):focus-visible { outline: 1px solid var(--lm-pale); outline-offset: 2px; }
+    /* Выбранное: лаймовый отсвет слева, у края панели — светящаяся полоска */
+    html[data-ui-deco=lime] :is(.svc-row.cur, .svc-sub.open), html[data-ui-deco=lime] .set-nav.gl .gl-sel, html[data-ui-deco=lime] .set-nav:not(.gl) button[aria-current=true] {
+      background: var(--lm-sel) border-box; border-color: transparent; color: var(--text); font-weight: 400; box-shadow: var(--lm-selsh); }
+    html[data-ui-deco=lime] .set-nav button[aria-current=true] { color: var(--text); font-weight: 400; }
+    html[data-ui-deco=lime] .svc-row.cur { position: relative; }
+    html[data-ui-deco=lime] .svc-row.cur::after, html[data-ui-deco=lime] .set-nav.gl .gl-sel::after { content: ""; position: absolute; left: -7px; top: 15%; bottom: 15%; width: 4px; border-radius: 0 4px 4px 0;
+      background: var(--live); box-shadow: 0 0 12px var(--lm-glow); pointer-events: none; }
+    html[data-ui-deco=lime] .set-nav.gl .gl-sel::after { left: -12px; }
+    html[data-ui-deco=lime] .svc-sub.live { color: var(--lm-pale); }
+    html[data-ui-deco=lime] :is(.svc-row, .svc-sub):not(.cur):not(.open):not(.marked):not(.picked):hover { background: var(--lm-hov); }
+    html[data-ui-deco=lime] .set-nav.gl .gl-hov, html[data-ui-deco=lime] .ctx-menu.gl .gl-hov { background: var(--lm-hov); }
+    html[data-ui-deco=lime] .ctx-menu.gl > button:focus-visible { color: var(--text); }
+    /* Переключатели «один из нескольких»: выбранное — светлая плашка, редактор тем — лайм */
+    html[data-ui-deco=lime] :is(.view-toggle, .dock-pos, .tool-group).gl { border-color: transparent; }
+    html[data-ui-deco=lime] :is(.view-toggle, .dock-pos, .tool-group).gl .gl-sel { background: color-mix(in srgb, var(--text) 14%, var(--field)); box-shadow: none; }
+    html[data-ui-deco=lime] .tabs-side.gl .gl-sel::after { box-shadow: 0 -1px 12px var(--lm-glow); }
+    /* Значки (icons.js tile): без плитки, одним цветом текста; внутренние детали — цветом фона под ними. Значки макросов — своим цветом (--ic): его выбирает человек */
+    html[data-ui-deco=lime] .mp-icon :is(.mpi-r, .mpi-s, .mpi-sh) { display: none; }
+    html[data-ui-deco=lime] .mp-icon svg { --g: var(--icx, color-mix(in srgb, var(--text) 86%, transparent)); }
+    html[data-ui-deco=lime] .mcq .mp-icon svg { --g: color-mix(in srgb, var(--ic, var(--text)) 80%, var(--text)); }
+    html[data-ui-deco=lime] .mp-icon svg [fill^="#"] { fill: var(--icd, var(--panel)); }
+    html[data-ui-deco=lime] .mp-icon svg [stroke^="#"] { stroke: var(--icd, var(--panel)); }
+    html[data-ui-deco=lime] .mp-icon svg [fill="#fff"] { fill: var(--g); }
+    html[data-ui-deco=lime] .mp-icon svg [stroke="#fff"] { stroke: var(--g); }
+    html[data-ui-deco=lime] :is(button.primary:not(.on), .ly-rb.on, .ly-rb.ask) { --icx: var(--live-ink); --icd: var(--live); }
+    html[data-ui-deco=lime] #asBar > button[aria-pressed=true] { --icx: var(--live); border-color: transparent; background: color-mix(in srgb, var(--text) 10%, var(--panel)); }
+    html[data-ui-deco=lime] :is(.svc-row, .svc-sub, .svc-ihead, .q-row) svg:not(.mp-icon *) [fill^="#"] { fill: color-mix(in srgb, var(--text) 80%, transparent); }
+    html[data-ui-deco=lime] .ly-head { gap: 4px; white-space: nowrap; }
+    html[data-ui-deco=lime] .ly-head .ly-title { gap: 4px; padding-inline: 2px; letter-spacing: 0; font-size: 10.5px; min-width: 0; }
+    html[data-ui-deco=lime] .ly-head button:not(.ly-title) { padding-inline: 6px; }
+    html[data-ui-deco=lime] .q-row.sel { background: var(--lm-sel); box-shadow: inset 2px 0 0 var(--live); }
+    html[data-ui-deco=lime] .q-kind.on { color: var(--live-ink); }
+    html[data-ui-deco=lime] #quick button.primary { white-space: nowrap; }
+    /* Разделы настроек: значок в кружке, как на картинке */
+    html[data-ui-deco=lime] .set-nav .mp-icon { width: 28px; height: 28px; padding: 5px; margin-block: -5px; border-radius: 50%; corner-shape: round; background: color-mix(in srgb, var(--text) 7%, transparent); }
+    /* Лента: показанный слайд — лаймовая рамка со слабым свечением */
+    html[data-ui-deco=lime] .svc-item:not(.marked) .svc-ihead { border-color: transparent; background: var(--panel); }
+    html[data-ui-deco=lime] .svc-item.sel-item:not(.marked) .svc-ihead { background: var(--field); }
+    html[data-ui-deco=lime] .svc-item.live-item:not(.marked) .svc-ihead { box-shadow: inset 3px 0 0 var(--live); }
+    html[data-ui-deco=lime] .svc-item.live-item .svc-ihead .iname { color: var(--lm-pale); }
+    html[data-ui-deco=lime] .sl:hover:not(.live):not(.sel) { border-color: color-mix(in srgb, var(--text) 18%, transparent); }
+    html[data-ui-deco=lime] :is(.tile.live, .sl.live) { border-color: var(--live); box-shadow: 0 0 16px -4px var(--lm-glow); }
+    html[data-ui-deco=lime] .ly-rb.on { box-shadow: none; }
+    /* Ползунки: тонкая дорожка, светлая ручка */
+    html[data-ui-deco=lime] input[type=range]:not(.cpk *) { -webkit-appearance: none; appearance: none; height: 20px; background: transparent; }
+    html[data-ui-deco=lime] input[type=range]:not(.cpk *)::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; corner-shape: round;
+      background: linear-gradient(90deg, var(--live) var(--pct, 0%), color-mix(in srgb, var(--text) 14%, transparent) var(--pct, 0%)); }
+    html[data-ui-deco=lime] input[type=range]:not(.cpk *)::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%; corner-shape: round; background: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+    html[data-ui-deco=lime] input[type=range]:not(.cpk *):disabled { opacity: .35; }
+    html[data-ui-deco=lime] :is(#player, #vplayer, #xplayer).muted :is(#volume, #vVolume, #xVolume)::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--muted) var(--pct, 0%), var(--line) var(--pct, 0%)); }
+    html[data-ui-deco=lime] :is(#playPause, #vPlay, #xPlay) { background: var(--live); color: var(--live-ink); border-color: transparent; }
+    /* Галочки: скруглённый квадрат (переключатели .sw в настройках — общие, цветом подсветки) */
+    html[data-ui-deco=lime] input[type=checkbox]:not(.sw) { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 17px; height: 17px; margin: 0 2px; vertical-align: middle; cursor: pointer;
+      border-radius: 5px; border: 1.5px solid color-mix(in srgb, var(--muted) 70%, transparent); background: none; }
+    html[data-ui-deco=lime] input[type=checkbox]:not(.sw):hover { border-color: var(--text); }
+    html[data-ui-deco=lime] input[type=checkbox]:not(.sw):is(:checked, :indeterminate) { border-color: transparent; background: var(--live); }
+    html[data-ui-deco=lime] input[type=checkbox]:not(.sw):checked::before { content: ""; position: absolute; left: 4.5px; top: 1px; width: 4px; height: 8px; border: solid var(--live-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    html[data-ui-deco=lime] input[type=checkbox]:not(.sw):indeterminate::before { content: ""; position: absolute; left: 3px; right: 3px; top: 6px; height: 2px; background: var(--live-ink); }
+    html[data-ui-deco=lime] input[type=checkbox]:not(.sw):disabled { opacity: .4; cursor: default; }
+    html[data-ui-deco=lime] ::-webkit-scrollbar-thumb { border-radius: 999px; corner-shape: round; background-color: color-mix(in srgb, var(--text) 14%, transparent); }
   </style>
   <style>
     /* «Цвет подсветки» (Настройки → Оформление, tools.js renderUiAccents): светящиеся кружки, выбранный — с кольцом и подписью */

@@ -2473,6 +2473,9 @@ const UI_THEMES = [
   // панели без контура, под ними светящиеся пятна с параллаксом (HAZE.flare), шрифт Manrope
   { id: 'flare', name: 'Flare', deco: 'flare', fx: { uiGlass: 'glass', uiAlpha: 42, uiBlur: 10, uiGlow: 0, uiRadius: 14, uiFont: 'modern' },
     c: ['#141519', '#1f2025', '#2a2b31', '#34363d', '#eef0f4', '#8b909a', '#ff6a2b', '#e5367f', '#ff4d5e'] },
+  // «Lime» (deco: 'lime', index.html): по картинке владельца — нейтральный графит, светлые одноцветные значки, лаймовый отсвет слева у выбранного
+  { id: 'lime', name: 'Lime', deco: 'lime', fx: { uiGlass: '', uiAlpha: 16, uiGlow: 0, uiRadius: 10, uiFont: 'modern' },
+    c: ['#181818', '#1e1e1e', '#292929', '#2e2e2e', '#f0f0f0', '#9a9a9a', '#a6f516', '#6fa81a', '#ff6f61'] },
   { id: 'spectral', name: 'Spectral', deco: 'spectral', fx: { uiGlass: 'glass', uiAlpha: 45, uiBlur: 26, uiGlow: 0, uiRadius: 14 },
     c: ['#09090b', '#1b1b20', '#26262c', '#3a3a42', '#f4f1ec', '#9d9aa3', '#ff6a2b', '#a35bff', '#ff4d5e'] },
 ];
@@ -2573,7 +2576,7 @@ function applyUiFx(p) {
   html.classList.toggle('ui-caps', !!settings.uiCaps);
   const ctl = ['aura', 'amber', 'sunset', 'azure', 'spectral', 'coral', 'flare'].includes(html.dataset.uiDeco); // темы со своими ползунками, переключателями и крутилками
   html.classList.toggle('ui-ctl', ctl);
-  auraRun(ctl);
+  auraRun(ctl || html.dataset.uiDeco === 'lime'); // Lime: заливка ползунков нужна, крутилки — нет (без ui-ctl они скрыты)
   uiHaze(HAZE[html.dataset.uiDeco] ? html.dataset.uiDeco : ''); // фон с пятнами — у тем, для которых он описан в HAZE
 }
 
