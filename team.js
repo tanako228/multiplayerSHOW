@@ -518,7 +518,7 @@ function grSetsPaint() {
 function grSlideText(s) {
   if (s.k === 'text') return Slides.plain(s.text);
   if (s.k === 'bible') return (s.verses || []).map((v) => ((s.verses.length > 1 ? v.n + ' ' : '') + Slides.plain(v.t))).join(' ');
-  if (s.k === 'custom') return (s.elements || []).filter((x) => x.kind === 'text').map((x) => x.text).join('\n');
+  if (s.k === 'custom') return Slides.customText(s);
   return '';
 }
 function grLive() {

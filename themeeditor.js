@@ -1118,7 +1118,7 @@ function teTextEdit(o, pt) {
 function teTypingOut(e) {
   if (!teTyping) return;
   if (e.relatedTarget && teTyping.eds.some((x) => x.el === e.relatedTarget)) return;
-  setTimeout(() => { if (teTyping && !teTyping.eds.some((x) => x.el === document.activeElement)) teTextDone(); }, 0);
+  setTimeout(() => { if (teTyping && !RichText.busy() && !teTyping.eds.some((x) => x.el === document.activeElement)) teTextDone(); }, 0);
 }
 function teTextDone() {
   if (!teTyping) return;
@@ -1352,8 +1352,19 @@ async function teAddObj(kind, e) {
     showMenu({ clientX: r.left, clientY: r.bottom + 4 }, Object.entries(Themes.POLYS).map(([k, p]) => ({ label: p.name, fn: () => teAddObj('poly:' + k) })));
     return;
   }
+  if (kind === 'table' && e) {
+    const r = e.currentTarget.getBoundingClientRect();
+    showMenu({ clientX: r.left, clientY: r.bottom + 4 }, [{ head: 'Таблица: строк × столбцов' }, ...[[2, 2], [3, 2], [3, 3], [4, 3], [4, 4], [5, 4], [6, 3], [6, 5]].map(([a, b]) => ({ label: `${a} × ${b}`, fn: () => teTableAdd(a, b) }))]);
+    return;
+  }
   let patch = {};
-  if (kind.startsWith('poly:')) { const k = kind.slice(5); patch = { shape: k, pts: clone(Themes.POLYS[k].pts), name: Themes.POLYS[k].name, w: 20, h: 35.5 }; kind = 'poly'; }
+  if (kind.startsWith('poly:')) {
+    const k = kind.slice(5);
+    patch = { ...Themes.polyOf(k), name: Themes.POLYS[k].name, w: 20, h: 35.5, fill: { type: 'color', color: '#aa7452', op: 1 } };
+    // Скобки — только линия, заливать нечего
+    if (!patch.pts.length) Object.assign(patch, { w: 5, h: 40, fill: { type: 'none' }, stroke: { w: 0.5, color: '#ffffff', op: 1 } });
+    kind = 'poly';
+  }
   if (kind === 'image' || kind === 'video') {
     const [f] = await window.api.pickFile({ kinds: [kind], title: kind === 'image' ? 'Картинка в шаблон' : 'Видео в шаблон' });
     if (!f) return;
@@ -1364,6 +1375,54 @@ async function teAddObj(kind, e) {
   if (kind === 'ellipse') patch = { w: 20, h: 35.5, fill: { type: 'color', color: '#aa7452', op: 0.8 } };
   if (kind === 'line' || kind === 'arrow') patch = { w: 30, h: 4 };
   teInsert([Themes.obj(kind, patch)], true);
+}
+/* ----- Таблицы: группа текстовых блоков, у каждого tb = { r, c }. Сюда же попадают таблицы из PowerPoint (pptx.js) ----- */
+const TE_CELL = (head, band) => ({ bind: 'static', text: '', size: 3.6, max: 3.6, min: 1, fit: 'shrink', weight: head ? 700 : 400, align: 'left', valign: 'middle', pad: 1, tfill: { type: 'color', color: head ? '#ffffff' : '#1b2a33' },
+  tshadow: { on: false }, fill: { type: 'color', color: head ? '#1f5f7a' : band ? '#dbe7ec' : '#f1f6f8' }, stroke: { w: 0.1, color: '#ffffff', op: 1 } });
+function teTableAdd(rows, cols) {
+  const W = 80, h = Math.min(11, 70 / rows), group = Themes.newId();
+  const list = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    list.push(Themes.obj('text', { ...TE_CELL(!r, r % 2 === 0), name: `Ячейка ${r + 1}:${c + 1}`, text: r ? '' : `Столбец ${c + 1}`, group, tb: { r, c }, x: r1(10 + (c * W) / cols), y: r1(50 - (h * rows) / 2 + r * h), w: W / cols, h }));
+  }
+  teInsert(list, false);
+}
+// Таблица, которой принадлежит ячейка; null — не таблица. Ячейки с объединением (из PowerPoint) строками и столбцами не правятся
+function teTableOf(o) {
+  if (!o || !o.tb || !o.group) return null;
+  const cells = teObjs().filter((x) => x.group === o.group && x.tb);
+  const rows = Math.max(...cells.map((x) => x.tb.r)) + 1, cols = Math.max(...cells.map((x) => x.tb.c)) + 1;
+  return cells.length === rows * cols ? { cells, rows, cols } : null;
+}
+// what: 'r' | 'c'; add — вставить после этой строки (столбца), иначе удалить её. Размер таблицы остаётся прежним
+function teTableEdit(o, what, add) {
+  const t = teTableOf(o);
+  if (!t || (!add && t[what === 'r' ? 'rows' : 'cols'] < 2)) return;
+  const pos = what === 'r' ? 'y' : 'x', len = what === 'r' ? 'h' : 'w', at = o.tb[what];
+  teEdit(() => {
+    const from = Math.min(...t.cells.map((x) => x[pos])), full = Math.max(...t.cells.map((x) => x[pos] + x[len])) - from;
+    let cells = t.cells;
+    if (add) {
+      const fresh = cells.filter((x) => x.tb[what] === at).map((x) => Themes.obj('text', { ...clone(x), id: '', text: '', tb: { ...x.tb, [what]: at + 1 }, [pos]: x[pos] + x[len] }));
+      // Новая строка после заголовка — как обычная, а не как заголовок
+      if (what === 'r') for (const f of fresh) { const as = cells.find((x) => x.tb.c === f.tb.c && x.tb.r === (at ? at - 1 : Math.min(2, t.rows - 1))); if (as && (at || t.rows > 1) && !(at === 1)) Object.assign(f, { fill: clone(as.fill), tfill: clone(as.tfill), weight: as.weight }); }
+      cells.forEach((x) => { if (x.tb[what] > at) x.tb[what]++; });
+      const objs = teTpl().objs;
+      objs.splice(Math.max(...cells.map((x) => objs.indexOf(x))) + 1, 0, ...fresh);
+      cells = cells.concat(fresh);
+    } else {
+      const gone = new Set(cells.filter((x) => x.tb[what] === at).map((x) => x.id));
+      teTpl().objs = teTpl().objs.filter((x) => !gone.has(x.id));
+      cells = cells.filter((x) => !gone.has(x.id));
+      cells.forEach((x) => { if (x.tb[what] > at) x.tb[what]--; });
+    }
+    const n = Math.max(...cells.map((x) => x.tb[what])) + 1;
+    const size = Array.from({ length: n }, (_, i) => cells.find((x) => x.tb[what] === i)[len]);
+    const k = full / size.reduce((a, b) => a + b, 0);
+    cells.forEach((x) => { x[pos] = r1(from + size.slice(0, x.tb[what]).reduce((a, b) => a + b, 0) * k); x[len] = size[x.tb[what]] * k; x.name = `Ячейка ${x.tb.r + 1}:${x.tb.c + 1}`; });
+    teSel = cells.filter((x) => x.tb[what] === Math.min(n - 1, add ? at + 1 : at)).map((x) => x.id);
+  }, { insp: true });
+  teSelChanged();
 }
 // Новые объекты — по центру (center) или как есть; выделить их
 function teInsert(list, center) {
@@ -1549,7 +1608,15 @@ function teToggle(key) {
 // Отразить: у текста буквы тоже отразятся
 function teFlip(key) { const sel = teSelObjs(); if (sel.length) { teEdit(() => sel.forEach((o) => { o[key] = !o[key]; }), { insp: true }); teRenderOverlay(); } }
 
+// Ячейка таблицы под мышью (щелчок по строке списка объектов — нет)
+function teCellAt(e) {
+  const R = $('teOverlay').getBoundingClientRect();
+  const x = ((e.clientX - R.left) / R.width) * 100, y = ((e.clientY - R.top) / R.height) * 100;
+  return teSelObjs().find((o) => o.tb && x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) || null;
+}
+let teMenuCell = null; // ячейка под мышью: щелчок по группе выделяет всю таблицу
 function teObjMenu(e) {
+  teMenuCell = teCellAt(e);
   const sel = teSelObjs();
   showMenu(e, [
     { label: 'Копировать', key: 'Ctrl+C', fn: () => teCopy(false) },
@@ -1559,6 +1626,8 @@ function teObjMenu(e) {
     '-',
     ...Looks.objItems(),
     '-',
+    ...(teTableOf(sel[0]) ? [{ head: 'Таблица' }, { label: 'Строка ниже', fn: () => teTableEdit(teMenuCell || sel[0], 'r', true) }, { label: 'Столбец справа', fn: () => teTableEdit(teMenuCell || sel[0], 'c', true) },
+      { label: 'Удалить строку', fn: () => teTableEdit(teMenuCell || sel[0], 'r', false) }, { label: 'Удалить столбец', fn: () => teTableEdit(teMenuCell || sel[0], 'c', false) }, '-'] : []),
     { label: 'На передний план', key: 'Ctrl+Shift+]', fn: () => teZ('front') },
     { label: 'Вперёд', key: 'Ctrl+]', fn: () => teZ(1) },
     { label: 'Назад', key: 'Ctrl+[', fn: () => teZ(-1) },
@@ -2046,7 +2115,7 @@ function teInspObj(fs, o) {
     b = U.sec(fs, 'Фигура', true);
     if (o.kind === 'poly') {
       const s = U.sel(o, 'shape', 'star', Object.entries(Themes.POLYS).map(([k, p]) => [k, p.name]), true);
-      s.addEventListener('change', () => { if (Themes.POLYS[o.shape]) teEdit(() => { o.pts = clone(Themes.POLYS[o.shape].pts); }); });
+      s.addEventListener('change', () => { if (Themes.POLYS[o.shape]) teEdit(() => { Object.assign(o, Themes.polyOf(o.shape)); }); });
       U.row(b, 'Форма', s);
     }
     tePaintRows(b, o, 'fill', true);
@@ -2335,18 +2404,22 @@ function teInspText(fs, o) {
   }
 }
 
+const TE_MORE = [['pulse', 'вздохнуть'], ['blink', 'мигнуть'], ['shake', 'покачать'], ['grow', 'увеличить или уменьшить'], ['turn', 'повернуть'], ['fade', 'приглушить'], ['path', 'передвинуть']];
+// Шаги «Дальше» этого слайда: номера по порядку. Появление, исчезновение и действия — в одном счёте
+const teOrders = (tpl) => [...new Set(tpl.objs.flatMap((o) => { const a = o.anim || {}; return [a.in && a.in.type !== 'none' && a.in.type ? a.in : null, a.out && a.out.type !== 'none' && a.out.type ? a.out : null, ...(a.more || [])].filter((x) => x && x.trigger === 'cmd').map((x) => Number(x.order) || 1); }))].sort((a, b) => a - b);
+const teNextOrder = () => (teOrders(teTpl()).pop() || 0) + 1;
 function teInspAnim(fs, o) {
   const U = teUi;
   const a = o.anim;
   const b = U.sec(fs, 'Анимация', false, a.in.type !== 'none' || a.out.type !== 'none');
-  const types = [['none', 'нет'], ['fade', 'проявление'], ['move', 'выезд'], ['scale', 'масштаб'], ['blur', 'из размытия']];
+  const types = [['none', 'нет'], ['fade', 'проявление'], ['move', 'выезд'], ['fly', 'вылет из-за края'], ['wipe', 'шторка'], ['scale', 'масштаб'], ['turn', 'вращение'], ['blur', 'из размытия']];
   U.btns(b, [['Выбрать эффект…', (e) => TeTl.gallery({ anchor: e.currentTarget.getBoundingClientRect() }, o), 'Галерея: наведите на плитку — эффект играет на холсте', 'keyframe']]);
   U.row(b, 'Появление', U.sel(o, 'anim.in.type', 'none', types, true));
   if (a.in.type !== 'none') {
     if (o.kind === 'text') U.row(b, 'Как', U.sel(o, 'anim.in.by', 'all', [['all', 'целиком'], ['lines', 'по строкам'], ['words', 'по словам'], ['chars', 'по буквам']]));
     U.row(b, 'Длительность', U.num(o, 'anim.in.ms', 600, { step: 50, min: 0 }), teEl('span', 'te-hint', 'мс'));
     U.row(b, 'Задержка', U.num(o, 'anim.in.delay', 0, { step: 50, min: 0 }), teEl('span', 'te-hint', 'мс'));
-    if (a.in.type === 'move') U.row(b, 'Откуда', U.seg(o, 'anim.in.dir', 'up', [['up', '↑', 'Снизу вверх'], ['down', '↓', 'Сверху вниз'], ['left', '←', 'Справа налево'], ['right', '→', 'Слева направо']]));
+    if (['move', 'fly', 'wipe'].includes(a.in.type)) U.row(b, 'Откуда', U.seg(o, 'anim.in.dir', 'up', [['up', '↑', 'Снизу вверх'], ['down', '↓', 'Сверху вниз'], ['left', '←', 'Справа налево'], ['right', '→', 'Слева направо']]));
     U.row(b, 'Запуск', U.sel(o, 'anim.in.trigger', 'slide', [['slide', 'вместе со слайдом'], ['cmd', 'по «Дальше»']], true));
     if (a.in.trigger === 'cmd') U.row(b, 'Порядок', U.num(o, 'anim.in.order', 1, { step: 1, min: 1 }));
   }
@@ -2354,8 +2427,25 @@ function teInspAnim(fs, o) {
   if (a.out.type !== 'none') {
     U.row(b, 'Длительность', U.num(o, 'anim.out.ms', 400, { step: 50, min: 0 }), teEl('span', 'te-hint', 'мс'));
     U.row(b, 'Задержка', U.num(o, 'anim.out.delay', 0, { step: 50, min: 0 }), teEl('span', 'te-hint', 'мс'));
-    if (a.out.type === 'move') U.row(b, 'Куда', U.seg(o, 'anim.out.dir', 'down', [['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→']]));
+    if (['move', 'fly', 'wipe'].includes(a.out.type)) U.row(b, 'Куда', U.seg(o, 'anim.out.dir', 'down', [['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→']]));
+    U.row(b, 'Запуск', U.sel(o, 'anim.out.trigger', '', [['', 'когда слайд уходит'], ['cmd', 'по «Дальше»'], ['auto', 'само, после задержки']], true));
+    if (a.out.trigger === 'cmd') U.row(b, 'Порядок', U.num(o, 'anim.out.order', 1, { step: 1, min: 1 }));
   }
+  // Выделение и движение: сколько угодно, каждое — вместе со слайдом или по «Дальше»
+  (a.more || []).forEach((m, i) => {
+    const p = `anim.more.${i}.`;
+    U.row(b, 'Действие', U.sel(o, p + 'type', 'pulse', TE_MORE, true));
+    if (m.type === 'grow') U.row(b, 'Во сколько раз', U.num(o, p + 'k', 1.5, { step: 0.1, min: 0.1 }));
+    if (m.type === 'fade') U.row(b, 'Непрозрачность', U.num(o, p + 'k', 0.3, { step: 0.1, min: 0 }));
+    if (m.type === 'turn') U.row(b, 'Угол', U.num(o, p + 'deg', 360, { step: 15 }), teEl('span', 'te-hint', '°'));
+    if (m.type === 'path' && !(m.pts && m.pts.length > 1)) U.row(b, 'Сдвиг', U.num(o, p + 'dx', 20, { step: 1 }), teEl('span', 'te-hint', '% вправо'), U.num(o, p + 'dy', 0, { step: 1 }), teEl('span', 'te-hint', '% вниз'));
+    U.row(b, 'Длительность', U.num(o, p + 'ms', 800, { step: 50, min: 0 }), teEl('span', 'te-hint', 'мс'));
+    U.row(b, 'Задержка', U.num(o, p + 'delay', 0, { step: 50, min: 0 }), teEl('span', 'te-hint', 'мс'));
+    U.row(b, 'Запуск', U.sel(o, p + 'trigger', 'slide', [['slide', 'вместе со слайдом'], ['cmd', 'по «Дальше»']], true));
+    if (m.trigger === 'cmd') U.row(b, 'Порядок', U.num(o, p + 'order', 1, { step: 1, min: 1 }));
+    U.btns(b, [['Убрать действие', () => teEdit(() => { a.more.splice(i, 1); }, { insp: true }), 'Удалить это действие', 'trash']]);
+  });
+  U.btns(b, [['Добавить действие', () => teEdit(() => { a.more = [...(a.more || []), { type: 'pulse', ms: 800, delay: 0, trigger: 'cmd', order: teNextOrder() }]; }, { insp: true }), 'Выделить, повернуть, увеличить или передвинуть объект, пока слайд на экране', 'plus']]);
   U.hint(b, 'По «Дальше» — объект ждёт: пробел, → или пульт показывает следующий по порядку. То же самое мышью — на шкале времени под холстом. Исчезновение играет, когда слайд убирают или меняют шаблон.');
   U.btns(b, [['Проверить', () => TeTl.play(), 'Проиграть анимации на холсте', 'show']]);
 }

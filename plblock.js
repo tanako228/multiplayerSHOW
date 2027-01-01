@@ -254,7 +254,7 @@ function blockDrop(e, what, x, view) {
 
 // Файлы из медиапула, брошенные в блок (poolDrop в tools.js): фото, видео, музыка, PowerPoint — слайдами в блок
 async function blockFillFiles(item, paths) {
-  const res = await window.api.describeFiles(paths, { slideWidth: slideWidth(), groupDecks: true });
+  const res = await deckChoice(await window.api.describeFiles(paths, { slideWidth: slideWidth(), groupDecks: true, askPptx: true }));
   res.items.forEach((i) => { if (i.type === 'image' || i.type === 'video') i.fit = fitPool(i.path); });
   const its = res.items.map(fromFileItem);
   const ok = blockFill(item, its.map((it) => ({ name: it.name, slides: it.slides, from: its.length === 1 ? it : null })));
@@ -266,15 +266,16 @@ async function blockFillFiles(item, paths) {
 // песни (текст, ChordPro, OpenLP…), презентации multiplayerSHOW. Ложатся только в блок — в библиотеку не добавляются.
 // Темы из файлов блоку не нужны — о них сказать
 async function blockFillOutside(item, paths) {
-  return blockFillRes(item, await window.api.addRead(paths, { slideWidth: slideWidth(), groupDecks: true }));
+  return blockFillRes(item, await window.api.addRead(paths, { slideWidth: slideWidth(), groupDecks: true, askPptx: true }));
 }
 // «Добавить файлы в блок…» — то же окно, что «Добавить…», но всё ложится в блок
 async function blockPickFiles(item) {
-  return blockFillRes(item, await window.api.addPick({ slideWidth: slideWidth(), groupDecks: true }));
+  return blockFillRes(item, await window.api.addPick({ slideWidth: slideWidth(), groupDecks: true, askPptx: true }));
 }
 // res — main.js add:read / add:pick: { media: { items, errors }, files: [{ name, ext, bytes | error }] }
 async function blockFillRes(item, res) {
   if (!res) return false;
+  await deckChoice(res.media);
   const bad = [...((res.media && res.media.errors) || [])];
   const songFiles = [];
   const pres = [];

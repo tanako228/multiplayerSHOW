@@ -527,7 +527,7 @@ async function quickAdd() {
   if (r.mp) { const sl = mpSlideOf(qMpTarget(r)); added = [{ id: newId(), type: 'pres', kind: 'map', name: sl.name, slides: [sl] }]; lib.items[added[0].id] = added[0]; }
   else if (r.item) added = [r.item];
   else {
-    const res = await window.api.describeFiles([r.file.path], { slideWidth: slideWidth(), groupDecks: true });
+    const res = await deckChoice(await window.api.describeFiles([r.file.path], { slideWidth: slideWidth(), groupDecks: true, askPptx: true }));
     res.items.forEach((i) => { if (i.type === 'image' || i.type === 'video') i.fit = fitPool(i.path); });
     if (res.errors.length) showNotice('Не удалось добавить: ' + res.errors.join('; '), true);
     added = res.items.map(fromFileItem);

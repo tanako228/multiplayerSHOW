@@ -2409,8 +2409,8 @@ async function svcAddFiles() {
 async function svcAddPaths(paths, fromPool, before) {
   if (!findView()) return;
   // Из Проводника — как «Добавить…» (песни, презентации и темы тоже); в плейлист — нельзя, из медиапула — можно
-  if (!fromPool) { await addAnything(await window.api.addRead(paths, { slideWidth: slideWidth(), groupDecks: true }), true); return; }
-  const res = await window.api.describeFiles(paths, { slideWidth: slideWidth(), groupDecks: true });
+  if (!fromPool) { await addAnything(await window.api.addRead(paths, { slideWidth: slideWidth(), groupDecks: true, askPptx: true }), true); return; }
+  const res = await deckChoice(await window.api.describeFiles(paths, { slideWidth: slideWidth(), groupDecks: true, askPptx: true }));
   if (fromPool) res.items.forEach((i) => { if (i.type === 'image' || i.type === 'video') i.fit = fitPool(i.path); });
   else markPoolFit(res.items);
   addFileResult(res, fromPool, before);
@@ -3083,12 +3083,40 @@ function presFromData(d) {
    (плейлист, медиапул и т. п. не важны: открыта библиотека — туда), темы — в свои темы. */
 async function addAll() {
   if (!listsTab()) setTab('service');
-  await addAnything(await window.api.addPick({ slideWidth: slideWidth(), groupDecks: true }));
+  await addAnything(await window.api.addPick({ slideWidth: slideWidth(), groupDecks: true, askPptx: true }));
+}
+/* Презентации PowerPoint: как добавить — спросить (#pptxDialog). m — ответ describeFiles: { items, errors }, у пункта с ask
+   слайдов ещё нет. «Редактируемые» — pptx.js, «Картинки» — через PowerPoint. Отмена — не добавлять.
+   Ответ — тот же m, уже со слайдами; что не перенеслось — предупреждением после добавления */
+async function deckChoice(m) {
+  const ask = ((m && m.items) || []).filter((i) => i.ask);
+  if (!ask.length) return m;
+  const how = await askPptx(ask.map((i) => i.name));
+  const got = how ? await window.api.describeFiles(ask.map((i) => i.path), { slideWidth: slideWidth(), groupDecks: true, pptx: how }) : { items: [], errors: [] };
+  m.items = m.items.flatMap((i) => (i.ask ? got.items.filter((x) => x.path === i.path) : [i]));
+  m.errors = [...(m.errors || []), ...got.errors];
+  const notes = got.items.filter((i) => i.note).map((i) => (got.items.length > 1 ? `«${i.name}»: ` : '') + i.note);
+  if (notes.length) setTimeout(() => Notify.show({ kind: 'warn', text: notes.join('\n'), src: 'notice' }), 400); // после «Добавлено»
+  return m;
+}
+function askPptx(names) {
+  const dlg = $('pptxDialog');
+  $('pptxNames').textContent = names.slice(0, 3).map((n) => `«${n}»`).join(', ') + (names.length > 3 ? '…' : '');
+  const run = () => new Promise((resolve) => {
+    dlg.returnValue = '';
+    dlg.addEventListener('close', () => resolve(['edit', 'img'].includes(dlg.returnValue) ? dlg.returnValue : null), { once: true });
+    try { dlg.showModal(); } catch { resolve(null); return; }
+    dlg.querySelector('button[value=edit]').focus();
+  });
+  const p = askChain.then(run, run);
+  askChain = p.catch(() => {});
+  return p;
 }
 // res — main.js add:pick / add:read: { media: { items, errors }, files: [{ name, ext, bytes | db | error }] }
 // place(items) — куда положить (dropin.js); без него — в открытую библиотеку
 async function addAnything(res, fromDrop, place) {
   if (!res) return;
+  await deckChoice(res.media);
   const bad = [...(res.media.errors || [])];
   const songFiles = [];
   const presData = [];

@@ -31,6 +31,10 @@ const Slides = (() => {
   // Какая «общая» тема действует для слайда этого вида (Настройки темы по умолчанию)
   const themeKind = (s) => ({ text: 'song', bible: 'bible', custom: 'custom', image: 'media', video: 'media', live: 'media' })[s.k] || '';
 
+  // Свой текст вида слайда (slide.look): надписи его объектов
+  const lookText = (s) => ((s.look && s.look.objs) || []).filter((o) => o.kind === 'text' && !o.hidden && (!o.bind || o.bind === 'static') && o.text).map((o) => plain(o.text)).join('\n');
+  const customText = (s) => [(s.elements || []).filter((e) => e.kind === 'text').map((e) => plain(e.text)).join('\n'), lookText(s)].filter(Boolean).join('\n');
+
   // Слайд → то, что рисует сцена (scene.js)
   // opt.meta — данные для полей шаблона темы: { title, ccli, number }; slide.tpl — шаблон темы, выбранный для слайда вручную
   function content(slide, style, opt = {}) {
@@ -45,7 +49,8 @@ const Slides = (() => {
     switch (slide.k) {
       case 'text': return fmt({ type: 'text', text: slide.text || ' ', ...(slide.text2 ? { text2: slide.text2, view2: slide.view2 || '' } : {}), style, ...th });
       case 'bible': return fmt({ type: 'text', verses: slide.verses || [], ref: slide.ref || '', translation: slide.translation, trs: slide.trs || undefined, par: slide.par || undefined, style, ...th });
-      case 'custom': return { type: 'custom', elements: slide.elements || [], style, ...th };
+      // plain — текст своего вида слайда: сцене, телефонам и чтобы отличать такие слайды друг от друга
+      case 'custom': return { type: 'custom', elements: slide.elements || [], style, ...(slide.look ? { plain: lookText(slide) } : {}), ...th };
       case 'image': return { type: 'image', url: slide.url, fit: slide.fit || opt.fit, style };
       case 'video': return { type: 'video', url: slide.url, fit: slide.fit || opt.fit, sound: opt.sound, loop: opt.loop, ...(slide.cut || opt.cut ? { cut: slide.cut || opt.cut } : {}), style };
       // Звук источника слышен на выводе только у звуковых источников (у камеры — нет, чтобы не было эха)
@@ -81,14 +86,14 @@ const Slides = (() => {
   }
 
   // Текст без выделения <b> <i> <u> («Быстрая правка»)
-  const plain = (t) => String(t == null ? '' : t).replace(/<\/?[biu]>/gi, '');
+  const plain = (t) => String(t == null ? '' : t).replace(/<(?:\/?[biu]|\/[cs]|c=#[\da-f]{6}|s=\d+(?:\.\d+)?)>/gi, '');
 
   // Текстом — чтобы скопированное можно было вставить и в Word или блокнот
   function toText(slides) {
     return slides.map((s) => {
       if (s.k === 'text') return plain(s.text);
       if (s.k === 'bible') return (s.verses || []).map((v) => v.t).join(' ') + (s.ref ? `\n(${s.ref})` : '');
-      if (s.k === 'custom') return (s.elements || []).filter((e) => e.kind === 'text').map((e) => plain(e.text)).join('\n') || '[свой слайд]';
+      if (s.k === 'custom') return customText(s) || '[свой слайд]';
       return `[${SLIDE_NAMES[s.k] || 'слайд'}: ${s.name || ''}]`;
     }).join('\n\n');
   }
@@ -121,7 +126,12 @@ const Slides = (() => {
   // Файл (из диалога, медиапула или перетаскивания) → презентация
   function fromFile(f) {
     if (f.type === 'deck') {
-      return { id: newId(), type: 'pres', kind: 'deck', name: f.name, slides: f.slides.map((s, i) => ({ id: newId(), k: 'image', url: s.url, path: s.path, name: `${f.name} — ${i + 1}` })) };
+      return { id: newId(), type: 'pres', kind: 'deck', name: f.name, slides: f.slides.map((s, i) => ({
+        id: newId(),
+        // Из PPTX «Редактируемыми» (pptx.js) — свой вид слайда, остальное — картинки страниц
+        ...(s.look ? { k: 'custom', elements: [], look: Themes.tpl({ name: 'Свой вид слайда', use: 'any', ...s.look }) } : { k: 'image', url: s.url, path: s.path, name: `${f.name} — ${i + 1}` }),
+        ...(s.label ? { label: s.label } : {}), ...(s.trans ? { trans: s.trans } : {}),
+      })) };
     }
     const s = { id: newId(), k: f.type, url: f.url, path: f.path, name: f.name };
     if (f.fit) s.fit = f.fit;
@@ -154,5 +164,5 @@ const Slides = (() => {
     return out;
   }
 
-  return { plain, newId, SLIDE_NAMES, PRES_NAMES, themeKind, content, presKind, copy, toText, parseText, textOf, fromFile, migrate, fromBible };
+  return { plain, customText, newId, SLIDE_NAMES, PRES_NAMES, themeKind, content, presKind, copy, toText, parseText, textOf, fromFile, migrate, fromBible };
 })();

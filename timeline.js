@@ -23,7 +23,7 @@ const Timeline = (() => {
     const room = Math.max(200, host.clientWidth - nameW - 16 - GAP * secs.length);
     const k = Math.max(0.05, Math.min(0.4, room / total)); // px на мс
     let x = 0;
-    for (const s of secs) { s.x = x; x += s.len * k + GAP; }
+    for (const s of secs) { s.len = Math.max(s.len, 108 / k); s.x = x; x += s.len * k + GAP; } // короткая часть — не уже своей подписи
     const W = Math.max(x, room);
     const body = el('div', 'tl-body');
     const names = el('div', 'tl-names');
@@ -170,9 +170,11 @@ const FX_TILES = [
   ['none', 'Без эффекта', { type: 'none' }], ['fade', 'Проявление', { type: 'fade', by: 'all' }],
   ['up', 'Снизу', { type: 'move', by: 'all', dir: 'up' }], ['down', 'Сверху', { type: 'move', by: 'all', dir: 'down' }],
   ['left', 'Справа', { type: 'move', by: 'all', dir: 'left' }], ['right', 'Слева', { type: 'move', by: 'all', dir: 'right' }],
+  ['flyUp', 'Вылет снизу', { type: 'fly', by: 'all', dir: 'up' }], ['flyRight', 'Вылет слева', { type: 'fly', by: 'all', dir: 'right' }],
+  ['wipe', 'Шторка', { type: 'wipe', by: 'all', dir: 'right' }], ['turn', 'Вращение', { type: 'turn', by: 'all', dir: 'right' }],
   ['scale', 'Увеличение', { type: 'scale', by: 'all' }], ['blur', 'Из размытия', { type: 'blur', by: 'all' }],
   ['lines', 'По строкам', { type: 'move', by: 'lines', dir: 'up' }, 'text'], ['words', 'По словам', { type: 'fade', by: 'words' }, 'text'],
-  ['wordsUp', 'Слова снизу', { type: 'move', by: 'words', dir: 'up' }, 'text'], ['chars', 'По буквам', { type: 'fade', by: 'chars' }, 'text'],
+  ['linesWipe', 'Строки шторкой', { type: 'wipe', by: 'lines', dir: 'right' }, 'text'], ['wordsUp', 'Слова снизу', { type: 'move', by: 'words', dir: 'up' }, 'text'], ['chars', 'По буквам', { type: 'fade', by: 'chars' }, 'text'],
 ];
 let fxPop = null;
 function fxClose() { if (fxPop) { const p = fxPop; fxPop = null; p.remove(); if (p._leave) p._leave(); } }
@@ -188,7 +190,7 @@ function fxGallery(at, cb) {
     for (let i = 0; i < 3; i++) pic.append(document.createElement('i'));
     b.append(pic, Timeline.el('span', 'fx-nm', name));
     const cur = cb.cur || {};
-    b.setAttribute('aria-pressed', String((cur.type || 'none') === a.type && (a.type === 'none' || ((cur.by || 'all') === (a.by || 'all') && (a.type !== 'move' || (cur.dir || 'up') === a.dir)))));
+    b.setAttribute('aria-pressed', String((cur.type || 'none') === a.type && (a.type === 'none' || ((cur.by || 'all') === (a.by || 'all') && (!['move', 'fly', 'wipe'].includes(a.type) || (cur.dir || 'up') === a.dir)))));
     b.addEventListener('mouseenter', () => cb.preview && cb.preview(a));
     b.addEventListener('click', () => { pop._leave = null; fxClose(); cb.apply(a); });
     grid.append(b);
@@ -215,14 +217,16 @@ const TeTl = (() => {
   const open = () => settings.teTlOpen !== false;
   const inOf = (o) => (o.anim && o.anim.in) || {};
   const outOf = (o) => (o.anim && o.anim.out) || {};
+  const a0 = (o) => o.anim || {};
   // Сколько занимает появление по строкам, словам и буквам — вместе с «волной» (scene.js: playIn)
   const span = (a) => { const ms = Number(a.ms) || 0; return a.by && a.by !== 'all' ? Math.round(ms * 2.5 / 50) * 50 : ms; };
-  const orders = (tpl) => [...new Set(tpl.objs.filter((o) => inOf(o).type && inOf(o).type !== 'none' && inOf(o).trigger === 'cmd').map((o) => Number(inOf(o).order) || 1))].sort((a, b) => a - b);
+  const orders = (tpl) => teOrders(tpl);
+  const live = (z) => ['cmd', 'auto'].includes(z.trigger); // исчезает, пока слайд на экране
 
   function model() {
     const tpl = teTpl();
     const ords = orders(tpl);
-    const hasOut = tpl.objs.some((o) => outOf(o).type && outOf(o).type !== 'none');
+    const hasOut = tpl.objs.some((o) => outOf(o).type && outOf(o).type !== 'none' && !live(outOf(o)));
     const sections = [{ label: 'Вместе со слайдом', end: 0 }, ...ords.map((n, i) => ({ label: `«Дальше» ${i + 1}`, end: 0, title: 'Появится по кнопке «Дальше»: пробел, → или пульт' }))];
     if (hasOut) sections.push({ label: 'Слайд уходит', end: 0, out: true });
     const rows = tpl.objs.slice().reverse().map((o) => {
@@ -230,15 +234,20 @@ const TeTl = (() => {
       const bars = [];
       if (a.type && a.type !== 'none') {
         const s = a.trigger === 'cmd' ? 1 + ords.indexOf(Number(a.order) || 1) : 0;
-        const t = FX_TILES.find(([, , x]) => x.type === a.type && (x.by || 'all') === (a.by || 'all') && (a.type !== 'move' || x.dir === (a.dir || 'up')));
+        const t = FX_TILES.find(([, , x]) => x.type === a.type && (x.by || 'all') === (a.by || 'all') && (!['move', 'fly'].includes(a.type) || x.dir === (a.dir || 'up')));
         const dur = Number(a.ms) || 0;
         sections[s].end = Math.max(sections[s].end, (Number(a.delay) || 0) + span(a));
         bars.push({ id: 'in', sec: s, at: Number(a.delay) || 0, dur, label: t ? t[1] : 'Появление', title: 'Появление: тяните — когда, за правый край — сколько длится, правая кнопка — эффект' });
       }
+      (a0(o).more || []).forEach((m, i) => {
+        const s = m.trigger === 'cmd' ? 1 + ords.indexOf(Number(m.order) || 1) : 0;
+        sections[s].end = Math.max(sections[s].end, (Number(m.delay) || 0) + (Number(m.ms) || 0));
+        bars.push({ id: 'm' + i, sec: s, at: Number(m.delay) || 0, dur: Number(m.ms) || 0, label: (TE_MORE.find((x) => x[0] === m.type) || TE_MORE[0])[1], title: 'Действие: тяните — когда, за правый край — сколько длится, правой кнопкой — убрать' });
+      });
       if (z.type && z.type !== 'none') {
-        const s = sections.length - 1;
+        const s = z.trigger === 'cmd' ? 1 + ords.indexOf(Number(z.order) || 1) : z.trigger === 'auto' ? 0 : sections.length - 1;
         sections[s].end = Math.max(sections[s].end, (Number(z.delay) || 0) + (Number(z.ms) || 0));
-        bars.push({ id: 'out', out: true, stay: true, sec: s, at: Number(z.delay) || 0, dur: Number(z.ms) || 0, cls: 'out', label: 'Исчезает', title: 'Исчезновение, когда слайд уходит' });
+        bars.push({ id: 'out', out: !live(z), stay: !live(z), sec: s, at: Number(z.delay) || 0, dur: Number(z.ms) || 0, cls: 'out', label: 'Исчезает', title: live(z) ? 'Исчезновение, пока слайд на экране' : 'Исчезновение, когда слайд уходит' });
       }
       return { id: o.id, o, name: o.name, user: true, icon: TE_KIND_ICON[o.kind] || 'rect', sel: teSel.includes(o.id), bars };
     });
@@ -272,7 +281,10 @@ const TeTl = (() => {
     const a = inOf(o);
     const has = a.type && a.type !== 'none';
     const at = { clientX: e.clientX, clientY: e.clientY };
-    if (b && b.id === 'out') { showMenu(e, [{ label: 'Убрать исчезновение', icon: 'trash', fn: () => edit(() => { o.anim.out.type = 'none'; }) }]); return; }
+    if (b && /^m\d/.test(b.id)) { showMenu(e, [{ label: 'Убрать действие', icon: 'trash', fn: () => edit(() => { o.anim.more.splice(Number(b.id.slice(1)), 1); }) }]); return; }
+    if (b && b.id === 'out') { showMenu(e, [
+      { label: 'По «Дальше»', key: outOf(o).trigger === 'cmd' ? '✓' : '', fn: () => edit(() => { o.anim.out.trigger = 'cmd'; o.anim.out.order = teNextOrder(); }) },
+      { label: 'Когда слайд уходит', key: !live(outOf(o)) ? '✓' : '', fn: () => edit(() => { o.anim.out.trigger = ''; }) }, { label: 'Убрать исчезновение', icon: 'trash', fn: () => edit(() => { o.anim.out.type = 'none'; }) }]); return; }
     const when = (trigger, order) => () => edit(() => setIn(o, { type: has ? a.type : 'fade', trigger, order: order || 1 }));
     showMenu(e, [
       { label: has ? 'Эффект появления…' : 'Добавить появление…', icon: 'keyframe', fn: () => gallery(at, o) },
@@ -280,6 +292,8 @@ const TeTl = (() => {
       { label: 'Вместе со слайдом', key: has && a.trigger !== 'cmd' ? '✓' : '', fn: when('slide') },
       ...ords.map((n, i) => ({ label: `По «Дальше» — шаг ${i + 1}`, key: has && a.trigger === 'cmd' && (Number(a.order) || 1) === n ? '✓' : '', fn: when('cmd', n) })),
       { label: 'По «Дальше» — новый шаг в конце', fn: when('cmd', (ords[ords.length - 1] || 0) + 1) },
+      '-', { head: 'Действие по «Дальше»' },
+      ...TE_MORE.map(([t, n]) => ({ label: n[0].toUpperCase() + n.slice(1), fn: () => edit(() => { if (!o.anim) o.anim = { in: {}, out: {} }; o.anim.more = [...(o.anim.more || []), { type: t, ms: 800, delay: 0, trigger: 'cmd', order: teNextOrder() }]; }) })),
       '-',
       { label: 'Добавить исчезновение', disabled: outOf(o).type && outOf(o).type !== 'none', fn: () => edit(() => { if (!o.anim) o.anim = { in: {}, out: {} }; o.anim.out = { ms: 400, delay: 0, dir: 'down', ...o.anim.out, type: 'fade' }; }) },
       ...(has ? [{ label: 'Убрать появление', icon: 'trash', fn: () => edit(() => { o.anim.in.type = 'none'; }) }] : []),
@@ -305,7 +319,8 @@ const TeTl = (() => {
       },
       onChange: (b, now, row) => edit(() => {
         const o = row.o;
-        if (b.id === 'out') { o.anim.out.delay = now.at; o.anim.out.ms = now.dur; return; }
+        if (/^m\d/.test(b.id)) { Object.assign(o.anim.more[Number(b.id.slice(1))], { delay: now.at, ms: now.dur, trigger: now.sec ? 'cmd' : 'slide', order: now.sec ? m.ords[now.sec - 1] : 1 }); return; }
+        if (b.id === 'out') { Object.assign(o.anim.out, { delay: now.at, ms: now.dur }, live(o.anim.out) ? { trigger: now.sec ? 'cmd' : 'auto', order: now.sec ? m.ords[now.sec - 1] : 1 } : {}); return; }
         setIn(o, { delay: now.at, ms: now.dur, trigger: now.sec ? 'cmd' : 'slide', order: now.sec ? m.ords[now.sec - 1] : Number(o.anim.in.order) || 1 });
       }),
     });

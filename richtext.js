@@ -18,6 +18,8 @@ const RichText = (() => {
       if (t === 'SUP') return; // номер стиха и т. п. — не текст
       // Блок (Enter в некоторых случаях даёт <div>) — с новой строки
       if (BLOCK.test(t) && out && !out.endsWith('\n')) out += '\n';
+      if (n.dataset && n.dataset.c) { out += `<c=${n.dataset.c}>`; n.childNodes.forEach(walk); out += '</c>'; return; }
+      if (n.dataset && n.dataset.s) { out += `<s=${n.dataset.s}>`; n.childNodes.forEach(walk); out += '</s>'; return; }
       let tag = TAGS[t] || '';
       // execCommand иногда ставит стиль вместо тега
       const st = n.style || {};
@@ -39,7 +41,7 @@ const RichText = (() => {
     let prev;
     do {
       prev = s;
-      s = s.replace(/<([biu])><\/\1>/g, '').replace(/<\/([biu])><\1>/g, '');
+      s = s.replace(/<([biu])><\/\1>/g, '').replace(/<\/([biu])><\1>/g, '').replace(/<([cs])=[^<>]+><\/\1>/g, '');
     } while (s !== prev);
     return s.replace(/\n$/, '');
   }
@@ -49,6 +51,7 @@ const RichText = (() => {
     el.contentEditable = 'true';
     el.spellcheck = false;
     el.classList.add('rt-edit');
+    el._rtFire = () => onInput && onInput(fromDom(el));
     const fire = () => onInput && onInput(fromDom(el));
     const key = (e) => {
       e.stopPropagation(); // горячие клавиши программы молчат, пока печатают
@@ -137,6 +140,9 @@ const RichText = (() => {
         i += m[0].length;
         continue;
       }
+      // Цвет и размер слов — одним куском, как есть
+      const cs = !lineFix && /^<(?:\/[cs]|c=#[\da-f]{6}|s=\d+(?:\.\d+)?)>/i.exec(text.slice(i, i + 14));
+      if (cs) { chars.push({ c: cs[0], on: '', pick: i >= a && i < b, fix: true }); i += cs[0].length; continue; }
       const c = text[i];
       if (c === '\n') start = true;
       chars.push({ c, on: lineFix || c === '\n' ? '' : on, pick: i >= a && i < b, fix: lineFix || c === '\n' });
@@ -165,5 +171,86 @@ const RichText = (() => {
     return { from, to, ins, a: na, b: nb };
   }
 
-  return { toggleIn, fromDom, attach, focusEnd, state, cmd };
+  /* ----- Цвет и размер выделенных слов -----
+     paint('c', '#ff0000' | null), paint('s', множитель | null): null — как у всего текста. Метки — <span data-c> и <span data-s> */
+  const editor = () => { const s = getSelection(); const n = s.rangeCount && s.anchorNode; const e = n && (n.nodeType === 1 ? n : n.parentElement); const el = e && e.closest('.rt-edit'); return el && !s.isCollapsed && el.contains(s.focusNode) ? { el, r: s.getRangeAt(0) } : null; };
+  const drop = (n) => { n.replaceWith(...n.childNodes); };
+  function wrap(el, r, kind, val) {
+    const w = document.createElement('span');
+    w.append(r.extractContents());
+    r.insertNode(w);
+    w.querySelectorAll(`span[data-${kind}]`).forEach(drop);
+    // Внутри такого же выделения — выйти из него: оно делится на «до» и «после», остальные теги сохраняются
+    for (let up; (up = w.parentElement.closest(`span[data-${kind}]`)) && el.contains(up);) {
+      const cut = (start) => { const q = document.createRange(); start(q); q.setEndAfter(up); return q.extractContents(); };
+      const tail = cut((q) => q.setStartAfter(w));
+      const mid = cut((q) => q.setStartBefore(w));
+      const copy = mid.querySelector(`span[data-${kind}]`);
+      if (copy) drop(copy);
+      up.after(mid, tail);
+      if (!up.textContent) up.remove();
+    }
+    set(w, kind, val);
+    return w;
+  }
+  function set(w, kind, val) {
+    if (val == null) { delete w.dataset[kind]; return; }
+    w.dataset[kind] = val;
+    if (kind === 'c') { w.style.color = val; w.style.webkitTextFillColor = val; } else w.style.fontSize = val + 'em';
+  }
+  function choose(w) { const s = getSelection(); const r = document.createRange(); r.selectNodeContents(w); s.removeAllRanges(); s.addRange(r); }
+  function paint(kind, val) {
+    const x = editor();
+    if (!x) return null;
+    const w = wrap(x.el, x.r, kind, val);
+    choose(w);
+    x.el._rtFire();
+    bar();
+    return w;
+  }
+  const sizeNow = () => { const x = editor(); const n = x && x.r.startContainer; let e = n && (n.nodeType === 1 ? n.childNodes[x.r.startOffset] || n : n); e = e && (e.nodeType === 1 ? e.querySelector('span[data-s]') || e.closest('span[data-s]') : e.parentElement.closest('span[data-s]')); return e ? Number(e.dataset.s) || 1 : 1; };
+
+  // Панелька над выделенными словами: Ж К Ч, цвета, размер
+  const COLORS = ['#ffffff', '#000000', '#ffd54a', '#ff9f43', '#ff5a5f', '#ff6fb5', '#a78bfa', '#4da3ff', '#3ecfcf', '#5dd879'];
+  let pop = null;
+  let busy = false; // открыто окно «Цвета»: правка текста не закончена
+  function build() {
+    const mk = (cls, text, title, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = cls; b.textContent = text; b.title = title; b.setAttribute('aria-label', title);
+      b.addEventListener('click', () => fn(b));
+      return b;
+    };
+    pop = document.createElement('div');
+    pop.className = 'ui-pop rt-bar';
+    pop.addEventListener('mousedown', (e) => e.preventDefault()); // выделение в тексте не теряется
+    const style = (name) => () => { cmd(name); const x = editor(); if (x) x.el._rtFire(); };
+    const size = (k) => () => paint('s', Math.round(Math.max(0.3, Math.min(4, sizeNow() * k)) * 100) / 100);
+    pop.append(mk('qe-bold', 'Ж', 'Жирный (Ctrl+B)', style('bold')), mk('qe-italic', 'К', 'Курсив (Ctrl+I)', style('italic')), mk('qe-underline', 'Ч', 'Подчёркнутый (Ctrl+U)', style('underline')),
+      mk('', 'A−', 'Слова мельче', size(1 / 1.15)), mk('', 'A+', 'Слова крупнее', size(1.15)));
+    for (const c of COLORS) { const b = mk('rt-sw', '', 'Цвет слов', () => paint('c', c)); b.style.setProperty('--c', c); pop.append(b); }
+    pop.append(mk('', '…', 'Другой цвет', (b) => {
+      const w = paint('c', COLORS[2]);
+      if (!w || typeof ColorPicker === 'undefined') return;
+      const el = w.closest('.rt-edit');
+      busy = true;
+      ColorPicker.open({ hex: COLORS[2], at: b, onInput: (h) => { set(w, 'c', h); el._rtFire(); }, onClose: () => { busy = false; if (el.isConnected) { el.focus(); choose(w); } } });
+    }), mk('', '×', 'Цвет и размер — как у всего текста', () => { paint('c', null); paint('s', null); }));
+    document.body.append(pop);
+  }
+  function bar() {
+    const x = editor();
+    if (!x) { if (pop && !busy) pop.hidden = true; return; }
+    if (!pop) build();
+    const host = x.el.closest('dialog[open]') || document.body;
+    if (pop.parentNode !== host) host.append(pop);
+    pop.hidden = false;
+    const r = x.r.getBoundingClientRect();
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+    pop.style.top = (r.top - h - 10 > 8 ? r.top - h - 10 : Math.min(innerHeight - h - 8, r.bottom + 10)) + 'px';
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('selectionchange', () => { if (!busy) bar(); });
+
+  return { toggleIn, fromDom, attach, focusEnd, state, cmd, paint, busy: () => busy };
 })();

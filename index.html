@@ -955,6 +955,12 @@
     .qe-pop .dlg-head h2 { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .qe-sub { font-weight: 400; font-size: .8em; color: var(--muted); }
     .qe-fmt .qe-f { min-width: 32px; font-size: 14px; padding: 4px 8px; }
+    /* Выделили слова на слайде: жирный, цвет, размер (richtext.js) */
+    .rt-bar { position: fixed; z-index: 100000; display: flex; align-items: center; gap: 3px; padding: 6px; user-select: none; background: var(--panel); border: 1px solid var(--line); border-radius: calc(10px * var(--rk, 1)); box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
+    .rt-bar[hidden] { display: none; }
+    .rt-bar button { min-width: 30px; height: 30px; padding: 0 7px; font-size: 14px; }
+    .rt-bar .qe-bold { font-weight: 800; } .rt-bar .qe-italic { font-style: italic; } .rt-bar .qe-underline { text-decoration: underline; }
+    .rt-bar .rt-sw { min-width: 22px; width: 22px; height: 22px; padding: 0; border-radius: 50%; corner-shape: round; background: var(--c); border: 1px solid var(--line); }
     .qe-fmt .qe-bold { font-weight: 800; }
     .qe-fmt .qe-italic { font-style: italic; }
     .qe-fmt .qe-underline { text-decoration: underline; }
@@ -3745,7 +3751,7 @@
     .fx-pic i { width: 12px; height: 12px; border-radius: 3px; background: var(--live); }
     .fx-none .fx-pic i { background: var(--muted); opacity: .5; }
     .fx-tile:not(.fx-none):hover .fx-pic i { animation: fxT .8s ease both; }
-    .fx-up { --fy: 12px; } .fx-down { --fy: -12px; } .fx-left { --fx: 18px; } .fx-right { --fx: -18px; } .fx-scale { --fs: .3; } .fx-lines, .fx-wordsUp { --fy: 12px; }
+    .fx-up { --fy: 12px; } .fx-down { --fy: -12px; } .fx-left { --fx: 18px; } .fx-right { --fx: -18px; } .fx-scale { --fs: .3; } .fx-flyUp { --fy: 40px; } .fx-flyRight { --fx: -60px; } .fx-wipe, .fx-linesWipe { --fc: inset(0 100% 0 0); } .fx-turn { --fs: .4; --fr: -180deg; } .fx-lines, .fx-wordsUp { --fy: 12px; }
     :is(.fx-lines, .fx-words, .fx-wordsUp, .fx-chars) .fx-pic i:nth-child(2) { animation-delay: .15s !important; }
     :is(.fx-lines, .fx-words, .fx-wordsUp, .fx-chars) .fx-pic i:nth-child(3) { animation-delay: .3s !important; }
     /* Режимы «Подготовка» и «Эфир» (airmode.js) */
@@ -3828,7 +3834,7 @@
     .txs-pic b { font-size: 18px; line-height: 1.2; }
     .txs-nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
     .txs-add .txs-pic { background: none; border: 1px dashed var(--line); color: var(--muted); }
-    @keyframes fxT { from { opacity: 0; translate: var(--fx, 0) var(--fy, 0); scale: var(--fs, 1); } }
+    @keyframes fxT { from { opacity: 0; translate: var(--fx, 0) var(--fy, 0); scale: var(--fs, 1); rotate: var(--fr, 0deg); clip-path: var(--fc, inset(0)); } }
   </style>
 </head>
 <body>
@@ -4043,6 +4049,7 @@
               <button data-add="line" data-icon="line" class="icon-only" title="Линия (L)"></button>
               <button data-add="arrow" data-icon="arrow" class="icon-only" title="Стрелка"></button>
               <button data-add="poly" data-icon="star" class="icon-only" title="Фигура: звезда, треугольник, ромб…"></button>
+              <button data-add="table" data-icon="grid" class="icon-only" title="Таблица"></button>
               <button data-add="image" data-icon="image" class="icon-only" title="Картинка в шаблоне"></button>
               <button data-add="video" data-icon="video" class="icon-only" title="Видео в шаблоне"></button>
             </span>
@@ -5620,6 +5627,23 @@
     </form>
   </dialog>
 
+  <!-- PowerPoint: редактируемыми слайдами или картинками (playlist.js: askPptx) -->
+  <dialog id="pptxDialog" style="width:min(600px, 92vw)">
+    <form method="dialog">
+      <div class="dlg-head"><h2 data-icon="slides">Как добавить презентацию?</h2><button type="button" class="dlg-x" title="Не добавлять">×</button></div>
+      <div class="dlg-body">
+        <p style="margin:0 0 12px;overflow-wrap:anywhere"><b id="pptxNames"></b></p>
+        <p class="hint" style="margin:0 0 8px"><b>Редактируемые слайды</b> — текст, картинки, таблицы, фигуры и анимации можно менять прямо здесь. Слайды, которые перенести нельзя (например, с формулами), останутся картинками.</p>
+        <p class="hint" style="margin:0"><b>Картинки</b> — точно как в PowerPoint, но без анимаций и без правки. Нужен установленный PowerPoint.</p>
+      </div>
+      <div class="dlg-foot">
+        <span class="spacer"></span>
+        <button value="img">Картинки</button>
+        <button value="edit" class="primary">Редактируемые слайды</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="nameDialog">
     <form method="dialog">
       <div class="dlg-head"><h2 id="nameDlgTitle"></h2></div>
@@ -5926,6 +5950,7 @@
   <script src="compose.js"></script>
   <script src="bible.js"></script>
   <script src="slides.js"></script>
+  <script src="shapes.js"></script>
   <script src="themes.js"></script>
   <script src="renderer.js"></script>
   <script src="aside.js"></script>

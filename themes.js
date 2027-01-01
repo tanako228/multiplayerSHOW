@@ -14,13 +14,14 @@
               shadow: { on, color, op, blur, angle, dist }, radius, feather (растушёвка, % высоты), featherRound (у картинки/видео — по овалу),
               glow: { on, color, op, size, power 1…4 } — внешнее свечение,
               fx: { blur, invert, sat, bright } — эффекты того, что ПОД объектом (backdrop-filter),
-              anim: { in: { type: none|fade|move|scale|blur, by: all|lines|words|chars, ms, delay, dir, trigger: slide|cmd, order }, out: { type, ms, delay, dir } } }
+              anim: { in: { type: none|fade|move|fly|wipe|scale|turn|blur, by: all|lines|words|chars, ms, delay, dir, trigger: slide|cmd, order }, out: { type, ms, delay, dir, trigger: '' — когда слайд уходит | cmd | auto, order }, more: [выделение и движение — scene.js playMore] }
+              tb: { r, c } — ячейка таблицы (таблица — группа текстовых блоков)
      kind: text | rect | ellipse | line | arrow | poly | image | video
      text: { bind: content|content2|ref|title|ccli|translation|label|number|static, text, font, size, color, weight, italic, underline, strike, upper, case: ''|upper|lower|title,
              align: left|center|right|justify, valign, lh, ls, pad, fit: none|shrink|grow|both|box, min, max,
              tfill: { type: color|gradient|media|cut, a, b, angle, url, op }, tstroke, tshadow, scroll: { on, dir: left|up, speed, fade },
              plate: { on, mode: block|lines|fixed|wide, full — во всю ширину блока (block, lines), color, op, blur, pad, gap — зазор между полосами во всю ширину (lines + full), radius, w, h, dx, dy, stroke, shadow: { …, spread — «Размер» } } }
-     poly: { shape, pts: [[x, y] 0…1] }; image/video: { url, path, name, fit, crop: { l, t, r, b }, loop, mute, filt: { blur, sat, bright, contrast, hue, gray } }
+     poly: { shape, pts: [[x, y] 0…1], rings?, lines? — контуры и линии (shapes.js) }; image/video: { url, path, name, fit, crop: { l, t, r, b }, loop, mute, filt: { blur, sat, bright, contrast, hue, gray } }
    Рисует scene.js (style.tpls → Scene.build). Правится во вкладке «Темы» (themeeditor.js). */
 
 const Themes = (() => {
@@ -41,6 +42,11 @@ const Themes = (() => {
     chevron: { name: 'Шеврон', pts: [[0, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0, 1], [0.25, 0.5]] },
     banner: { name: 'Лента', pts: [[0, 0], [1, 0], [0.92, 0.5], [1, 1], [0, 1], [0.08, 0.5]] },
   };
+
+  // Фигуры с кривыми (shapes.js): контуры и линии лежат у объекта — rings, lines; pts — первый контур
+  if (typeof Shapes !== 'undefined') for (const [k, name] of Object.entries(Shapes.LIST)) { const s = Shapes.make(k, 100, 100); POLYS[k] = { name, pts: s.rings[0] || [], rings: s.rings, lines: s.lines }; }
+  // Форма фигуры → поля объекта
+  const polyOf = (k) => { const p = POLYS[k]; return { shape: k, pts: clone(p.pts), rings: p.rings ? clone(p.rings) : undefined, lines: p.lines ? clone(p.lines) : undefined }; };
 
   const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
   // Недостающие поля — из образца (на один-два уровня вглубь), лишние не трогаем
@@ -221,5 +227,5 @@ const Themes = (() => {
     return t;
   }
 
-  return { newId, ASPECTS, aspectOf, size, reshape, USES, BINDS, KINDS, POLYS, norm, obj, tpl, ensure, fromStyle, BUILTIN, all, find, style, templatesOf, copy, exportData, importData };
+  return { newId, ASPECTS, aspectOf, size, reshape, USES, BINDS, KINDS, POLYS, polyOf, norm, obj, tpl, ensure, fromStyle, BUILTIN, all, find, style, templatesOf, copy, exportData, importData };
 })();

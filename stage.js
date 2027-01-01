@@ -40,7 +40,7 @@ function stTextOf(c) {
     if (Array.isArray(c.verses) && c.verses.length) return c.verses.map((v) => (v.n ? v.n + ' ' : '') + v.t).join(' ') + (c.ref ? '\n' + c.ref : '');
     return Scene.richPlain(c.text).trim(); // без <b> <i> <u> «Быстрой правки»
   }
-  if (c.type === 'custom') return (c.elements || []).filter((e) => e.kind === 'text' && e.text).map((e) => e.text).join('\n');
+  if (c.type === 'custom') return [...(c.elements || []).filter((e) => e.kind === 'text' && e.text).map((e) => e.text), c.plain || ''].filter(Boolean).join('\n');
   return '';
 }
 

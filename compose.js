@@ -230,7 +230,7 @@ const Compose = (() => {
     }
     return ov;
   }
-  const slideId = (c) => (c ? [c.type, c.url || '', c.text || '', c.ref || '', c.verses ? c.verses.map((v) => v.n).join(',') : '', c.elements ? JSON.stringify(c.elements) : ''].join('|') : '');
+  const slideId = (c) => (c ? [c.type, c.url || '', c.text || '', c.ref || '', c.verses ? c.verses.map((v) => v.n).join(',') : '', c.elements ? JSON.stringify(c.elements) : '', c.plain || ''].join('|') : '');
   function inkFits(t) {
     if (!t.ink) return false;
     const id = inkLayer();

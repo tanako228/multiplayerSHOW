@@ -37,7 +37,7 @@ const DropIn = (() => {
     const to = [...(extra ? [extra] : []), l, ...pls].filter(Boolean).map((x) => `«${x.name}»`).join(', ');
     flashStatus((items.length === 1 ? `«${items[0].name}» → ` : `Добавлено: ${items.length} → `) + to, true);
   }
-  const read = (paths) => window.api.addRead(paths, { slideWidth: slideWidth(), groupDecks: true });
+  const read = (paths) => window.api.addRead(paths, { slideWidth: slideWidth(), groupDecks: true, askPptx: true });
 
   async function drop(paths, view) {
     if (!lib || !paths.length) return;
@@ -88,7 +88,7 @@ const DropIn = (() => {
       const res = await c.res;
       const moved = c.pool && c.media.length ? await window.api.poolCopy(c.media, c.pool) : null;
       if (moved) for (const i of res.media.items) if (moved.files[i.path]) Object.assign(i, moved.files[i.path]); // играет копия из медиапула
-      if (only && !pls.length) res.media.items = [];
+      if (only && !pls.length) res.media.items = res.media.items.filter((i) => i.type === 'deck'); // презентации — в библиотеку
       if (only && !pls.length) {
         const n = c.media.length - moved.errors.length;
         if (n > 0) flashStatus((n === 1 ? `«${dirName(c.media[0])}» → ` : `Добавлено: ${n} → `) + `«${extra.name}»`, true);

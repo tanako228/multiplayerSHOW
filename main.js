@@ -13,6 +13,7 @@ const tab = require('./tabsrv'); // приложение для планшета
 const deck = require('./decksrv'); // пульт кнопок для планшета: страница /deck/
 const ctl = require('./ctlsrv'); // внешние устройства: API /ctl/… для Stream Deck (Companion), пультов, своих программ
 const tpb = require('./tpbridge'); // Touch Portal: программа подключается к нему сама как плагин
+const unzip = require('./unzip'); // архивы: Библии, модели голоса, PPTX
 const voice = require('./voicesrv'); // Библия по голосу: модели Vosk и окно распознавания
 voice.early(); // свой протокол mpsvoice: — до app.ready
 const path = require('path');
@@ -743,6 +744,40 @@ async function mapsFrom(paths, small) {
   return { maps, errors };
 }
 
+/* PPTX → редактируемые слайды (pptx.js), PowerPoint не нужен. Картинки и видео из файла — в userData\slides\<отпечаток>.
+   Слайд, который целиком не переносится (таблица, диаграмма…), — картинкой через PowerPoint или Keynote, если они есть;
+   нет — переносится то, что получилось. Ответ: { slides — как у deck, note — что сказать человеку } */
+async function importPptx(file, width, ratio) {
+  const buf = await fs.promises.readFile(file);
+  const dir = path.join(app.getPath('userData'), 'slides', 'e' + crypto.createHash('sha1').update(buf).digest('hex').slice(0, 20));
+  const save = (name, data) => {
+    const to = path.join(dir, name.replace(/[^\w.-]+/g, '_'));
+    fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(to) || fs.statSync(to).size !== data.length) fs.writeFileSync(to, data);
+    return { path: to, url: pathToFileURL(to).href };
+  };
+  const { slides } = require('./pptx').parse(buf, { save, ratio });
+  if (!slides.length) throw new Error('в презентации нет слайдов');
+  const hard = slides.map((s, i) => (s.hard.length ? i : -1)).filter((i) => i >= 0);
+  let pics = null;
+  if (hard.length) {
+    try { pics = await convertPresentation(file, width); } catch { /* PowerPoint не установлен */ }
+    if (pics && pics.length !== slides.length) pics = null; // номера не сойдутся — картинка попала бы не туда
+  }
+  const base = path.basename(file, path.extname(file));
+  const why = [...new Set(hard.flatMap((i) => slides[i].hard))].join(', ');
+  const nums = hard.map((i) => i + 1).join(', ');
+  const lost = [...new Set(slides.flatMap((s) => s.lost))].join(', ');
+  const note = [
+    hard.length && (pics ? `Картинкой остались слайды: ${nums} (${why})` : `Перенеслись не полностью слайды: ${nums} (${why}). С установленным PowerPoint они добавились бы картинкой`),
+    lost && `Не перенеслось: ${lost}`,
+  ].filter(Boolean).join('. ');
+  return { note, slides: slides.map((s, i) => ({
+    ...(s.hard.length && pics ? toItem(pics[i], 'image', `${base} — ${i + 1}`) : { type: 'look', look: { bg: s.bg, objs: s.objs } }),
+    name: s.name, label: s.hidden ? 'Скрыт в PowerPoint' : '', trans: s.trans,
+  })) };
+}
+
 async function describeFiles(paths, opts) {
   const slideWidth = Math.min(7680, Math.max(800, Number(opts && opts.slideWidth) || 2560));
   const items = [];
@@ -751,7 +786,15 @@ async function describeFiles(paths, opts) {
     const kind = kindOf(p);
     if (!kind) continue;
     if (kind === 'presentation') {
+      const isX = !!(opts && opts.groupDecks) && /\.(pptx|ppsx)$/i.test(p);
+      // Картинками или редактируемыми слайдами — спросит окно (playlist.js: deckChoice) и вызовет снова с opts.pptx
+      if (isX && opts.askPptx) { items.push({ type: 'deck', ask: true, name: path.basename(p, path.extname(p)), path: p, slides: [] }); continue; }
       try {
+        if (isX && opts.pptx === 'edit') {
+          notify(`Импорт презентации «${path.basename(p)}»…`);
+          items.push({ type: 'deck', name: path.basename(p, path.extname(p)), path: p, ...(await importPptx(p, slideWidth, opts.ratio)) });
+          continue;
+        }
         notify(`Импорт презентации «${path.basename(p)}»… это может занять до минуты`);
         const slides = await convertPresentation(p, slideWidth);
         const base = path.basename(p, path.extname(p));
@@ -3307,34 +3350,6 @@ app.whenReady().then(() => {
     }
     return { name, text: decodeText(buf) };
   });
-
-  // Минимальное чтение ZIP: только сжатие deflate и «без сжатия»
-  function unzip(buf) {
-    let eocd = -1;
-    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
-    if (eocd < 0) throw new Error('архив повреждён');
-    const count = buf.readUInt16LE(eocd + 10);
-    let p = buf.readUInt32LE(eocd + 16);
-    const out = [];
-    for (let n = 0; n < count && buf.readUInt32LE(p) === 0x02014b50; n++) {
-      const method = buf.readUInt16LE(p + 10);
-      const size = buf.readUInt32LE(p + 20);
-      const nameLen = buf.readUInt16LE(p + 28);
-      const extra = buf.readUInt16LE(p + 30);
-      const comment = buf.readUInt16LE(p + 32);
-      const local = buf.readUInt32LE(p + 42);
-      const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
-      p += 46 + nameLen + extra + comment;
-      if (name.endsWith('/')) continue;
-      const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
-      const raw = buf.subarray(start, start + size);
-      try {
-        if (method === 0) out.push({ name, data: raw });
-        else if (method === 8) out.push({ name, data: zlib.inflateRawSync(raw) });
-      } catch { /* битый файл в архиве пропускаем */ }
-    }
-    return out;
-  }
 
   // Минимальное чтение SQLite (только таблицы): хватает для модулей MyBible и e-Sword
   function sqliteReader(buf) {

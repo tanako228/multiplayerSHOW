@@ -202,25 +202,33 @@ const Scene = (() => {
   }
   /* Выделение в тексте слайда («Быстрая правка», правка на холсте редактора): <b>жирный</b>, <i>курсив</i>, <u>подчёркнутый</u>.
      Других тегов нет — всё остальное выводится как есть (текст песни с «<» не ломается) */
-  const RICH_RE = /(<\/?[biu]>)/i;
+  // <b> <i> <u>, <c=#rrggbb> — цвет слов, <s=1.5> — размер относительно текста блока (richtext.js)
+  const RICH_RE = /(<(?:\/?[biu]|\/[cs]|c=#[\da-f]{6}|s=\d+(?:\.\d+)?)>)/i;
   function richInto(el, text) {
     text = text == null ? '' : String(text);
     if (!RICH_RE.test(text)) { el.textContent = text; return el; }
     el.textContent = '';
     const stack = [el];
-    for (const part of text.split(/(<\/?[biu]>)/i)) {
+    for (const part of text.split(RICH_RE)) {
       if (!part) continue;
-      const m = /^<(\/?)([biu])>$/i.exec(part);
+      const m = /^<(\/?)([biucs])(?:=([^>]+))?>$/i.exec(part);
       if (!m) { stack[stack.length - 1].append(document.createTextNode(part)); continue; }
       const tag = m[2].toLowerCase();
+      if (!m[1] && m[3]) {
+        const n = document.createElement('span');
+        n.dataset[tag === 'c' ? 'c' : 's'] = m[3];
+        n._tag = tag;
+        if (tag === 'c') { n.style.color = m[3]; n.style.webkitTextFillColor = m[3]; } else n.style.fontSize = m[3] + 'em';
+        stack[stack.length - 1].append(n); stack.push(n); continue;
+      }
       if (!m[1]) { const n = document.createElement(tag); stack[stack.length - 1].append(n); stack.push(n); continue; }
       // закрыли — снять до этого тега (лишний закрывающий — пропустить)
-      const at = stack.map((n) => n.tagName && n.tagName.toLowerCase()).lastIndexOf(tag);
+      const at = stack.map((n) => n._tag || (n.tagName && n.tagName.toLowerCase())).lastIndexOf(tag);
       if (at > 0) stack.length = at;
     }
     return el;
   }
-  const richPlain = (t) => String(t == null ? '' : t).replace(/<\/?[biu]>/gi, '');
+  const richPlain = (t) => String(t == null ? '' : t).replace(/<(?:\/?[biu]|\/[cs]|c=#[\da-f]{6}|s=\d+(?:\.\d+)?)>/gi, '');
 
   const JUSTIFY = { top: 'flex-start', middle: 'center', bottom: 'flex-end' };
   const ALIGN = { left: 'flex-start', center: 'center', right: 'flex-end' };
@@ -756,7 +764,7 @@ const Scene = (() => {
       el.style.textAlign = e.align || 'center';
       if (e.bgColor) el.style.background = e.bgColor;
       // С выделением — текст в одном span: иначе каждый <b> стал бы отдельной строкой колонки (.el — flex)
-      if (/<\/?[biu]>/i.test(e.text || '')) el.append(richInto(make('span', 'rt'), e.text));
+      if (RICH_RE.test(e.text || '')) el.append(richInto(make('span', 'rt'), e.text));
       else el.textContent = e.text || '';
     } else if (e.kind === 'image') {
       const img = make('img');
@@ -1149,7 +1157,7 @@ const Scene = (() => {
     if (isTm) value = tmText(tmId, o.tmFmt);
     else if (bib && bib.value != null) { value = bib.value; bib = undefined; }
     else if (!bib && o.bind === 'content') { if (c.type === 'custom') return null; }
-    else if (!bib) { value = bindValue(o, c); if (!String(value).trim()) return null; }
+    else if (!bib) { value = bindValue(o, c); if (!String(value).trim() && !o.tb) return null; } // пустая ячейка таблицы видна
     const el = objBox(o, 't2' + (dyn ? ' dyn' : ''));
     if (o.bind) el.dataset.bind = o.bind;
     if (bibVal) el.dataset.bval = '1';
@@ -1304,15 +1312,25 @@ const Scene = (() => {
       const pts = Array.isArray(o.pts) && o.pts.length > 2 ? o.pts : [[0, 0], [1, 0], [1, 1], [0, 1]];
       const body = make('div', 'shp');
       decorate(body, { ...o, stroke: null, shadow: null, radius: 0 });
-      body.style.clipPath = `polygon(${pts.map(([x, y]) => `${(x * 100).toFixed(2)}% ${(y * 100).toFixed(2)}%`).join(',')})`;
-      el.append(body);
+      // rings — несколько контуров (вырезы, части), lines — линии без заливки (shapes.js). Контуры соединяются швом нулевой ширины
+      const rings = Array.isArray(o.rings) ? o.rings : [pts];
+      const flat = rings.flatMap((r, i) => (i ? [...r, r[0], rings[0][0]] : rings.length > 1 ? [...r, r[0]] : r));
+      if (flat.length) {
+        // Хвост сноски выходит за рамку фигуры — закрашиваемая область растёт вместе с ним
+        const xs = flat.map((p) => p[0]), ys = flat.map((p) => p[1]);
+        const x0 = Math.min(0, ...xs), y0 = Math.min(0, ...ys), W = Math.max(1, ...xs) - x0, H = Math.max(1, ...ys) - y0;
+        if (x0 < 0 || y0 < 0 || W > 1 || H > 1) Object.assign(body.style, { inset: 'auto', left: x0 * 100 + '%', top: y0 * 100 + '%', width: W * 100 + '%', height: H * 100 + '%' });
+        body.style.clipPath = `polygon(evenodd, ${flat.map(([x, y]) => `${(((x - x0) / W) * 100).toFixed(2)}% ${(((y - y0) / H) * 100).toFixed(2)}%`).join(',')})`;
+        el.append(body);
+      }
       const s = o.stroke;
       if (s && num(s.w, 0) > 0) {
         const svg = document.createElementNS(SVGNS, 'svg');
         svg.setAttribute('viewBox', '0 0 100 100');
         svg.setAttribute('preserveAspectRatio', 'none');
-        const pg = document.createElementNS(SVGNS, 'polygon');
-        pg.setAttribute('points', pts.map(([x, y]) => `${x * 100},${y * 100}`).join(' '));
+        const pg = document.createElementNS(SVGNS, 'path');
+        const d = (r, z) => 'M' + r.map(([x, y]) => `${(x * 100).toFixed(2)} ${(y * 100).toFixed(2)}`).join('L') + z;
+        pg.setAttribute('d', rings.map((r) => d(r, 'Z')).concat((o.lines || []).map((l) => d(l, ''))).join(''));
         pg.setAttribute('fill', 'none');
         pg.setAttribute('vector-effect', 'non-scaling-stroke');
         pg.setAttribute('stroke-linejoin', 'round');
@@ -1399,7 +1417,9 @@ const Scene = (() => {
         el._in = a.in;
         if (el._tx && a.in.by && a.in.by !== 'all' && !el.dataset.cut) splitText(el._tx, a.in.by === 'chars');
       }
-      if (a.out && a.out.type && a.out.type !== 'none') el._out = a.out;
+      // Исчезновение: когда слайд уходит (_out) или шагом «Дальше» / само, пока слайд на экране (_gone)
+      if (a.out && a.out.type && a.out.type !== 'none') { if (['cmd', 'auto'].includes(a.out.trigger)) el._gone = a.out; else el._out = a.out; }
+      if (Array.isArray(a.more) && a.more.length) el._more = a.more;
       layer.append(el);
     }
     if (c.type === 'custom') for (const e of c.elements || []) layer.append(buildElement(e, st));
@@ -1565,10 +1585,17 @@ const Scene = (() => {
   /* ----- Анимации объектов (Build In / Build Out) ----- */
   const IN_FROM = { up: '0 6cqh', down: '0 -6cqh', left: '6cqw 0', right: '-6cqw 0' };
   const OUT_TO = { up: '0 -6cqh', down: '0 6cqh', left: '-6cqw 0', right: '6cqw 0' };
+  const FLY_IN = { up: '0 110cqh', down: '0 -110cqh', left: '110cqw 0', right: '-110cqw 0' };
+  const FLY_OUT = { up: '0 -110cqh', down: '0 110cqh', left: '-110cqw 0', right: '110cqw 0' };
+  const WIPE_IN = { up: 'inset(110% -10% -10% -10%)', down: 'inset(-10% -10% 110% -10%)', left: 'inset(-10% -10% -10% 110%)', right: 'inset(-10% 110% -10% -10%)' };
+  const WIPE_OUT = { up: WIPE_IN.down, down: WIPE_IN.up, left: WIPE_IN.right, right: WIPE_IN.left };
   function frames(a, out) {
     let f;
     if (a.type === 'move') f = [{ opacity: 0, translate: (out ? OUT_TO : IN_FROM)[a.dir] || '0 6cqh' }, { opacity: 1, translate: '0 0' }];
     else if (a.type === 'scale') f = [{ opacity: 0, scale: '0.6' }, { opacity: 1, scale: '1' }];
+    else if (a.type === 'fly') f = [{ translate: (out ? FLY_OUT : FLY_IN)[a.dir] || '0 110cqh' }, { translate: '0 0' }]; // из-за края экрана
+    else if (a.type === 'wipe') f = [{ clipPath: (out ? WIPE_OUT : WIPE_IN)[a.dir] || WIPE_IN.up }, { clipPath: 'inset(-10% -10% -10% -10%)' }]; // шторка: открывается в сторону dir
+    else if (a.type === 'turn') f = [{ opacity: 0, rotate: a.dir === 'left' ? '180deg' : '-180deg', scale: '0.4' }, { opacity: 1, rotate: '0deg', scale: '1' }];
     else if (a.type === 'blur') f = [{ opacity: 0, filter: 'blur(1.2cqh)' }, { opacity: 1, filter: 'blur(0)' }];
     else f = [{ opacity: 0 }, { opacity: 1 }];
     return out ? f.reverse() : f;
@@ -1596,22 +1623,47 @@ const Scene = (() => {
       if (el._out && (!onlyDyn || el.classList.contains('dyn'))) el.animate(frames(el._out, true), { duration: Math.max(0, num(el._out.ms, 400)), delay: Math.max(0, num(el._out.delay, 0)), easing: 'ease-in', fill: 'forwards' });
     });
   }
+  // Исчезнуть, пока слайд на экране
+  function playGone(el, a) {
+    el.animate(frames(a, true), { duration: Math.max(1, num(a.ms, 400)), delay: Math.max(0, num(a.delay, 0)), easing: 'ease-in', fill: 'forwards' }).finished.then(() => { el.style.visibility = 'hidden'; }, () => {});
+  }
+  /* Выделение и движение (anim.more): { type, ms, delay, trigger: slide|cmd, order, … }
+     pulse — «вздохнуть», blink — мигнуть, shake — покачать; grow (k), turn (deg), fade (k), path (pts — путь в долях экрана) — остаются как стали */
+  function playMore(el, a) {
+    const k = num(a.k, a.type === 'fade' ? 0.3 : 1.5);
+    const f = a.type === 'grow' ? { scale: ['1', String(k)] } : a.type === 'turn' ? { rotate: ['0deg', num(a.deg, 360) + 'deg'] } : a.type === 'fade' ? { opacity: ['1', String(k)] }
+      : a.type === 'path' ? { translate: [[0, 0], ...(Array.isArray(a.pts) && a.pts.length ? a.pts : [[num(a.dx, 20) / 100, num(a.dy, 0) / 100]])].map(([x, y]) => `${(x * 100).toFixed(2)}cqw ${(y * 100).toFixed(2)}cqh`) }
+      : a.type === 'blink' ? { opacity: [1, 0.1, 1, 0.1, 1] } : a.type === 'shake' ? { rotate: ['0deg', '-4deg', '4deg', '-4deg', '4deg', '0deg'] } : { scale: ['1', '1.12', '1'] };
+    el.animate(f, { duration: Math.max(1, num(a.ms, 800)), delay: Math.max(0, num(a.delay, 0)), easing: a.type === 'turn' ? 'linear' : 'ease-in-out', fill: ['grow', 'turn', 'fade', 'path'].includes(a.type) ? 'forwards' : 'none' });
+  }
   // Новый слой появился: анимации появления; «по команде» — ждут buildNext. same — тот же шаблон: фон и фигуры уже на экране
   function startBuilds(layer, same) {
     layer.querySelectorAll(':scope > .ob').forEach((el) => {
-      if (!el._in || (same && !el.classList.contains('dyn'))) return;
-      if (el._in.trigger === 'cmd') { el.dataset.wait = String(num(el._in.order, 1)); el.style.visibility = 'hidden'; return; }
-      playIn(el, el._in);
+      const acts = []; // что ждёт «Дальше»: { n — шаг, run }
+      const add = (a, run) => { if (a.trigger === 'cmd') acts.push({ n: num(a.order, 1), run }); else run(); };
+      if (el._in && !(same && !el.classList.contains('dyn'))) {
+        if (el._in.trigger === 'cmd') el.style.visibility = 'hidden';
+        add(el._in, () => playIn(el, el._in));
+      }
+      if (el._gone) add(el._gone, () => playGone(el, el._gone));
+      for (const m of el._more || []) add(m, () => playMore(el, m));
+      if (acts.length) { el._acts = acts; el.dataset.wait = '1'; }
     });
   }
   // Сколько шагов «по команде» ещё ждут (объекты с одним номером — один шаг)
-  const buildsLeft = (stage) => new Set([...stage.querySelectorAll('.layer:not(.leaving):not(.gone) > .ob[data-wait]')].map((e) => e.dataset.wait)).size;
+  const waiting = (stage) => [...stage.querySelectorAll('.layer:not(.leaving):not(.gone) > .ob[data-wait]')];
+  const buildsLeft = (stage) => new Set(waiting(stage).flatMap((e) => (e._acts || []).map((a) => a.n))).size;
   // Следующий шаг «по команде»: показать объекты с наименьшим номером порядка. false — ждущих нет
   function buildNext(stage) {
-    const waits = [...stage.querySelectorAll('.layer:not(.leaving):not(.gone) > .ob[data-wait]')];
+    const waits = waiting(stage);
     if (!waits.length) return false;
-    const min = Math.min(...waits.map((e) => Number(e.dataset.wait) || 0));
-    waits.filter((e) => (Number(e.dataset.wait) || 0) === min).forEach((e) => { delete e.dataset.wait; playIn(e, e._in); });
+    const min = Math.min(...waits.flatMap((e) => e._acts.map((a) => a.n)));
+    for (const e of waits) {
+      const now = e._acts.filter((a) => a.n === min);
+      e._acts = e._acts.filter((a) => a.n !== min);
+      if (!e._acts.length) delete e.dataset.wait;
+      now.forEach((a) => a.run());
+    }
     return true;
   }
 
