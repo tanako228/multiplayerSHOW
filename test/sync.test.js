@@ -399,10 +399,15 @@ test('удаление, пришедшее из облака, сначала о�
 function slowDevice(id, provider, extra = {}) {
   const docs = new Map();
   let saved = null;
-  const calls = { read: 0, write: 0, list: 0 };
+  const calls = { read: 0, write: 0, blobs: 0, busy: 0, peak: 0, list: 0 }; // blobs — только содержимое, без описей; peak — сколько записей шло разом
   const p = {
     async read(x) { calls.read++; return provider.read(x); },
-    async write(x, b) { calls.write++; if (extra.delay) await new Promise((r) => setTimeout(r, extra.delay)); return provider.write(x, b); },
+    async write(x, b) {
+      calls.write++;
+      if (x.startsWith('blobs/')) calls.blobs++;
+      calls.peak = Math.max(calls.peak, ++calls.busy);
+      try { if (extra.delay) await new Promise((r) => setTimeout(r, extra.delay)); return await provider.write(x, b); } finally { calls.busy--; }
+    },
     async list(x) { calls.list++; return provider.list(x); },
     async remove(x) { return provider.remove(x); },
   };
@@ -436,10 +441,9 @@ test('отправка идёт параллельно и одним списк�
   const mem = memoryProvider();
   const A = slowDevice('A', mem, { delay: 20, parallel: 8 });
   for (let i = 0; i < 80; i++) A.put('lib/items/' + i, 'песня ' + i);
-  const t0 = Date.now();
   const r = await A.sync({ mode: 'send' });
   assert.equal(r.pushed.length, 80);
-  assert.ok(Date.now() - t0 < 80 * 20 / 2, 'по одному заняло бы 1,6 с');
+  assert.ok(A.calls.peak >= 8, 'восемь записей разом, а не по одной: ' + A.calls.peak); // не по часам: под нагрузкой они врут
   assert.equal(A.calls.list, 1);
   const B = slowDevice('B', mem);
   assert.equal((await B.sync({ mode: 'get' })).pulled.length, 80);
@@ -461,12 +465,13 @@ test('остановка посередине: сделанное сохране
   const got = (await B.sync({ mode: 'get' })).pulled.length;
   assert.ok(got > 0 && got < 40, 'B получил часть: ' + got);
   // продолжение: ни одно содержимое не передаётся дважды
-  A.calls.write = 0;
+  A.calls.blobs = 0;
+  const had = [...mem.files.keys()].filter((k) => k.startsWith('blobs/')).length;
   const r2 = await A.sync({ mode: 'send' });
   assert.ok(!r2.aborted);
   const blobs = [...mem.files.keys()].filter((k) => k.startsWith('blobs/')).length;
   assert.equal(blobs, 40);
-  assert.ok(A.calls.write <= 40 - got + 1 + 1, 'повторно не передаётся: ' + A.calls.write);
+  assert.equal(A.calls.blobs, 40 - had, 'повторно не передаётся'); // описи хода не в счёт: их число зависит от скорости компьютера
   assert.equal((await B.sync({ mode: 'get' })).pulled.length, 40 - got);
   assert.equal(B.docs.size, 40);
 });

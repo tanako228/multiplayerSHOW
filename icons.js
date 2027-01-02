@@ -125,6 +125,7 @@ const Icons = (() => {
     tablet: ['#6ad0ff', '#1d6fd0', `<rect x="6" y="4.2" width="12" height="15.6" rx="2" fill="${W}"/><rect x="7.7" y="6" width="8.6" height="10.6" rx=".8" fill="{d}" opacity=".55"/><circle cx="12" cy="18.2" r=".8" fill="{d}"/>`],
     zoom: ['#8fb3ff', '#3b5fd6', `<circle cx="10.6" cy="10.6" r="5" fill="none" stroke="${W}" stroke-width="1.9"/>` + line('M14.3 14.3l4.3 4.3', 2.2) + line('M8.4 10.6h4.4M10.6 8.4v4.4', 1.6)],
     eye: ['#7fd0ff', '#2483d0', `<path d="M4.4 12s2.8-5 7.6-5 7.6 5 7.6 5-2.8 5-7.6 5-7.6-5-7.6-5z" fill="${W}"/><circle cx="12" cy="12" r="2.6" fill="{d}"/>`],
+    sticker: ['#ffb057', '#e0662a', `<path d="M12 5a7 7 0 1 0 7 7c-4 1-8-3-7-7z" fill="${W}"/><path d="M14 5.3A7 7 0 0 1 18.7 10C16 10.400 13.600 8 14 5.300z" fill="${W}" opacity=".6"/><circle cx="9.600" cy="11" r="1" fill="{d}"/><path d="M9 14.400c1.400 1.600 3.800 1.600 5.200.4" stroke="{d}" stroke-width="1.400" fill="none" stroke-linecap="round"/>`],
     chart: ['#5fc48f', '#1f8a5b', line('M5.5 5v13.5H19', 1.6) + line('M9.4 15v-3.6M13 15V8.4M16.6 15v-5', 2.4)],
     grid: ['#9fb6dc', '#4c6690', line('M9.4 5v14M14.6 5v14M5 9.4h14M5 14.6h14', 1.4) + `<rect x="5" y="5" width="14" height="14" rx="2" fill="none" stroke="${W}" stroke-width="1.6"/>`],
     magnet: ['#ff8a8a', '#d23b3b', `<path d="M7 5.6h3v6.6a2 2 0 0 0 4 0V5.6h3v6.6a5 5 0 0 1-10 0z" fill="${W}"/><path d="M7 5.6h3v2.4H7zM14 5.6h3v2.4h-3z" fill="{d}" opacity=".55"/>`],

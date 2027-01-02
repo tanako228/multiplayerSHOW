@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data:; media-src file:; style-src 'self' 'unsafe-inline'; font-src 'self' file: data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data:; media-src file:; frame-src file:; style-src 'self' 'unsafe-inline'; font-src 'self' file: data:">
   <title>MP Show</title>
   <style>
     /* Палитра: 051822 · 2D383E · 7C5841 · AA7452 · 969A9E · D4C9C7 */
@@ -579,6 +579,19 @@
     .ctx-menu button.ctx-side .mp-icon { width: 18px; height: 18px; }
     .ctx-menu button.ctx-side.on { color: var(--live); box-shadow: inset 0 -2px 0 var(--live); }
     .ctx-menu .ctx-ic .mp-icon { width: 16px; height: 16px; }
+    /* Экраны под «Предпросмотром» (renderer.js: prevScreenMenu): экран — голубая подложка, сцена — розовая, как их значки; справа — переключатель вывода */
+    .ctx-menu .pv-scr { --c: #3f7bff; display: flex; align-items: center; gap: 8px; margin: 3px 2px; padding-right: 10px; border-radius: calc(7px * var(--rk, 1)); background: color-mix(in srgb, var(--c) 20%, transparent); border: 1px solid transparent; }
+    .ctx-menu .pv-scr.scene { --c: #e04fb0; }
+    .ctx-menu .pv-scr:hover { background: color-mix(in srgb, var(--c) 32%, transparent); }
+    .ctx-menu .pv-scr.cur { border-color: var(--c); }
+    .ctx-menu .pv-scr .pv-go { flex: 1; min-width: 0; display: block; padding: 6px 4px 6px 10px; color: var(--text); background: none !important; }
+    .ctx-menu .pv-scr .pv-go b, .ctx-menu .pv-scr .pv-go small { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ctx-menu .pv-scr .pv-go b { font-weight: 600; }
+    .ctx-menu .pv-scr .pv-go small { font-size: 11px; color: var(--muted); }
+    .ctx-menu .pv-scr .pv-sw { position: relative; flex: none; width: 34px; height: 20px; padding: 0; border-radius: 10px; background: var(--field-solid, var(--field)) !important; box-shadow: inset 0 0 0 1px var(--muted); }
+    .ctx-menu .pv-scr .pv-sw::before { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; corner-shape: round; background: var(--muted); transition: transform .15s; }
+    .ctx-menu .pv-scr .pv-sw[aria-checked=true] { background: #16a34a !important; box-shadow: none; }
+    .ctx-menu .pv-scr .pv-sw[aria-checked=true]::before { transform: translateX(14px); background: #fff; }
     .ctx-sep { height: 1px; background: var(--line); margin: 4px 6px; }
 
     .song-edit { flex: 1; min-height: 0; display: flex; gap: 14px; padding: 14px 18px; }
@@ -955,6 +968,27 @@
     .qe-pop .dlg-head h2 { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .qe-sub { font-weight: 400; font-size: .8em; color: var(--muted); }
     .qe-fmt .qe-f { min-width: 32px; font-size: 14px; padding: 4px 8px; }
+    /* Иконки и стикеры (stickers.js) */
+    .sk-pop { position: fixed; z-index: 80; width: 560px; max-width: calc(100vw - 16px); display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(12px * var(--rk, 1)); box-shadow: 0 14px 44px rgba(0, 0, 0, .5); }
+    .sk-head { display: flex; align-items: center; gap: 8px; }
+    .sk-head input { flex: 1; min-width: 0; padding: 5px 8px; font-size: 12px; }
+    .sk-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .sk-opts[hidden] { display: none; }
+    .sk-dot { width: 22px; height: 22px; padding: 0 !important; border: 1px solid var(--line) !important; border-radius: 50% !important; corner-shape: round; }
+    .sk-dot.on { outline: 2px solid var(--live); outline-offset: 2px; }
+    .sk-body { overflow-y: auto; min-height: 120px; max-height: 460px; flex: 1; padding-right: 4px; }
+    .sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+    .sk-grid button { aspect-ratio: 1; min-width: 0; padding: 8px !important; border-color: transparent; background: none; }
+    .sk-grid button:hover { background: var(--field); }
+    .sk-grid :is(img, video) { display: block; pointer-events: none; width: 100%; height: 100%; object-fit: contain; }
+    .sk-grid button > .mp-icon { display: block; width: 60%; height: 60%; margin: 20%; opacity: .6; }
+    .sk-body.sm .sk-grid { grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 4px; }
+    .sk-body.lt .sk-grid { background: #dfe5ea; border-radius: calc(8px * var(--rk, 1)); }
+    .sk-pop.away { opacity: .15; pointer-events: none; }
+    .sk-pop.drop .sk-body { outline: 2px dashed var(--live); outline-offset: -2px; border-radius: calc(8px * var(--rk, 1)); }
+    .sk-foot { display: flex; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+    #codeDlg { width: min(720px, 94vw); }
+    #codeText { width: 100%; height: 46vh; box-sizing: border-box; resize: vertical; font-family: Consolas, monospace; font-size: 13px; }
     /* Числа диаграммы (chartedit.js) */
     #chartDlg { width: min(860px, 94vw); }
     #chartDlg .ce-wrap { overflow: auto; max-height: 52vh; border: 1px solid var(--line); border-radius: calc(8px * var(--rk, 1)); }
@@ -4061,6 +4095,7 @@
               <button data-add="poly" data-icon="star" class="icon-only" title="Фигура: звезда, треугольник, ромб…"></button>
               <button data-add="table" data-icon="grid" class="icon-only" title="Таблица"></button>
               <button data-add="chart" data-icon="chart" class="icon-only" title="Диаграмма"></button>
+              <button data-add="sticker" data-icon="sticker" class="icon-only" title="Иконки, стикеры, эмодзи, GIF, SVG и HTML"></button>
               <button data-add="image" data-icon="image" class="icon-only" title="Картинка в шаблоне"></button>
               <button data-add="video" data-icon="video" class="icon-only" title="Видео в шаблоне"></button>
             </span>
@@ -4149,17 +4184,17 @@
       <!-- Редактор сцен (screens.js): слева экраны, сцены, пресеты сцен и элементы, по центру — превью экрана или холст сцены, справа свойства -->
       <section id="screensView" hidden>
         <div class="sc-side">
-          <div class="te-head">
-            <b>Экраны</b><span class="te-sub">программа</span>
-            <button id="scWizBtn" class="icon-only" data-icon="screen" title="Настроить экраны: выбрать, какой монитор — зал, а какой — эфир"></button>
-            <button id="scAddScreen" class="icon-only" data-icon="add" title="Новый экран: 16:9, 9:16, 1:1, 4:3 или своё разрешение"></button>
+          <!-- Две части (scfield.js): «Экраны» — рабочее поле, «Макеты» — холст пресета сцены -->
+          <div class="sc-tabs">
+            <button id="scTabField" data-icon="screens" aria-pressed="true" title="Рабочее поле: мониторы, NDI и окна — что куда выводится">Экраны</button>
+            <button id="scTabLay" data-icon="presets" aria-pressed="false" title="Пресеты сцен: что и где стоит на экране">Макеты</button>
+          </div>
+          <div class="te-head" id="scOwnHead">
+            <b>Мои экраны</b>
+            <button id="scWizBtn" class="icon-only" data-icon="screen" title="Мастер: настроить экраны по шагам"></button>
+            <button id="scAddScreen" class="icon-only" data-icon="add" title="Новый экран или сцена"></button>
           </div>
           <div class="sc-list" id="scScreens"></div>
-          <div class="te-head te-objs-head">
-            <b>Сцены</b><span class="te-sub">выход + макет</span>
-            <button id="scAddScene" class="icon-only" data-icon="add" title="Новая сцена: с макетом из «Пресетов сцен» или с новым из шаблона"></button>
-          </div>
-          <div class="sc-list" id="scScenes"></div>
           <div class="te-head te-objs-head">
             <b>Пресеты сцен</b><span class="te-sub">макеты</span>
             <button id="scAddPreset" class="icon-only" data-icon="add" title="Новый макет: пустой или из шаблона"></button>
@@ -4172,6 +4207,7 @@
         <div class="splitter" data-split="scSide" data-min="200" data-max="460"></div>
         <div class="te-center">
           <div class="te-bar" id="scBar"></div>
+          <div class="mc-canvas" id="scField" hidden><div id="scFieldW"></div></div>
           <div class="sc-canvas" id="scCanvas">
             <div class="sc-host" id="scHost"><div class="sc-view" id="scView"></div><div class="te-ov" id="scOv"></div></div>
           </div>
@@ -5638,6 +5674,16 @@
     </form>
   </dialog>
 
+  <!-- Код HTML или SVG на слайд (stickers.js) -->
+  <dialog id="codeDlg">
+    <div class="dlg-head"><h2 data-icon="web">Код HTML или SVG</h2><button type="button" class="dlg-x" title="Закрыть">×</button></div>
+    <div class="dlg-body">
+      <p class="hint" style="margin:0 0 10px">Вставьте код целиком: страницу, кусок HTML со стилями и скриптами или SVG. Берите код только из источников, которым доверяете.</p>
+      <textarea id="codeText" spellcheck="false" placeholder="&lt;div&gt;…&lt;/div&gt;"></textarea>
+    </div>
+    <div class="dlg-foot"><span class="spacer"></span><button type="button" id="codeOk" class="primary">Добавить на слайд</button></div>
+  </dialog>
+
   <!-- Числа диаграммы (chartedit.js) -->
   <dialog id="chartDlg">
     <div class="dlg-head"><h2 data-icon="chart">Числа диаграммы</h2><button type="button" class="dlg-x" title="Закрыть">×</button></div>
@@ -5979,6 +6025,7 @@
   <script src="slides.js"></script>
   <script src="shapes.js"></script>
   <script src="themes.js"></script>
+  <script src="webdrop.js"></script>
   <script src="renderer.js"></script>
   <script src="aside.js"></script>
   <script src="libmerge.js"></script>
@@ -6002,6 +6049,7 @@
   <script src="themeeditor.js"></script>
   <script src="chartedit.js"></script>
   <script src="pptxsave.js"></script>
+  <script src="stickers.js"></script>
   <script src="timeline.js"></script>
   <script src="looks.js"></script>
   <script src="cmdsearch.js"></script>
@@ -6028,6 +6076,7 @@
   <script src="mcphrase.js"></script>
   <script src="mcphraseui.js"></script>
   <script src="airmode.js"></script>
+  <script src="scfield.js"></script>
   <script src="scrwizard.js"></script>
   <script src="voiceparse.js"></script>
   <script src="voice.js"></script>

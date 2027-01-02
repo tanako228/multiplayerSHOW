@@ -104,7 +104,8 @@ const PptxSave = (() => {
       for (const o of (t.objs || []).filter((x) => x && !x.hidden)) {
         const el = els.get(String(o.id || ''));
         if (!el) continue; // пустое поле — на экране его тоже нет
-        if (o.kind === 'text') s.objs.push(...textObjs(o, el, H, host));
+        if (o.kind === 'html') { if (o.shot) s.objs.push({ ...clean(o), kind: 'image', url: o.shot.url, path: o.shot.path, fit: 'fill' }); else s.lost.push('HTML'); } // в PowerPoint — снимком
+        else if (o.kind === 'text') s.objs.push(...textObjs(o, el, H, host));
         else s.objs.push({ ...clean(o), ...(o.chart ? { fontName: fontName(o.chart.font) } : {}) });
       }
     } else {

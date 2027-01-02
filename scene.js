@@ -1364,6 +1364,31 @@ const Scene = (() => {
     return el;
   }
 
+  /* HTML-страница на слайде. sandbox — без доступа к программе, файлам и соседям; щелчков не ловит.
+     Страница верстается в пикселях экрана 1920 (делённых на «Масштаб») и целиком ужимается под окно: в зале и в предпросмотре она одинаковая.
+     Снимок вместо страницы — в миниатюрах, в скрытой сцене и на планшете (там файла на диске нет) */
+  const htmlPx = (o) => { const k = Math.max(0.1, num(o.zoom, 1)); return { w: Math.max(16, Math.round((num(o.w, 50) * 19.2) / k)), h: Math.max(16, Math.round((num(o.h, 50) * 10.8) / k)) }; };
+  const htmlRO = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((l) => { for (const { target: t } of l) if (t._page && t.clientWidth) t._page.style.transform = `scale(${t.clientWidth / t._pw}, ${t.clientHeight / t._ph})`; });
+  function buildHtml(o, still) {
+    const el = objBox(o, 'md');
+    decorate(el, o);
+    el.style.overflow = 'hidden';
+    if (still || liteBuild || !htmlRO || location.protocol !== 'file:' || !/^file:/.test(o.url || '')) {
+      if (o.shot && o.shot.url) { const m = make('img', 'm'); m.src = o.shot.url; m.style.objectFit = 'fill'; el.append(m); }
+      return el;
+    }
+    const { w, h } = htmlPx(o);
+    const f = make('iframe');
+    f.setAttribute('sandbox', 'allow-scripts');
+    f.setAttribute('scrolling', 'no');
+    f.tabIndex = -1;
+    f.src = o.url;
+    f.style.cssText = `position:absolute;left:0;top:0;width:${w}px;height:${h}px;border:0;background:transparent;transform-origin:0 0;pointer-events:none;color-scheme:normal`;
+    Object.assign(el, { _page: f, _pw: w, _ph: h });
+    el.append(f);
+    htmlRO.observe(el);
+    return el;
+  }
   // Диаграмма (chart.js): рисунок в «процентах высоты экрана», как все размеры объектов
   function buildChart(o) {
     const el = objBox(o, 'sh');
@@ -1430,7 +1455,7 @@ const Scene = (() => {
     if (c.text2 && objs.some((o) => o.kind === 'text' && o.bind === 'content2')) c = { ...c, own2: true };
     const B = c.type === 'text' && Array.isArray(c.verses) ? bibleBoxes(c, st, objs) : null; // слайд Библии
     for (const o of objs) {
-      const el = o.kind === 'text' ? buildTextObj(o, c, B, st) : o.kind === 'image' || o.kind === 'video' ? buildMediaObj(o, st.still) : o.kind === 'chart' ? buildChart(o) : buildShape(o);
+      const el = o.kind === 'text' ? buildTextObj(o, c, B, st) : o.kind === 'image' || o.kind === 'video' ? buildMediaObj(o, st.still) : o.kind === 'chart' ? buildChart(o) : o.kind === 'html' ? buildHtml(o, st.still) : buildShape(o);
       if (!el) continue;
       objFx(el, o);
       const a = o.anim || {};
@@ -2400,5 +2425,5 @@ const Scene = (() => {
     for (const el of stage.querySelectorAll(':scope > .slot, :scope > .layer, :scope > svg.ink')) viewOn(stage, el, Math.max(0, Number(ms) || 0));
   }
 
-  return { buildsLeft, playIn, inkTime, richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, cutOf, setCut, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, barsOf, setLayers, applyVolume, layerPlay, pickTpl, bibleRoles, textLabels, buildNext, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
+  return { buildsLeft, playIn, inkTime, richInto, richPlain, TRANS, animIn, animOut, animSwap, videoAt, videoTimes: vTimes, videosOf, cutOf, setCut, setMaster, followNow, catchUp, setTimers, setView, viewCss, show, clear, refit, build, fitText, stillFrame, preload, track: (layer) => sizer.observe(layer), setInk, inkUnder, shapeNode, animateInk, liveStream, liveRelease, barsOf, setLayers, applyVolume, layerPlay, pickTpl, bibleRoles, textLabels, buildNext, htmlPx, useFonts, fontsList, family, LIVE, FONTS, FONT_NAMES };
 })();

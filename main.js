@@ -31,6 +31,7 @@ const EXT = {
   image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'],
   video: ['mp4', 'webm', 'mov', 'm4v', 'ogv'],
   audio: ['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'opus'],
+  html: ['html', 'htm'], // страница — объект слайда (scene.js: buildHtml)
   presentation: ['pptx', 'ppt', 'ppsx', 'pps', 'odp', 'pdf'], // pdf — страницы становятся слайдами (pdfSlides)
 };
 const ALL_EXT = Object.values(EXT).flat();
@@ -295,6 +296,8 @@ function listDisplays() {
     const n = order.indexOf(d) + 1;
     const pw = Math.round(d.size.width * d.scaleFactor); // настоящее разрешение монитора (пиксели) — больше на него не выводим
     const ph = Math.round(d.size.height * d.scaleFactor);
+    // Место и размер, как на схеме Windows (Параметры → Дисплей): она в настоящих пикселях, а bounds — с учётом масштаба каждого монитора
+    const at = process.platform === 'win32' ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
     return {
       id: d.id,
       n,
@@ -305,6 +308,8 @@ function listDisplays() {
       by: d.bounds.y,
       bw: d.bounds.width,
       bh: d.bounds.height,
+      map: { x: at.x, y: at.y, w: at.width, h: at.height },
+      internal: !!d.internal, // встроенный экран ноутбука — имени у него Windows не даёт
       pw,
       ph,
       hz: Math.round(d.displayFrequency || 0), // частота обновления (менять её умеет только Windows)
@@ -821,6 +826,46 @@ async function importPptx(file, width, ratio) {
   })) };
 }
 
+/* HTML на слайде. На экранах — сама страница (iframe без доступа к программе), а в миниатюрах, на планшете и в PPTX —
+   её снимок: невидимое окно открывает страницу, ждёт секунду и сохраняет кадр с прозрачным фоном в userData\html. */
+const htmlDir = () => { const d = path.join(app.getPath('userData'), 'html'); fs.mkdirSync(d, { recursive: true }); return d; };
+async function htmlShot(file, w = 1920, h = 1080) {
+  let win = null;
+  try {
+    const st = fs.statSync(file);
+    const to = path.join(htmlDir(), crypto.createHash('sha1').update([file, st.size, st.mtimeMs, w, h].join('|')).digest('hex').slice(0, 20) + '.png');
+    if (!fs.existsSync(to)) {
+      // Без preload и в своём временном хранилище: страница чужая
+      win = new BrowserWindow({ width: w, height: h, show: false, frame: false, useContentSize: true, transparent: true, backgroundColor: '#00000000',
+        webPreferences: { offscreen: { deviceScaleFactor: 1 }, contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'html-shot' } });
+      win.webContents.setAudioMuted(true);
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      win.webContents.on('will-navigate', (e) => e.preventDefault());
+      let img = null;
+      win.webContents.on('paint', (_e, _r, i) => { if (i && !i.isEmpty()) img = i; });
+      await Promise.race([win.loadFile(file).catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
+      await new Promise((r) => setTimeout(r, 1000));
+      // Кадра может не быть (страница неподвижна, компьютер занят) — просим ещё, потом снимаем сами
+      for (let i = 0; i < 10 && !img; i++) { win.webContents.invalidate(); await new Promise((r) => setTimeout(r, 200)); }
+      if (!img) img = await win.webContents.capturePage();
+      if (!img || img.isEmpty()) return null;
+      fs.writeFileSync(to, img.toPNG());
+    }
+    return { path: to, url: pathToFileURL(to).href };
+  } catch { return null; } finally { if (win && !win.isDestroyed()) win.destroy(); }
+}
+// Файл страницы → своя копия, где всё вложено внутрь (htmlpack.js), и её снимок
+async function htmlItem(p, w, h) {
+  const name = path.basename(p, path.extname(p));
+  let file = p;
+  if (path.resolve(path.dirname(p)) !== path.resolve(htmlDir())) {
+    const { html } = require('./htmlpack').pack(p);
+    file = path.join(htmlDir(), crypto.createHash('sha1').update(html).digest('hex').slice(0, 16) + '.html');
+    if (!fs.existsSync(file)) fs.writeFileSync(file, html);
+  }
+  return { ...toItem(file, 'html', name), shot: await htmlShot(file, w, h) };
+}
+
 async function describeFiles(paths, opts) {
   const slideWidth = Math.min(7680, Math.max(800, Number(opts && opts.slideWidth) || 2560));
   const items = [];
@@ -848,6 +893,9 @@ async function describeFiles(paths, opts) {
       } catch (e) {
         errors.push(`${path.basename(p)}: ${e.message}`);
       }
+    } else if (kind === 'html') {
+      if (opts && opts.groupDecks) { try { items.push(await htmlItem(p)); } catch (e) { errors.push(`${path.basename(p)}: ${e.message}`); } }
+      else errors.push(`${path.basename(p)}: HTML добавляется в библиотеку или на слайд`);
     } else {
       items.push(toItem(p, kind));
     }
@@ -1651,6 +1699,7 @@ app.whenReady().then(() => {
         { name: 'Все поддерживаемые файлы', extensions: ALL_EXT },
         { name: 'Фото и SVG', extensions: EXT.image },
         { name: 'Видео', extensions: EXT.video },
+        { name: 'HTML', extensions: EXT.html },
         { name: 'Презентации (PowerPoint, PDF)', extensions: EXT.presentation },
         { name: 'Музыка', extensions: EXT.audio },
       ],
@@ -1794,7 +1843,22 @@ app.whenReady().then(() => {
       properties: ['openFile'].concat(opts && opts.multi ? ['multiSelections'] : []),
       filters: [{ name: 'Подходящие файлы', extensions: kinds.flatMap((k) => EXT[k] || []) }],
     });
-    return res.canceled ? [] : res.filePaths.map((p) => toItem(p, kindOf(p)));
+    return res.canceled ? [] : Promise.all(res.filePaths.map((p) => (kindOf(p) === 'html' ? htmlItem(p, 1152, 648).catch(() => null) : toItem(p, kindOf(p))))).then((l) => l.filter(Boolean));
+  });
+
+  // HTML: снимок страницы под размер объекта; код страницы из буфера или окна — в файл программы
+  const htmlSize = (v, d) => Math.round(Math.min(3840, Math.max(16, Number(v) || d)));
+  ipcMain.handle('html:shot', (_e, { path: p, w, h }) => (kindOf(String(p)) === 'html' ? htmlShot(String(p), htmlSize(w, 1920), htmlSize(h, 1080)) : null));
+  ipcMain.handle('html:file', (_e, p) => (kindOf(String(p)) === 'html' ? htmlItem(String(p), 1152, 648).catch(() => null) : null)); // файл, брошенный на слайд
+  ipcMain.handle('html:save', async (_e, { code, name, w, h }) => {
+    let s = String(code || '').trim();
+    if (!s || s.length > 20e6) return null;
+    // Кусок кода без страницы — по центру, на прозрачном фоне
+    if (!/<html[\s>]|<!doctype/i.test(s)) s = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}body{display:grid;place-items:center;font-family:"Segoe UI",sans-serif;color:#fff}</style></head><body>' + s + '</body></html>';
+    else if (!/<meta[^>]+charset/i.test(s)) s = s.replace(/<head[^>]*>/i, '$&<meta charset="utf-8">');
+    const file = path.join(htmlDir(), crypto.createHash('sha1').update(s).digest('hex').slice(0, 16) + '.html');
+    fs.writeFileSync(file, s);
+    return { ...(await htmlItem(file, htmlSize(w, 1920), htmlSize(h, 1080))), name: name || 'HTML' };
   });
 
   // Картинка для редактора в виде data: URL (картинку с file:// холст не дал бы сохранить)
@@ -2051,7 +2115,7 @@ app.whenReady().then(() => {
   const REPO_PARTS = [
     { id: 'library', lib: ['items', 'libraries', 'playlists', 'view', 'lastPl', 'version', 'partTypes', 'songHist', 'plTpls'] },
     { id: 'files' },
-    { id: 'themes', lib: ['themes', 'themesLive', 'themeFor', 'tplFor', 'extThemes'] },
+    { id: 'themes', lib: ['themes', 'themesLive', 'themeFor', 'tplFor', 'extThemes', 'stickers'] },
     { id: 'macros', lib: ['macros', 'fileMacros', 'fileCuts', 'fits'] },
     { id: 'screens', lib: ['screens', 'scenes', 'scenePresets', 'scenesLive', 'timers', 'scBlocks', 'stMics', 'stEnd'], ls: ['cp.sceneEditor'] },
     { id: 'monitors', lib: ['pcOut'], set: PC_SET }, // выходы экранов и монитор зала — свои у каждого компьютера (sync/pcpart.js)
@@ -2493,8 +2557,42 @@ app.whenReady().then(() => {
     await clipboard.writeText(t);
   });
 
-  ipcMain.handle('clip:get', async () => {
+  /* Картинка из буфера → файл (webtake.js). «Копировать картинку» в браузере кладёт неподвижный снимок и рядом — код с адресом:
+     сначала берём оригинал по адресу (гифка остаётся гифкой), не вышло — снимок. Ещё: файл, скопированный в Проводнике, и просто адрес картинки */
+  const webOpt = () => ({ dir: path.join(app.getPath('userData'), 'images'), tmp: [app.getPath('temp')], fetch: (u, x) => net.fetch(u, { ...x, credentials: 'omit' }) });
+  async function webTake(list) {
+    const r = await require('./webtake').take(list, webOpt());
+    return r.path ? toItem(r.path, kindOf(r.path), path.basename(r.path).replace(/-[\da-f]{8}(\.\w+)$/, '$1')) : r;
+  }
+  async function clipPicture(text) {
+    const one = /^https?:\/\/\S+$/i.test(text);
+    if (text && !one) return null;
+    const list = [];
+    let pic = null;
+    try {
+      const get = async (it, t) => { const b = await it.getType(t); return typeof b === 'string' ? Buffer.from(b) : Buffer.isBuffer(b) ? b : Buffer.from(await b.arrayBuffer()); };
+      for (const it of await clipboard.read()) {
+        for (const t of ['image/gif', 'image/png', 'image/jpeg', 'image/webp']) if (!pic && it.types.includes(t)) pic = { bytes: await get(it, t), name: 'Из буфера' };
+        if (it.types.includes('text/html')) for (const m of (await get(it, 'text/html')).toString('utf8').matchAll(/<(?:img|video|source)\b[^>]*?\ssrc\s*=\s*["']([^"']+)/gi)) list.push({ url: m[1].replace(/&amp;/g, '&') });
+      }
+    } catch { /* вид буфера незнаком */ }
+    if (process.platform === 'win32' && !text && !pic && !list.length) {
+      try {
+        const f = 'electron application/osclipboard;format="FileNameW"';
+        if (await clipboard.has(f)) for (const it of await clipboard.read()) if (it.types.includes(f)) { const p = Buffer.from(await (await it.getType(f)).arrayBuffer()).toString('utf16le').split('\0')[0]; if (/\.(png|jpe?g|gif|webp|bmp|svg|mp4|webm)$/i.test(p)) list.push({ path: p }); }
+      } catch { /* нет файла */ }
+    }
+    if (one) list.push({ url: text });
+    if (pic) list.push(pic);
+    if (!list.length) return null;
+    const r = await webTake(list.slice(0, 4).concat(pic ? [pic] : []));
+    return r.path ? r : null;
+  }
+  ipcMain.handle('web:take', (_e, list) => webTake(list));
+
+  ipcMain.handle('clip:get', async (_e, o) => {
     const text = String((await clipboard.readText()) || '');
+    if (o && o.image && !(slideClip && text === slideClip.text)) { const file = await clipPicture(text.trim()); if (file) return { slides: null, text: '', file }; }
     if (slideClip && text === slideClip.text) return { slides: slideClip.slides, text };
     return { slides: null, text };
   });

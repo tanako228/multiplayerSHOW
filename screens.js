@@ -240,7 +240,7 @@ function scInit() {
   if (!settings.outAutoOn) {
     for (const s of lib.screens) s.enabled = false;
     for (const sc of lib.scenes) sc.on = false;
-  } else if (!(window.wpIsClient && window.wpIsClient())) for (const s of lib.screens) if (outGroupOf(s, false) === 'hall' && (s.outputs || []).length) s.enabled = true;
+  } else if (!(window.wpIsClient && window.wpIsClient())) for (const s of lib.screens) if (outGroupOf(s, false) === 'hall' && (s.outputs || []).length) { scOutWake(s); s.enabled = true; }
   scLiveBind();
   // Применённые копии — из библиотеки; у макета без копии (первый запуск с этой версией) — сам макет
   const ids = new Set(scPresets().map((l) => l.id));
@@ -258,6 +258,9 @@ if (window.api.onScreensState) window.api.onScreensState((st) => { scOpenOuts = 
 
 let scSendT = 0;
 // Каждая сцена для окон вывода — экран 'scene:id' (её выходы, предпросмотр, плавающее окно): свой размер и фон, макет — свой или выбранный
+/* Выключатель у карточки монитора (scfield.js) гасит только этот выход: off + tmp. Включили экран целиком — «Зал», «Сцена»,
+   кнопка «Вывод» — такие выходы снова работают; off без tmp (галочка «Выход включён») остаётся выключенным */
+function scOutWake(x) { for (const o of x.outputs || []) if (o && o.tmp) { delete o.off; delete o.tmp; } }
 const scSceneSid = (sc) => 'scene:' + sc.id;
 function scSceneScreen(sc, main) {
   return scNewScreen({
@@ -363,6 +366,7 @@ function scTabClose() {
   if (!scTabOn) return;
   scTabOn = false;
   scUnmountView();
+  ScField.close();
 }
 
 function scRenderAll(remount) {
@@ -374,6 +378,7 @@ function scRenderAll(remount) {
 }
 
 function scPick(sel) {
+  if (typeof ScField !== 'undefined') ScField.unpick(); // выбрали в списке, а не карточку на поле
   scSel = sel;
   scIt = null;
   scRenderAll(true);
@@ -387,24 +392,34 @@ function scOutsOf(id) { return scOpenOuts.filter((o) => o.screen === id); }
 
 function scRenderLists() {
   if (!lib || !lib.screens) return;
+  // «Мои экраны»: экраны и сцены одним списком (решение владельца 02.01.2027); в «Макетах» он спрятан
+  const field = scSel.kind !== 'layout';
   const sb = $('scScreens');
-  if (!lib.screens.length) sb.replaceChildren(scEl('div', 'te-empty', 'Экранов пока нет. «＋» — новый экран: разрешение, потом монитор, окно или NDI в «Выходах».'));
-  else sb.replaceChildren(...lib.screens.map((s) => {
-    const row = scEl('div', 'sc-row' + (scSel.kind === 'screen' && scSel.id === s.id ? ' sel' : '') + (s.enabled ? '' : ' off'));
+  sb.hidden = $('scOwnHead').hidden = !field;
+  $('scTabField').setAttribute('aria-pressed', String(field));
+  $('scTabLay').setAttribute('aria-pressed', String(!field));
+  const F = typeof ScField !== 'undefined' ? ScField : null;
+  const at = (kind, id) => { const w = F ? F.where(kind, id) : []; return w.length ? '→ ' + w.join(', ') : 'никуда не назначен'; };
+  const own = lib.screens.map((s) => {
+    const row = scEl('div', 'sc-row' + (scSel.kind === 'screen' && scSel.id === s.id ? ' sel' : '') + (s.enabled || !(s.outputs || []).length ? '' : ' off'));
     const nm = scEl('div', 'nm', s.name || 'Экран');
     const th = s.theme && typeof themeById === 'function' && themeById(s.theme);
     const ly = Array.isArray(s.layers) ? ` · слоёв: ${s.layers.length}` : '';
-    nm.append(scEl('small', '', `${s.w}×${s.h} · программа${ly}` + scGroupTag(s, false) + (s.alpha ? ' · прозрачный фон' : '') + (th ? ` · тема «${th.name}»` : '')));
+    nm.append(scEl('small', '', at('screen', s.id)));
+    row.title = `${s.w}×${s.h} · программа${ly}` + scGroupTag(s, false) + (s.alpha ? ' · прозрачный фон' : '') + (th ? ` · тема «${th.name}»` : '');
     const outs = scOutsOf(s.id).length;
     const dot = scEl('span', 'dot' + (outs ? ' on' : ''));
     dot.title = outs ? 'Выводится' : (s.outputs || []).length ? 'Выходы закрыты' : 'Виртуальный экран (без выходов)';
     row.append(Icons.el('screens'), nm, dot);
     row.addEventListener('click', () => scPick({ kind: 'screen', id: s.id }));
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); scScreenMenu(e, s); });
+    if (F) { F.source(row, 'screen', s.id); F.target(row, 'screen', s.id); }
     return row;
-  }));
-  scRenderSceneList($('scScenes'));
+  });
+  own.push(...scSceneRows(at));
+  sb.replaceChildren(...(own.length ? own : [scEl('div', 'te-empty', 'Экранов пока нет. Создайте свой кнопкой «＋» и перетащите его на монитор.')]));
   scRenderPresets();
+  if (F) F.render();
   scRenderItems();
 }
 
@@ -446,7 +461,8 @@ function scRenderPresets() {
     nm.append(scEl('small', '', `${p.w || 1920}×${p.h || 1080} · ${(p.items || []).length} эл.` + (users.length ? ' · в сценах: ' + users.map((x) => `«${x.name}»`).join(', ') : '')));
     row.append(Icons.el('presets'), nm);
     if (scDirty(p)) { const d = scEl('span', 'dirty', 'изменён'); d.title = 'Есть неприменённые правки — «Применить» (Ctrl+Enter)'; row.append(d); }
-    row.title = 'Щелчок — править макет. Правая кнопка — поставить в сцену и другое';
+    row.title = 'Щелчок — править макет. Перетащите на сцену или на монитор — он встанет туда. Правая кнопка — другое';
+    if (typeof ScField !== 'undefined') ScField.source(row, 'layout', p.id);
     row.addEventListener('click', () => scPick({ kind: 'layout', id: p.id }));
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); scPresetMenu(e, p); });
     return row;
@@ -513,18 +529,15 @@ function scGroupRows(x, scene, set) {
       : 'Галочки над «Предпросмотром» этот выход не трогают — только кнопка «Вывод» здесь.'),
   ];
 }
-function scRenderSceneList(lb) {
-  if (!lib.scenes.length) {
-    lb.replaceChildren(scEl('div', 'te-empty', 'Сцен пока нет. «＋» — новая сцена (выход: монитор на сцене, окно, NDI) с макетом из «Пресетов сцен» или из шаблона.'));
-    return;
-  }
-  lb.replaceChildren(...lib.scenes.map((sc) => {
+function scSceneRows(at) {
+  return lib.scenes.map((sc) => {
     const has = (sc.outputs || []).length > 0;
     const row = scEl('div', 'sc-row' + (scSel.kind === 'scene' && scSel.id === sc.id ? ' sel' : '') + (has && !sc.on ? ' off' : ''));
     const nm = scEl('div', 'nm', sc.name || 'Сцена');
     const own = scLay(sc.layout);
     const now = scLayoutOf(sc) !== (sc.layout || '') ? scLay(scLayoutOf(sc)) : null;
-    nm.append(scEl('small', '', `${sc.w}×${sc.h}` + (has ? scGroupTag(sc, true) : '') + ' · ' + (own ? `макет «${own.name}»` : 'без макета') + (has ? ` · выходов: ${sc.outputs.length}` : ' · без выхода') + (now ? ` · сейчас «${now.name}»` : '')));
+    nm.append(scEl('small', '', at('scene', sc.id)));
+    row.title = (`${sc.w}×${sc.h}` + (has ? scGroupTag(sc, true) : '') + ' · ' + (own ? `макет «${own.name}»` : 'без макета') + (has ? ` · выходов: ${sc.outputs.length}` : ' · без выхода') + (now ? ` · сейчас «${now.name}»` : ''));
     row.append(Icons.el('scene'), nm);
     if (has) {
       const open = scOutsOf(scSceneSid(sc)).length;
@@ -534,8 +547,9 @@ function scRenderSceneList(lb) {
     }
     row.addEventListener('click', () => scPick({ kind: 'scene', id: sc.id }));
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); scSceneMenu(e, sc); });
+    if (typeof ScField !== 'undefined') { ScField.source(row, 'scene', sc.id); ScField.target(row, 'scene', sc.id); }
     return row;
-  }));
+  });
 }
 
 function scRenderItems() {
@@ -615,7 +629,7 @@ function scSceneMenu(e, sc) {
   const i = lib.scenes.indexOf(sc);
   const l = scLay(sc.layout);
   showMenu(e, [
-    { label: sc.on ? 'Выключить вывод' : 'Включить вывод', disabled: !(sc.outputs || []).length, fn: () => { sc.on = !sc.on; scSceneOutSet(sc, true); } },
+    { label: sc.on ? 'Выключить вывод' : 'Включить вывод', disabled: !(sc.outputs || []).length, fn: () => { sc.on = !sc.on; if (sc.on) scOutWake(sc); scSceneOutSet(sc, true); } },
     { label: 'Показать в «Предпросмотре»', fn: () => scPreviewOn(scSceneSid(sc)) },
     { label: 'Открыть в отдельном окне', fn: () => scFloat(scSceneSid(sc)) },
     '-',
@@ -658,6 +672,7 @@ function scNameOf(id) {
 /* ----- Правка ----- */
 
 function scScreenSet(s, patch, rerenderInsp) {
+  if (patch.enabled) scOutWake(s);
   Object.assign(s, patch);
   saveLib();
   scSend();
@@ -713,15 +728,24 @@ function scAddScreen(fmt) {
   saveLib();
   scSend();
   scPick({ kind: 'screen', id: s.id });
-  flashStatus('Новый экран — программа. Выход (монитор, окно, NDI) — справа в «Выходах», потом включите вывод');
+  flashStatus('Новый экран. Перетащите его на монитор, потом включите вывод');
 }
+// «＋» у «Моих экранов»: обычный экран — сразу, сцена и другие форматы — вторым меню
 $('scAddScreen').addEventListener('click', (e) => {
   const r = e.currentTarget.getBoundingClientRect();
-  showMenu({ clientX: r.left, clientY: r.bottom + 2 }, [
-    ...SC_FORMATS.map((f) => ({ label: `${f[0]} — ${f[1]}×${f[2]}`, fn: () => scAddScreen(f) })),
-    { label: 'Своё разрешение…', fn: () => scAddScreen(['', 1920, 1080]) },
+  const at = { clientX: r.left, clientY: r.bottom + 2 };
+  showMenu(at, [
+    { label: 'Экран: слайды, видео, Библия', fn: () => scAddScreen(['', 1920, 1080]) },
+    { label: 'Сцена: свой макет…', fn: () => setTimeout(() => scSceneAddMenu(at)) },
+    '-',
+    { label: 'Экран другого формата…', fn: () => setTimeout(() => scFormatMenu(at)) },
   ]);
 });
+function scFormatMenu(at) {
+  showMenu(at, [
+    ...SC_FORMATS.map((f) => ({ label: `${f[0]} — ${f[1]}×${f[2]}`, fn: () => scAddScreen(f) })),
+  ]);
+}
 
 function scAddScene(sc) {
   lib.scenes.push(sc);
@@ -734,7 +758,7 @@ function scSceneFromTpl(kind) {
   const t = scTemplate(kind);
   const l = scAddLayout(scLayoutFrom(t, { bg: undefined }), false);
   scAddScene(scNewScene(l, { bg: t.bg || '#000000', follow: !!t.follow }));
-  flashStatus(`Новая сцена «${l.name}» — её макет в «Пресетах сцен». Выход — справа в «Выходах»`);
+  flashStatus(`Новая сцена «${l.name}» . Перетащите её на монитор, потом включите вывод`);
 }
 // Готовые макеты для сцены (музыкантам, ведущим)
 const SC_STAGE_TPL = [
@@ -745,15 +769,23 @@ const SC_STAGE_TPL = [
   ['st-multi', 'Мониторинг всех экранов'],
   ['st-host', 'Ведущему: заметки и таймер'],
 ];
-// «＋» у «Сцен»: сцена с готовым макетом из «Пресетов сцен» или с новым — из шаблона
-$('scAddScene').addEventListener('click', (e) => {
-  const r = e.currentTarget.getBoundingClientRect();
+// Новая сцена: с готовым макетом из «Пресетов сцен» или с новым — из шаблона
+function scSceneAddMenu(at) {
   const list = scPresets();
-  showMenu({ clientX: r.left, clientY: r.bottom + 2 }, [
+  showMenu(at, [
     ...(list.length ? [{ label: 'С макетом из «Пресетов сцен»', disabled: true, fn() {} }, ...list.map((p) => ({ label: '   ' + p.name, fn: () => scAddScene(scNewScene(p)) })), '-',
       { label: 'С новым макетом', disabled: true, fn() {} }] : []),
     ...scTplMenu(scSceneFromTpl),
   ]);
+}
+// Вкладки «Экраны» и «Макеты»: вернуться к экранам; открыть последний макет, с которым работали
+let scLastLay = '';
+$('scTabField').addEventListener('click', () => { if (scSel.kind === 'layout') scPick(scDefSel()); });
+$('scTabLay').addEventListener('click', () => {
+  if (scSel.kind === 'layout') return;
+  const own = scCurSc();
+  const l = scLay(own && own.layout) || scLay(scLastLay) || scPresets()[0];
+  if (l) scPick({ kind: 'layout', id: l.id }); else $('scAddPreset').click();
 });
 $('scImport').addEventListener('click', scImport);
 
@@ -917,16 +949,18 @@ function scUnmountView() {
 }
 function scMountView() {
   scUnmountView();
-  if (!scTabOn) return;
+  if (!scTabOn) { ScField.close(); return; }
+  // Экран или сцена — рабочее поле (scfield.js), макет — холст
+  if (scSel.kind !== 'layout') { ScField.open(); return; }
+  ScField.close();
+  scLastLay = scSel.id;
   const view = $('scView');
-  if (scSel.kind === 'screen' && scScreen(scSel.id)) scH = { kind: 'screen', id: scSel.id, h: Compose.mountScreen(view, scSel.id, { preview: true }) };
-  // Сцена — как она идёт на выходы: применённый макет в её размере и фоне
-  else if (scCurSc()) scH = { kind: 'screen', id: scSceneSid(scCurSc()), h: Compose.mountScreen(view, scSceneSid(scCurSc()), { preview: true }) };
   // «Как в эфире» (scOpt.live): без подсказок и образцов — только настоящие данные, условия «Когда показывать» работают
-  else if (scCurScene()) scH = { kind: 'scene', id: scSel.id, h: Compose.mountScene(view, scCurScene(), { preview: true, chain: [], edit: !scOpt.live }) };
+  if (scCurScene()) scH = { kind: 'scene', id: scSel.id, h: Compose.mountScene(view, scCurScene(), { preview: true, chain: [], edit: !scOpt.live }) };
   scLayout();
 }
 function scUpdateView() {
+  if (scSel.kind !== 'layout' || ScField.on) { scMountView(); return; }
   const sc = scCurScene();
   if (sc && scH && scH.kind === 'scene') Compose.updateScene(scH.h, sc);
   scLayout();
@@ -961,9 +995,9 @@ function scSetZoom(z, at) {
   cv.scrollLeft += R2.left + fx * R2.width - px;
   cv.scrollTop += R2.top + fy * R2.height - py;
 }
-$('scZoomOut').addEventListener('click', () => scSetZoom(scZoom / 1.25));
-$('scZoomIn').addEventListener('click', () => scSetZoom(scZoom * 1.25));
-$('scZoomFit').addEventListener('click', () => scSetZoom(1));
+$('scZoomOut').addEventListener('click', () => (ScField.on ? ScField.zoom(1 / 1.25) : scSetZoom(scZoom / 1.25)));
+$('scZoomIn').addEventListener('click', () => (ScField.on ? ScField.zoom(1.25) : scSetZoom(scZoom * 1.25)));
+$('scZoomFit').addEventListener('click', () => (ScField.on ? ScField.fit() : scSetZoom(1)));
 $('scCanvas').addEventListener('wheel', (e) => {
   if (!e.ctrlKey) return;
   e.preventDefault();
@@ -971,7 +1005,7 @@ $('scCanvas').addEventListener('wheel', (e) => {
 }, { passive: false });
 
 function scLayout() {
-  if (!scTabOn) return;
+  if (!scTabOn || scSel.kind !== 'layout') return;
   const cv = $('scCanvas');
   const host = $('scHost');
   const view = $('scView');
@@ -1851,27 +1885,7 @@ function scRenderBar() {
     ok.disabled = !dirty;
     ap.append(rv, ok);
     bar.append(add, scEl('span', 'te-sep'), ed, scEl('span', 'te-sep'), help, scEl('span', 'te-sep'), chk, ap);
-  } else if (scCurSc()) {
-    // Сцена: превью выхода; макет — кнопкой «Править макет»
-    const c = scCurSc();
-    const l = scLay(scLayoutOf(c));
-    bar.append(scEl('b', 'sc-bar-name', c.name), scEl('span', 'te-sub', 'сцена' + (l ? ` · макет «${l.name}»` : ' · макет не выбран')));
-    if (scLay(c.layout)) bar.append(scBtn('Править макет', 'pen', () => scPick({ kind: 'layout', id: c.layout }), 'Открыть макет этой сцены в «Пресетах сцен»'));
-    bar.append(scEl('span', 'spacer'));
-    for (const o of scOutsOf(scSceneSid(c))) bar.append(scBtn({ display: 'Монитор', window: 'Окно', ndi: 'NDI' }[o.kind] || o.kind, '', () => window.api.screensFocus(o.key), o.kind === 'window' ? 'Показать окно сцены' : 'Выход открыт', 'sc-chip'));
-    if ((c.outputs || []).length) bar.append(scOutBtn(!!c.on, () => { c.on = !c.on; scSceneOutSet(c, true); }));
-  } else {
-    const s = scScreen(scSel.id);
-    if (!s) { bar.append(scEl('span', 'te-sub', 'Экранов и сцен пока нет — создайте свой')); return; }
-    bar.append(scEl('b', 'sc-bar-name', s.name), scEl('span', 'te-sub', 'программа' + (scLook(s) ? ' · своя тема' : '')));
-    bar.append(scEl('span', 'spacer'));
-    const outs = scOutsOf(s.id);
-    for (const o of outs) {
-      const b = scBtn({ display: 'Монитор', window: 'Окно', ndi: 'NDI' }[o.kind] || o.kind, '', () => window.api.screensFocus(o.key), o.kind === 'window' ? 'Показать окно экрана' : 'Выход открыт', 'sc-chip');
-      bar.append(b);
-    }
-    if ((s.outputs || []).length) bar.append(scOutBtn(!!s.enabled, () => scScreenSet(s, { enabled: !s.enabled }, true)));
-  }
+  } else ScField.bar(bar); // рабочее поле
   Icons.apply(bar);
 }
 
@@ -1989,9 +2003,17 @@ function scRenderInsp() {
   if (scSelItems().length > 1) box.append(...scMultiInsp(scSelItems(), sc).filter(Boolean));
   else if (it) box.append(...scItemInsp(it, sc).filter(Boolean));
   else if (sc) box.append(...scLayoutInsp(sc).filter(Boolean));
-  else if (scCurSc()) box.append(...scSceneInsp(scCurSc()).filter(Boolean));
-  else if (scSel.kind === 'screen' && scScreen(scSel.id)) box.append(...scScreenInsp(scScreen(scSel.id)).filter(Boolean));
-  else box.append(...scStartInsp());
+  else {
+    // Экраны: сверху главное (scfield.js), ниже — все настройки свёрнутыми разделами
+    const top = ScField.insp();
+    const own = scCurSc() ? scSceneInsp(scCurSc()) : scSel.kind === 'screen' && scScreen(scSel.id) ? scScreenInsp(scScreen(scSel.id)) : null;
+    box.append(...(top || (own ? [] : scStartInsp())));
+    if (own && ScField.full()) {
+      const more = own.slice(1).filter(Boolean); // без заголовка — он уже сверху
+      for (const d of more) { const t = d.querySelector && d.querySelector('summary'); if (t && scSecOpen[t.textContent] == null) d.open = false; }
+      box.append(scEl('div', 'te-sub sf-more', 'Все настройки'), ...more);
+    }
+  }
   Icons.apply(box);
   box.scrollTop = keep;
 }
@@ -2039,7 +2061,7 @@ function scStartInsp() {
   return [scTitle('screens', 'С чего начать'), scSec('Экраны', [
     scNote('Экран показывает программу: слайды, видео, Библию — для зала. Сцена — свой макет для музыкантов, ведущего или трансляции.'),
     scRow('', scBtn('Создать экран', 'add', () => scAddScreen(SC_FORMATS[0]), 'Новый экран 16:9; монитор — справа в «Выходах»', 'primary')),
-    scRow('', scBtn('Создать сцену…', 'scene', () => $('scAddScene').click(), 'Новая сцена: с готовым макетом или пустым')),
+    scRow('', scBtn('Создать сцену…', 'scene', () => { const r = $('scInsp').getBoundingClientRect(); setTimeout(() => scSceneAddMenu({ clientX: r.left + 20, clientY: r.top + 60 })); }, 'Новая сцена: с готовым макетом или пустым')),
     scRow('', scBtn('Мастер экранов', 'screen', () => ScreensWizard.open(), 'Картинка мониторов: выбрать, где зал, а где сцена')),
   ])];
 }
@@ -2094,7 +2116,7 @@ function scTransRows(tr, on, none) {
 function scOutputRows(sid, name, outs, put, added) {
   const rows = [];
   outs.forEach((o, i) => {
-    const setO = (p, re) => put(outs.map((x, j) => (j === i ? { ...x, ...p } : x)), re);
+    const setO = (p, re) => put(outs.map((x, j) => (j === i ? { ...x, ...p, ...('off' in p ? { tmp: undefined } : {}) } : x)), re);
     const card = scEl('div', 'sc-out');
     const open = scOutsOf(sid).some((x) => x.key.startsWith(`${sid}|${i}|`));
     const head = scEl('div', 'te-row');
@@ -2206,7 +2228,7 @@ const scLangRow = (v, on) => scRow('Песни на двух языках', scSe
 
 // Свойства СЦЕНЫ — только выход: разрешение, фон, выходы, альфа-канал, частота и какой макет. Всё — сразу на выходы
 function scSceneInsp(sc) {
-  const set = (patch, re) => { Object.assign(sc, patch); scSceneOutSet(sc, re); };
+  const set = (patch, re) => { Object.assign(sc, patch); if (patch.on) scOutWake(sc); scSceneOutSet(sc, re); };
   const has = (sc.outputs || []).length > 0;
   const own = scLay(sc.layout);
   const now = scLayoutOf(sc);

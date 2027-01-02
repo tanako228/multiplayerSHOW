@@ -428,7 +428,8 @@ async function teSlidesCopy(cut) {
   if (cut) teSlidesDelete();
 }
 async function teSlidesPaste() {
-  const clip = await window.api.clipGet();
+  const clip = await window.api.clipGet({ image: true });
+  if (clip.file) { await Stickers.paste(clip); return; } // картинка — на открытый слайд
   const slides = clip.slides ? Slides.copy(clip.slides) : clip.text && clip.text.trim() ? Slides.parseText(clip.text) : [];
   if (!slides.length) { flashStatus('В буфере обмена нет слайдов или текста'); return; }
   teSlidesInsert(slides);
@@ -1266,7 +1267,7 @@ function teDown(ev, o) {
     ov.removeEventListener('pointercancel', up);
     teSnaps = [];
     teRenderOverlay();
-    if (moved) { teRenderInsp(); teThumbSoon(); teSave(); }
+    if (moved) { teRenderInsp(); teThumbSoon(); teSave(); if (mode !== 'move' && o && o.kind === 'html') Stickers.shot(o.id); }
     else if (again && mode === 'move') teTextEdit(o, { x: sx, y: sy });
   };
   ov.addEventListener('pointermove', move);
@@ -1352,6 +1353,7 @@ async function teAddObj(kind, e) {
     showMenu({ clientX: r.left, clientY: r.bottom + 4 }, Object.entries(Themes.POLYS).map(([k, p]) => ({ label: p.name, fn: () => teAddObj('poly:' + k) })));
     return;
   }
+  if (kind === 'sticker') { Stickers.open(e.currentTarget); return; }
   if (kind === 'table' && e) {
     const r = e.currentTarget.getBoundingClientRect();
     showMenu({ clientX: r.left, clientY: r.bottom + 4 }, [{ head: 'Таблица: строк × столбцов' }, ...[[2, 2], [3, 2], [3, 3], [4, 3], [4, 4], [5, 4], [6, 3], [6, 5]].map(([a, b]) => ({ label: `${a} × ${b}`, fn: () => teTableAdd(a, b) }))]);
@@ -1456,9 +1458,22 @@ $('teWrap').addEventListener('drop', (e) => {
   const R = $('teOverlay').getBoundingClientRect();
   const px = ((e.clientX - R.left) / R.width) * 100;
   const py = ((e.clientY - R.top) / R.height) * 100;
-  const list = [...e.dataTransfer.files].map((f) => window.api.pathForFile(f)).filter((p) => p && /\.(png|jpe?g|gif|webp|bmp|svg|mp4|webm|mov|m4v|ogv)$/i.test(p))
-    .map((p, i) => Themes.obj(/\.(mp4|webm|mov|m4v|ogv)$/i.test(p) ? 'video' : 'image', { url: window.api.fileUrl(p), path: p, name: p.split(/[\\/]/).pop(), w: 40, h: 40, x: r1(Math.max(0, px - 20 + i * 2)), y: r1(Math.max(0, py - 20 + i * 2)) }));
-  if (list.length) teInsert(list, false);
+  const own = Stickers.dragged(); // из окна «Иконки и стикеры»
+  const got = own ? null : WebDrop.files(e);
+  (async () => {
+    const list = own ? [own.f] : [];
+    for (const f of (await got) || []) {
+      if (!['image', 'video', 'html'].includes(f.type)) continue;
+      const x = f.type === 'html' ? await window.api.htmlFile(f.path) : f; // страница — своей копией со всем внутри
+      if (x) list.push(x); else flashStatus(`Не удалось прочитать «${f.name}»`);
+    }
+    if (!list.length || !teTpl()) return;
+    if (!own) Stickers.remember(list);
+    const objs = [];
+    for (const f of list) objs.push(await Stickers.make(f, own ? own.max : 50));
+    objs.forEach((o, i) => { o.x = r1(Math.max(0, px - o.w / 2 + i * 2)); o.y = r1(Math.max(0, py - o.h / 2 + i * 2)); });
+    teInsert(objs, false);
+  })();
 });
 
 /* ===== Правка выделенного: выровнять, размер, порядок, группа, копировать ===== */
@@ -1559,7 +1574,7 @@ function teCopy(cut) {
   if (teSlideRef()) teClip.forEach((o, i) => { const t = teObjText(sel[i]); if (t != null) o.copied = t; });
   // Тот же текст — в буфер обмена: его можно вставить и внутрь другого текста. По буферу tePaste видит, что скопировали последним
   const text = teClip.map((o) => (o.copied != null ? o.copied : o.kind === 'text' && o.bind === 'static' ? Slides.plain(o.text) : '')).filter(Boolean).join('\n');
-  teClipText = (text.trim() ? window.api.clipSet({ text }) : Promise.resolve()).then(() => window.api.clipGet()).then((c) => c.text).catch(() => '');
+  teClipText = window.api.clipSet({ text }).then(() => window.api.clipGet()).then((c) => c.text).catch(() => '');
   flashStatus(`${cut ? 'Вырезано' : 'Скопировано'} объектов: ${sel.length} — можно вставить в другой шаблон или тему`);
   if (cut) teDelete();
 }
@@ -1575,13 +1590,18 @@ function teClone(list, shift) {
 }
 async function tePaste() {
   if (teSlide) { // на слайд — то, что скопировали последним: объекты, слайды или просто текст
-    const [clip, mine] = await Promise.all([window.api.clipGet(), teClipText]);
+    const [clip, mine] = await Promise.all([window.api.clipGet({ image: true }), teClipText]);
     if (!teTpl()) return;
     if (!teClip || clip.text !== mine) {
+      if (!clip.slides && await Stickers.paste(clip)) return; // код HTML или SVG, картинка
       if (clip.slides) { teSlidesInsert(Slides.copy(clip.slides)); return; }
       const text = String(clip.text || '').replace(/\r/g, '').trim();
       if (text) { teInsert([Themes.obj('text', { name: teSnip(text), text, bind: 'static', w: 80, h: 30, size: 6, max: 6, min: 1, fit: 'shrink' })], true); return; }
     }
+  }
+  if (!teSlide) { // шаблон темы: картинка или код из буфера
+    const [clip, mine] = await Promise.all([window.api.clipGet({ image: true }), teClipText]);
+    if ((!teClip || clip.text !== mine) && await Stickers.paste(clip)) return;
   }
   if (!teClip || !teClip.length) { flashStatus('Сначала скопируйте объекты (Ctrl+C)'); return; }
   const list = teClip.map(({ copied, ...o }) => (teSlide && copied != null ? { ...o, bind: 'static', text: copied, name: teSnip(copied) } : o));
@@ -1660,7 +1680,7 @@ $('teDelBtn').addEventListener('click', teDelete);
 
 /* ===== Слева внизу: объекты (сверху — передний план) ===== */
 
-const TE_KIND_ICON = { text: 'text', rect: 'rect', ellipse: 'oval', line: 'line', arrow: 'arrow', poly: 'star', image: 'image', video: 'video', chart: 'chart' };
+const TE_KIND_ICON = { text: 'text', rect: 'rect', ellipse: 'oval', line: 'line', arrow: 'arrow', poly: 'star', image: 'image', video: 'video', chart: 'chart', html: 'web' };
 let teDragObj = null;
 function teRenderObjs() {
   const box = $('teObjs');
@@ -2118,6 +2138,7 @@ function teInspObj(fs, o) {
 
   if (o.kind === 'text') teInspText(fs, o);
   if (o.kind === 'chart') ChartEdit.insp(fs, o);
+  if (o.kind === 'html' || o.ico) Stickers.insp(fs, o);
   if (['rect', 'ellipse', 'poly'].includes(o.kind)) {
     b = U.sec(fs, 'Фигура', true);
     if (o.kind === 'poly') {

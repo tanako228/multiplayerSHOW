@@ -1769,9 +1769,9 @@ function dropEmpty(items) {
 
 // Куда вставлять: после выделенного (или показанного) слайда; иначе — новая презентация в открытом списке
 async function svcPaste(target) {
-  const clip = await window.api.clipGet();
-  let slides = clip.slides ? Slides.copy(clip.slides) : clip.text && clip.text.trim() ? Slides.parseText(clip.text) : [];
-  if (!slides.length) { flashStatus('В буфере обмена нет слайдов или текста'); return; }
+  const clip = await window.api.clipGet({ image: true });
+  let slides = clip.file ? Slides.fromFile({ ...clip.file, fit: 'contain' }).slides : clip.slides ? Slides.copy(clip.slides) : clip.text && clip.text.trim() ? Slides.parseText(clip.text) : [];
+  if (!slides.length) { flashStatus('В буфере обмена нет слайдов, текста или картинки'); return; }
   let item;
   let after = null;
   if (target) ({ item, after } = target);
@@ -1784,7 +1784,7 @@ async function svcPaste(target) {
   if (!item) {
     if (!findView()) { showNotice('Сначала создайте плейлист или библиотеку', true); return; }
     if (plNoCreate()) return; // новая презентация — только в библиотеке
-    item ={ id: newId(), type: 'pres', name: clip.slides ? 'Вставленные слайды' : 'Вставленный текст', slides: [] };
+    item ={ id: newId(), type: 'pres', name: clip.file ? clip.file.name.replace(/(-[\da-f]{8})?\.\w+$/i, '') : clip.slides ? 'Вставленные слайды' : 'Вставленный текст', slides: [] };
     addItems([item], false);
   }
   const at = after ? item.slides.findIndex((s) => s.id === after) + 1 : item.slides.length;
@@ -2060,7 +2060,7 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault(); e.stopPropagation();
   g.move(d);
 }, true);
-window.addEventListener('blur', closeMenu);
+window.addEventListener('blur', () => { if (!(ctxMenu && ctxMenu._stay > Date.now())) closeMenu(); }); // _stay — меню само открыло окно вывода (renderer.js: prevScreenRow)
 
 function slideMenu(e, key, sid) {
   if (!isSelected(key, sid)) { sel = [{ key, sid }]; selAnchor = { key, sid }; updatePlaylistLive(); }

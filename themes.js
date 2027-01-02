@@ -16,7 +16,7 @@
               fx: { blur, invert, sat, bright } — эффекты того, что ПОД объектом (backdrop-filter),
               anim: { in: { type: none|fade|move|fly|wipe|scale|turn|blur, by: all|lines|words|chars, ms, delay, dir, trigger: slide|cmd, order }, out: { type, ms, delay, dir, trigger: '' — когда слайд уходит | cmd | auto, order }, more: [выделение и движение — scene.js playMore] }
               tb: { r, c } — ячейка таблицы (таблица — группа текстовых блоков)
-     kind: text | rect | ellipse | line | arrow | poly | image | video | chart (chart — модель из chart.js)
+     kind: text | rect | ellipse | line | arrow | poly | image | video | chart (chart — модель из chart.js) | html: { url, path, shot: { url, path } — снимок страницы, zoom }
      text: { bind: content|content2|ref|title|ccli|translation|label|number|static, text, font, size, color, weight, italic, underline, strike, upper, case: ''|upper|lower|title,
              align: left|center|right|justify, valign, lh, ls, pad, fit: none|shrink|grow|both|box, min, max,
              tfill: { type: color|gradient|media|cut, a, b, angle, url, op }, tstroke, tshadow, scroll: { on, dir: left|up, speed, fade },
@@ -33,7 +33,7 @@ const Themes = (() => {
     content: 'Текст слайда (песня или стих)', content2: 'Второй язык песни', ref: 'Ссылка Писания (Ин 3:16)', title: 'Название песни или презентации',
     ccli: 'CCLI и авторы', translation: 'Перевод Библии', label: 'Подпись слайда (Куплет 1…)', number: 'Номер песни', timer: 'Таймер (отсчёт, секундомер, до времени)', static: 'Свой текст',
   };
-  const KINDS = { text: 'Текст', rect: 'Прямоугольник', ellipse: 'Эллипс', line: 'Линия', arrow: 'Стрелка', poly: 'Фигура', image: 'Картинка', video: 'Видео', chart: 'Диаграмма' };
+  const KINDS = { text: 'Текст', rect: 'Прямоугольник', ellipse: 'Эллипс', line: 'Линия', arrow: 'Стрелка', poly: 'Фигура', image: 'Картинка', video: 'Видео', chart: 'Диаграмма', html: 'HTML' };
   const POLYS = {
     triangle: { name: 'Треугольник', pts: [[0.5, 0], [1, 1], [0, 1]] },
     diamond: { name: 'Ромб', pts: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]] },
@@ -85,6 +85,7 @@ const Themes = (() => {
     const def = { ...clone(COMMON), name: KINDS[kind] };
     if (kind === 'text') Object.assign(def, clone(TEXT), { fill: { ...def.fill, type: 'none' } });
     if (kind === 'line' || kind === 'arrow') Object.assign(def, { h: 4, stroke: { w: 0.5, color: '#ffffff', op: 1 }, fill: { ...def.fill, type: 'none' } });
+    if (kind === 'html') Object.assign(def, { url: '', path: '', shot: null, zoom: 1, fill: { ...def.fill, type: 'none' } });
     if (kind === 'chart') Object.assign(def, { w: 60, h: 60, fill: { ...def.fill, type: 'none' }, chart: typeof Chart !== 'undefined' ? clone(Chart.SAMPLE) : {} });
     if (kind === 'poly') Object.assign(def, { shape: 'star', pts: POLYS.star.pts });
     if (kind === 'image' || kind === 'video') Object.assign(def, clone(MEDIA), { fill: { ...def.fill, type: 'none' } });

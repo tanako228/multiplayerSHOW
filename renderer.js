@@ -466,7 +466,7 @@ $('prevGrip').addEventListener('dblclick', () => { settings.prevH = 0; saveSetti
 /* ---------- Что видно в «Предпросмотре»: программа (слои, как раньше), любой экран или сцена из «Экран и вывод» ----------
    settings.prevScreen — id экрана или 'scene:id' сцены ('' — экран зала; экранов нет — программа). Рисует compose.js (та же картинка, что на выходе), без звука;
    под ним продолжает работать обычный предпросмотр (звук при выключенном выводе, рисование).
-   Правая кнопка по «Предпросмотру» — то же меню + «Открыть в отдельном окне» (плавающее окно поверх остальных, main.js). */
+   Правая кнопка по «Предпросмотру» — то же меню, колесо — плавающее окно поверх остальных (main.js: screens:float). */
 let prevScr = null; // { id, host, h }
 // Что за id: экран или сцена — и её название; null — такого нет
 function prevTarget(id) {
@@ -518,39 +518,65 @@ function prevScreenFit() {
   el.style.transformOrigin = '0 0';
   el.style.transform = `translate(${(prevWrap.clientWidth - w * k) / 2}px, ${(prevWrap.clientHeight - h * k) / 2}px) scale(${k})`;
 }
-// Меню «что показывать»: у кнопки над «Предпросмотром» или правой кнопкой по нему (at — где открыть)
+/* Меню экранов: значок под «Предпросмотром» или правая кнопка по нему (at — где открыть).
+   Строка — экран (голубая) или сцена (розовая): щелчок — показать в предпросмотре, колесо или правая кнопка — открыть
+   плавающим окном, переключатель справа — вывод на мониторы (меню остаётся открытым) */
+function prevFloat(id) {
+  const t = prevTarget(id || settings.prevScreen || 'main') || prevTarget('main');
+  if (!window.api.screensFloat) { flashStatus('Отдельное окно — только в программе'); return; }
+  window.api.screensFloat({ id: t ? t.id : 'main', name: t ? t.name : 'Программа' });
+}
+function prevScreenRow(kind, x, cur) {
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const id = kind === 'scene' ? 'scene:' + x.id : x.id;
+  const row = mk('div', 'pv-scr ' + kind + (cur === id ? ' cur' : ''));
+  const go = mk('button', 'pv-go');
+  const nm = mk('b', '', x.name || (kind === 'scene' ? 'Сцена' : 'Экран'));
+  nm.dataset.noi18n = '1';
+  const at = typeof ScField !== 'undefined' ? ScField.where(kind, x.id) : [];
+  go.append(nm, mk('small', '', at.length ? '→ ' + at.join(', ') : 'никуда не назначен'));
+  go.title = 'Щелчок — показать в предпросмотре. Колесо или правая кнопка — открыть в отдельном окне';
+  go.addEventListener('click', () => { closeMenu(); settings.prevScreen = id; saveSettings(); prevScreenSync(); });
+  row.append(go);
+  const float = (e) => { e.preventDefault(); e.stopPropagation(); closeMenu(); prevFloat(id); };
+  row.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // без прокрутки колесом
+  row.addEventListener('auxclick', (e) => { if (e.button === 1) float(e); });
+  row.addEventListener('contextmenu', float);
+  if ((x.outputs || []).length) {
+    const sw = mk('button', 'pv-sw');
+    sw.setAttribute('role', 'switch');
+    const paint = () => {
+      const on = !!(kind === 'scene' ? x.on : x.enabled);
+      sw.setAttribute('aria-checked', String(on));
+      sw.title = on ? 'Вывод включён. Щелчок — выключить' : 'Вывод выключен. Щелчок — включить';
+      sw.setAttribute('aria-label', sw.title);
+    };
+    sw.addEventListener('click', () => {
+      if (ctxMenu) ctxMenu._stay = Date.now() + 1500; // окно вывода забирает фокус — меню не закрывать
+      if (kind === 'scene') { x.on = !x.on; if (x.on) scOutWake(x); scSceneOutSet(x, true); } else scScreenSet(x, { enabled: !x.enabled }, true);
+      paint();
+    });
+    paint();
+    row.append(sw);
+  }
+  return { el: row };
+}
 function prevScreenMenu(at) {
   const L = typeof lib !== 'undefined' && lib ? lib : null;
-  const cur = prevTarget(settings.prevScreen || '') ? prevTarget(settings.prevScreen).id : (prevTarget('main') || {}).id;
-  const pick = (id) => { settings.prevScreen = id; saveSettings(); prevScreenSync(); };
+  const cur = (prevTarget(settings.prevScreen || '') || prevTarget('main') || {}).id;
   const r = $('prevPick').getBoundingClientRect();
-  const screens = L && Array.isArray(L.screens) ? L.screens : [];
-  const scenes = L && Array.isArray(L.scenes) ? L.scenes : [];
-  const mark = (id) => (cur === id ? '✓ ' : '   ');
-  const off = (on, has) => (has && !on ? ' · вывод выключен' : '');
-  const float = (id, name) => () => { if (window.api.screensFloat) window.api.screensFloat({ id, name }); else flashStatus('Отдельное окно — только в программе'); };
-  const t = prevTarget(cur);
-  const outs = [
-    ...screens.filter((s) => (s.outputs || []).length).map((s) => ({ label: (s.enabled ? '● Выключить вывод «' : '○ Включить вывод «') + s.name + '»',
-      fn: () => { if (typeof scScreenSet === 'function') scScreenSet(s, { enabled: !s.enabled }, true); } })),
-    ...scenes.filter((sc) => (sc.outputs || []).length).map((sc) => ({ label: (sc.on ? '● Выключить вывод сцены «' : '○ Включить вывод сцены «') + sc.name + '»',
-      fn: () => { sc.on = !sc.on; if (typeof scSceneOutSet === 'function') scSceneOutSet(sc, true); } })),
-  ];
-  showMenu(at && at.clientX != null ? at : { clientX: r.left, clientY: r.bottom + 4 }, [
-    { label: 'Открыть в отдельном окне: ' + (t ? t.name : 'Программа'), fn: float(cur || 'main', t ? t.name : 'Программа') },
-    '-',
-    { label: 'Показывать в предпросмотре', disabled: true, fn() {} },
-    ...(screens.length ? ['-', { label: 'Экраны', disabled: true, fn() {} }] : []),
-    ...screens.map((s) => ({ label: mark(s.id) + s.name + off(s.enabled, (s.outputs || []).length), fn: () => pick(s.id) })),
-    ...(scenes.length ? ['-', { label: 'Сцены', disabled: true, fn() {} }] : []),
-    ...scenes.map((sc) => ({ label: mark('scene:' + sc.id) + sc.name + off(sc.on, (sc.outputs || []).length), fn: () => pick('scene:' + sc.id) })),
-    ...(outs.length ? ['-', ...outs] : []),
+  const rows = [...((L && L.screens) || []).map((s) => prevScreenRow('screen', s, cur)), ...((L && L.scenes) || []).map((sc) => prevScreenRow('scene', sc, cur))];
+  showMenu(at && at.clientX != null ? at : { clientX: r.left, clientY: r.bottom + 4, anchor: r }, [
+    ...(rows.length ? rows : [{ label: 'Своих экранов пока нет', disabled: true, fn() {} }]),
     '-',
     { label: 'Мастер экранов…', fn: () => ScreensWizard.open() }, // картинка мониторов: где зал, где эфир (scrwizard.js)
     { label: 'Настроить экраны и сцены…', fn: () => { if (typeof openScreensTab === 'function') openScreensTab(); } },
   ]);
 }
 $('prevPick').addEventListener('click', () => prevScreenMenu());
+// Щелчок колесом по самой картинке — тоже плавающее окно
+prevWrap.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+prevWrap.addEventListener('auxclick', (e) => { if (e.button !== 1 || e.target.closest('#peek')) return; e.preventDefault(); prevFloat(); });
 prevWrap.addEventListener('contextmenu', (e) => { if (e.target.closest('#peek')) return; e.preventDefault(); prevScreenMenu(e); });
 
 /* ---------- Разделители: ширина панелей мышью (запоминается в settings.sizes) ---------- */
@@ -851,6 +877,7 @@ function outNone(g) {
 }
 function outGroupSet(g, on) {
   const list = outGroupMembers(g);
+  if (on && typeof scOutWake === 'function') list.forEach((x) => scOutWake(x.src));
   const can = on ? list.filter((x) => outReady(x.src)) : list;
   if (!can.length) { if (on) outNone(g); return; }
   can.forEach((x) => x.set(on));
@@ -3280,17 +3307,18 @@ document.querySelectorAll('.addBtn').forEach((b) => b.addEventListener('click', 
 const dragOff = () => document.body.classList.remove('dragging');
 window.addEventListener('dragover', (e) => {
   e.preventDefault();
-  if (e.dataTransfer && e.dataTransfer.types.includes('Files') && !isPoolDrag(e)) document.body.classList.add('dragging');
+  if (e.dataTransfer && WebDrop.has(e) && !isPoolDrag(e)) document.body.classList.add('dragging');
 });
 window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) dragOff(); });
 window.addEventListener('drop', dragOff, true);
 window.addEventListener('dragend', dragOff, true);
 window.addEventListener('drop', async (e) => {
   e.preventDefault();
-  const paths = [...e.dataTransfer.files].map((f) => window.api.pathForFile(f)).filter(Boolean);
-  if (!paths.length) return; // перетаскивали не файлы, а, например, песню внутри программы
-  if (poolDrop(e, paths)) return; // файл из медиапула — только в список, над которым отпустили
+  let paths = [...e.dataTransfer.files].map((f) => window.api.pathForFile(f)).filter(Boolean);
+  if (paths.length && poolDrop(e, paths)) return; // файл из медиапула — только в список, над которым отпустили
   const row = DropIn.rowAt(e);
+  paths = (await WebDrop.files(e)).map((f) => f.path); // и картинка из браузера или Telegram
+  if (!paths.length) return; // перетаскивали не файлы, а, например, песню внутри программы
   // В разделе «Музыка» звук ложится в его список; всё остальное — «Куда добавить?» (dropin.js)
   if (row || tab !== 'music' || !paths.every((p) => /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus)$/i.test(p))) DropIn.drop(paths, row && row.dataset.view);
   else {

@@ -193,7 +193,7 @@ const DropIn = (() => {
   // Файл над строкой плейлиста или библиотеки — строка подсвечена
   let hot = null;
   const mark = (r) => { if (hot === r) return; if (hot) hot.classList.remove('drop'); hot = r; if (r) r.classList.add('drop'); };
-  window.addEventListener('dragover', (e) => { mark(e.dataTransfer && e.dataTransfer.types.includes('Files') && !isPoolDrag(e) ? rowAt(e) : null); });
+  window.addEventListener('dragover', (e) => { mark(e.dataTransfer && WebDrop.has(e) && !isPoolDrag(e) ? rowAt(e) : null); });
   window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) mark(null); });
   window.addEventListener('drop', () => mark(null), true);
 

@@ -133,6 +133,11 @@ const Slides = (() => {
         ...(s.label ? { label: s.label } : {}), ...(s.trans ? { trans: s.trans } : {}),
       })) };
     }
+    // HTML — слайд со страницей во весь экран
+    if (f.type === 'html') {
+      const page = Themes.obj('html', { name: f.name, url: f.url, path: f.path, shot: f.shot || null, x: 0, y: 0, w: 100, h: 100 });
+      return { id: newId(), type: 'pres', kind: 'custom', name: f.name, slides: [{ id: newId(), k: 'custom', elements: [], look: Themes.tpl({ name: 'Свой вид слайда', use: 'any', bg: { type: 'color', color: '#000000' }, objs: [page] }) }] };
+    }
     const s = { id: newId(), k: f.type, url: f.url, path: f.path, name: f.name };
     if (f.fit) s.fit = f.fit;
     return { id: newId(), type: 'pres', kind: f.type === 'audio' ? 'audio' : 'media', name: f.name, slides: [s] };

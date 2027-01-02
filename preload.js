@@ -144,6 +144,10 @@ contextBridge.exposeInMainWorld('api', {
   editorSave: (msg) => ipcRenderer.invoke('editor:save', msg),
   sendThemes: (themes) => ipcRenderer.invoke('editor:themes', themes),
   pickFile: (opts) => ipcRenderer.invoke('file:pick', opts),
+  htmlShot: (opts) => ipcRenderer.invoke('html:shot', opts), // { path, w, h } → { path, url } снимка | null
+  webTake: (list) => ipcRenderer.invoke('web:take', list), // [{ path } | { bytes, name } | { url }] → файл | { error }
+  htmlFile: (p) => ipcRenderer.invoke('html:file', p),
+  htmlSave: (opts) => ipcRenderer.invoke('html:save', opts), // { code, name, w, h } → файл страницы и её снимок
   saveImage: (data) => ipcRenderer.invoke('image:save', data),
   loadImage: (file) => ipcRenderer.invoke('image:load', file),
   audioRead: (file) => ipcRenderer.invoke('audio:read', file),
@@ -193,7 +197,7 @@ contextBridge.exposeInMainWorld('api', {
   onUpdate: (cb) => on('update:state', cb),
 
   clipSet: (data) => ipcRenderer.invoke('clip:set', data),
-  clipGet: () => ipcRenderer.invoke('clip:get'),
+  clipGet: (o) => ipcRenderer.invoke('clip:get', o),
 
   fontsSystem: () => ipcRenderer.invoke('fonts:system'),
   fontsUser: () => ipcRenderer.invoke('fonts:user'),

@@ -7,7 +7,7 @@ const path = require('path');
 
 const FILE = require.resolve('../workplace.js');
 const fresh = () => { delete require.cache[FILE]; return require(FILE); };
-const DISC = 18099; // не 8099: настоящие компьютеры в сети не трогаем
+const DISC = 20000 + (process.pid % 20000); // не 8099: настоящие компьютеры в сети не трогаем; свой у каждого прогона: два сразу находили друг друга
 
 function side(name, saved, extra) {
   const wp = fresh();
